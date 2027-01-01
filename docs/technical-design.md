@@ -2,27 +2,43 @@
 
 | | |
 |---|---|
-| 版本 | v0.7（并入 M0–M3 实测结论；M4 发布与第一档功能） |
-| 日期 | 2026-11-24 |
-| 定位 | macOS 15+（Apple Silicon）原生 SSH + SFTP 一体化终端，个人开源项目 |
+| 版本 | 随 carTerm 0.21.0 整理（2027-01-01） |
+| 定位 | SSH + SFTP 终端，个人开源项目。Mac（macOS 15+，Apple Silicon）上是原生 app，Linux 和 Windows 上是后台加网页，手机、平板用浏览器 |
 | 读者 | 项目作者（监督选型、试用产品）与负责实现的 Claude 会话（按本文档执行） |
 
-本文档中标注 **[已核实]** 的内容对照过源码或官方文档（基线见附录 A），标注 **[待验证]** 的内容是合理推断，由 M0 的实验确认。
+本文档中标注 **[已核实]** 的内容对照过源码或官方文档（基线见附录 A），标注 **[实测]** 的内容在真机或真实服务器上跑过，标注 **[待验证]** 的内容是推断。
+
+**怎么读**
+
+- 各章按写成的先后排列，第 13 章（确认记录与未做的）排在第 23 章之后。后面的决定改了前面的，前面那一处会写明现在看哪一节；两处说法不同时以后写的为准，并把前面那处改过来。
+- 带日期的作者原话、实测结果和划掉的文字是当时的记录，保持原样。里面的界面文字也是当时的：0.16.0 起“会话面板”叫“机器”面板，0.21.0 换了后台那一组的用词（§23.14“用词”），0.9.6 起没有底部状态栏（§13“窗口顶上一行”）。
+
+| 要了解 | 看 |
+|---|---|
+| 整体结构、各模块做什么 | §3 |
+| 后台：谁保管标签页，几个后台怎么连成一片 | §23.14；消息和代码 §23.3、§23.8；Linux、Windows 版 §23.7、§23.12、§23.13 |
+| 网页：手机、平板、电脑 | §21、§22 |
+| 终端、SSH、SFTP、目录跟随 | §4 到 §7 |
+| Mac 的界面：标签、分屏、工作区、面板、快捷键 | §13、§16 |
+| 给 AI 用的接口 | §14 |
+| 各版本做了什么、验收到哪里 | §11 |
+| 还没做的 | §13“未做的” |
 
 ---
 
 ## 1. 目标与范围
 
-**核心场景**：经 Tailscale 等低延迟网络连接远程 Debian 服务器，在 `tmux` 内长时间运行 Claude Code 这类重型 TUI，同时用侧边栏浏览和传输远程文件。
+**核心场景**：经 Tailscale 等低延迟网络连接远程 Linux 服务器，在 `tmux` 内长时间运行 Claude Code 这类重型 TUI，同时用侧边栏浏览和传输远程文件；离开这台电脑以后，在手机、平板或别的电脑的浏览器里接着用同一批标签页。
 
-**MVP 包含**
+**现在有的**
 
-1. SSH 会话：读取 `~/.ssh/config` 的主机列表，公钥、密码、agent、ProxyJump、Tailscale SSH 全部可用。
-2. 终端：libghostty 渲染，中文 IME 原生体验，TrueColor，`tmux` 内 TUI 正常显示。
-3. SFTP 侧边栏：与终端共用一条 SSH 连接，目录树浏览、新建、重命名、删除、上传、下载、与 Finder 互相拖拽。
-4. 目录跟随：终端内 `cd` 后侧边栏自动切到同一目录，在 `tmux` 内同样生效。
+1. **Mac 上的终端**：libghostty 渲染，中文输入法，TrueColor；标签、分屏、工作区、聚焦模式（§4、§13）。
+2. **SSH 和 SFTP**：用系统的 OpenSSH，读 `~/.ssh/config`，公钥、密码、agent、ProxyJump、Tailscale SSH 都能用；终端、文件、Git、端口转发共用一条连接；文件面板跟着终端的目录走（§5 到 §7、§19）。
+3. **后台**：程序由后台拿着，关窗口、退出、更新都不断。Mac、Linux、Windows 上都有后台，几个后台连成一片，标签页可以换一个后台保管（§23.14）。
+4. **网页**：后台自带，给手机、平板和别的电脑的浏览器，经用户自己的 Tailscale（§21、§22）。
+5. **给 AI 用的接口**：本机标签里的 agent 经 carTerm 已有的连接操作服务器（§14）。
 
-**MVP 之后**：分屏、远程文件就地编辑、端口转发管理、传输断点续传、会话密码存 Keychain、iOS 版。
+**最初的 MVP**（2026-11，已全部完成）：SSH 会话、终端、SFTP 侧边栏、目录跟随。当时列在“MVP 之后”的分屏、远程文件就地编辑、端口转发管理、传输断点续传、密码存钥匙串也都做了；iOS 版由网页代替（§21）。
 
 ---
 
@@ -30,22 +46,23 @@
 
 | 主题 | 决定 | 理由 |
 |---|---|---|
-| UI 层 | Swift + AppKit | 原生 `NSOutlineView`、`NSTextInputClient`、拖拽 |
-| 终端内核 | libghostty 完整嵌入 API（`ghostty.h`），固定版本 | 自带 Metal 渲染、字体整形、现代协议支持 |
-| SSH 传输 | 系统 `/usr/bin/ssh` + ControlMaster 连接复用 | 与嵌入 API 的 exec 后端天然匹配；`~/.ssh/config` 全量兼容；项目内零加密代码 |
-| SFTP | Swift 自实现 SFTP v3 客户端，经 `ssh -s … sftp` 管道通信 | 协议小；复用已认证连接 |
-| 目录跟随 | 服务器 shell 发 OSC 7，tmux 原生转发，libghostty 的 PWD 回调接收 | 全链路使用现成机制 |
-| 分发 | 非沙盒、自签名证书（2026-12-22 起，原为 ad-hoc）、GitHub Releases | 需要启动 `/usr/bin/ssh` 并读取 `~/.ssh`；作者没有付费开发者账号（§9.5） |
+| UI 层 | Mac：Swift + AppKit；别的设备：网页，原生 JavaScript，不用框架（§22） | 原生 `NSOutlineView`、`NSTextInputClient`、拖拽 |
+| 终端内核 | Mac 窗口用 libghostty 完整嵌入 API（`ghostty.h`），固定版本；后台用不含渲染的 libghostty-vt（§23.5）；网页用 xterm.js 解析，自己画（§21.3） | 自带 Metal 渲染、字体整形、现代协议支持 |
+| SSH 传输 | OpenSSH + ControlMaster 连接复用。Mac、Linux 用系统的 `ssh`；Windows 自带的不支持复用，随带原版 OpenSSH（§23.13） | `~/.ssh/config` 全量兼容；项目内零加密代码 |
+| SFTP | 自己实现 SFTP v3 客户端，经 `ssh -s … sftp` 管道通信（Mac 用 Swift，后台用 Rust） | 协议小；复用已认证连接 |
+| 目录跟随 | 服务器 shell 发 OSC 7，tmux 原生转发，libghostty 的 PWD 回调接收；服务器上什么都没装时改为只读查询（§7.6） | 全链路使用现成机制 |
+| 后台服务 | Rust（2026-12-29，与 Haskell 各写一遍比过，S8），`Service/` | 占用小、单个文件、三种系统都能编译 |
+| 分发 | 非沙盒、自签名证书（2026-12-22 起，原为 ad-hoc）、GitHub Releases；Linux、Windows 各一条安装命令（§23.12、§23.13） | 需要启动 `/usr/bin/ssh` 并读取 `~/.ssh`；作者没有付费开发者账号（§9.5） |
 | 最低系统 | macOS 15，arm64 | 2026-11-24 作者定为 macOS 15 及以上（原为 14）。所用 libghostty 预编译包里已有按 macOS 15 编译的目标文件（`libcxx-verbose-abort-compat.o`，minos 15.0） |
-| 平台 | 界面做 macOS 和网页；后台服务做 macOS 和 Linux（2026-12-29 起，§23），Linux 上可以不靠 Mac 单独安装（2026-12-30 作者定，§23.12）；Windows 先经 WSL2，再做原生的后台（2026-12-30 作者定，§23.13） | 原为“只做 macOS，不跨平台”，理由如下，对界面仍然成立。2026-12-01 评估后作者定：逻辑层（SFTP、ssh 命令行、git 解析等，约占三分之一）可以移植，但界面（AppKit）要按平台重写；Linux / Windows 上 libghostty 只有不含渲染的 `libghostty-vt`，渲染与输入法要自己写；Windows 自带的 OpenSSH 不支持 ControlMaster，§2 的 SSH 方式在那里不成立。作者结论：“没有必要跨平台” |
+| 平台 | 原生界面只做 macOS，别处用网页；后台做 macOS、Linux、Windows（2026-12-29 起，§23）。Linux、Windows 可以不靠 Mac 单独安装（2026-12-30、12-31 作者定，§23.12、§23.13） | 原为“只做 macOS，不跨平台”，理由如下，对原生界面仍然成立。2026-12-01 评估后作者定：逻辑层（SFTP、ssh 命令行、git 解析等，约占三分之一）可以移植，但界面（AppKit）要按平台重写；Linux / Windows 上 libghostty 只有不含渲染的 `libghostty-vt`，渲染与输入法要自己写；Windows 自带的 OpenSSH 不支持 ControlMaster，§2 的 SSH 方式在那里不成立。作者当时的结论：“没有必要跨平台” |
 | 开发方式 | 在 Mac 本地用 Claude Code 实现（§12） | 可以直接构建、跑测试、读编译错误 |
-| 许可证 | ~~MIT~~ → ~~Apache License 2.0~~ → **GNU GPL v3 或更高版本（GPL-3.0-or-later）**（2026-11-25 作者定：全部开源，但分发修改版必须同样以 GPL 开源，防止被闭源倒卖；此前曾考虑 WindTerm 式的部分开源，因仓库拆分、CI 与用户信任的代价放弃）。版权人 Africar Li <lafricar@gmail.com>，写在 `NOTICE` 与各处版权声明里；GPL 第 4、5 条要求再分发时保留版权声明 | 依赖都与 GPLv3 兼容：Ghostty、libghostty-spm、DisplayLink 为 MIT；libghostty 内含的 zlib、libpng、Oniguruma（BSD）、FreeType（FTL，与 GPLv3 兼容）、simdutf / Highway / Wuffs（可选 MIT 或 BSD，Apache 2.0 本身也与 GPLv3 兼容）；字体为 OFL，作为独立资源随附。移植自 Ghostty 的源文件保留其 MIT 版权声明 |
+| 许可证 | ~~MIT~~ → ~~Apache License 2.0~~ → **GNU GPL v3 或更高版本（GPL-3.0-or-later）**（2026-11-25 作者定：全部开源，但分发修改版必须同样以 GPL 开源，防止被闭源倒卖；此前曾考虑 WindTerm 式的部分开源，因仓库拆分、CI 与用户信任的代价放弃）。版权人 Africar Li <lafricar@gmail.com>，写在 `NOTICE` 与各处版权声明里；GPL 第 4、5 条要求再分发时保留版权声明 | 依赖都与 GPLv3 兼容，逐项列在 `THIRD_PARTY_NOTICES.md`：Ghostty、libghostty-spm、DisplayLink 为 MIT；libghostty 内含的 zlib、libpng、Oniguruma（BSD）、FreeType（FTL，与 GPLv3 兼容）、simdutf / Highway / Wuffs（可选 MIT 或 BSD，Apache 2.0 本身也与 GPLv3 兼容）；字体为 OFL，作为独立资源随附。移植自 Ghostty 的源文件保留其 MIT 版权声明 |
 
 ### 2.1 libghostty 的现状（决策背景）
 
-- 上游把 libghostty 拆成多个库。**libghostty-vt 1.0**（2026-11-06 发布）有稳定 C ABI，范围是 VT 解析和终端状态；渲染、字体、IME、PTY 由宿主实现。
+- 上游把 libghostty 拆成多个库。**libghostty-vt 1.0**（2026-11-06 发布）有稳定 C ABI，范围是 VT 解析和终端状态；渲染、字体、IME、PTY 由宿主实现。后台用的是它（`vt-1.1.0`，§23.5）。
 - 带 Metal 渲染的是**完整嵌入 API**。`include/ghostty.h` 头部注明它是 "libghostty-internal"，面向 Ghostty 自己的 macOS app，签名随版本变化。**[已核实]**
-- 嵌入 API 的 I/O 后端只有 `Exec`（`src/termio/` 下仅 `Exec.zig`）：由 libghostty 启动本地进程并持有 pty。**[已核实]** 这正好用来运行 `ssh`。
+- 上游的嵌入 API 只有 `Exec` 一种 I/O 后端（`src/termio/` 下仅 `Exec.zig`）：由 libghostty 启动本地进程并持有 pty。**[已核实]** 起初用它运行 `ssh`；2026-11-25 起改用 libghostty-spm 补丁提供的宿主自管后端，伪终端归 carTerm（§4.7）。
 - 上游路线图中有 GPU 渲染库和 Swift 终端视图框架，尚未发布。发布后可评估迁移，所以本项目用 `TerminalEngine` 模块隔离全部 libghostty 调用（§4.5）。
 
 ---
@@ -54,94 +71,121 @@
 
 ### 3.1 进程与组件
 
+**几个后台和它们的前端**
+
 ```
-┌────────────────────────── CarTerm.app ──────────────────────────┐
-│  AppKit 外壳（MainActor）                                        │
-│  ┌──────────────┐  ┌────────────────────┐  ┌─────────────────┐  │
-│  │ 会话列表      │  │ TerminalSurfaceView│  │ SFTP 侧边栏      │  │
-│  │ (ssh config) │  │ (NSView + IME)     │  │ (NSOutlineView) │  │
-│  └──────┬───────┘  └─────────┬──────────┘  └────────┬────────┘  │
-│         │        SessionController（每会话一个）      │           │
-│         │     ┌──────────────┼───────────────────────┤           │
-│  ┌──────▼─────▼─┐   ┌────────▼────────┐    ┌─────────▼────────┐  │
-│  │ SSHControl   │   │ TerminalEngine  │    │ SFTPKit (actor)  │  │
-│  │ 进程/连接状态 │   │ libghostty 封装  │    │ 协议 + 传输队列   │  │
-│  └──────┬───────┘   └────────┬────────┘    └─────────┬────────┘  │
-└─────────┼────────────────────┼───────────────────────┼───────────┘
-          │ -O check/exit      │ pty                   │ stdin/stdout 管道
-          ▼                    ▼                       ▼
-   ┌─────────────┐      ┌─────────────┐         ┌──────────────┐
-   │ ssh 控制命令 │      │ ssh（终端）  │         │ ssh -s sftp  │
-   └──────┬──────┘      └──────┬──────┘         └──────┬───────┘
-          └───────── ControlPath unix socket ──────────┘
-                               │
-                    ┌──────────▼──────────┐
-                    │ ssh master（后台）   │── 一条 TCP/SSH 连接 ──▶ sshd
-                    └─────────────────────┘      ├─ channel: shell（tmux）
-                                                 └─ channel: sftp 子系统
+  Mac 窗口（AppKit + libghostty）        网页（手机、平板、别的电脑的浏览器）
+        │ 本机套接字；别的后台经 ssh 或网址       │ HTTPS，经 Tailscale，直连每个后台
+        ▼                                        ▼
+┌──────────────────┐  对齐名单、机器列表  ┌──────────────────┐         ┌──────────────────┐
+│ 后台（这台 Mac）   │◀──────直连──────────▶│ 后台（Linux）      │◀───────▶│ 后台（Windows）    │
+│ carterm-service  │                      │ carterm-service  │         │ carterm-service  │
+└────────┬─────────┘                      └────────┬─────────┘         └────────┬─────────┘
+  本机的程序、ssh                             本机的程序、ssh                   本机的程序、ssh
+         └────────────────▶ 普通的 ssh 机器，标签页由登录它的那个后台保管 ◀──────────┘
 ```
 
-第一个终端标签的 `ssh` 完成认证后，由 `ControlPersist` 把 master 转入后台；之后的终端标签和 SFTP 进程都作为 mux 客户端接入同一条连接，各占一个 SSH channel，免二次认证。
+每台装了 carTerm 的机器上有一个后台，各台地位相同，没有负责协调或转接的那一台（§23.14）。后台拿着伪终端和里面的程序；Mac 窗口和网页都只是屏幕，关掉哪个程序都接着跑。只用一台 Mac 时，就只有左边这一列。
+
+**这台 Mac 上的进程**
+
+```
+┌───────────────────────────── CarTerm.app ─────────────────────────────┐
+│  窗口、标签、面板（MainActor）                                           │
+│  ┌──────────────┐  ┌─────────────────┐  ┌──────────────┐              │
+│  │ SSHControl   │  │ TerminalEngine  │  │ SFTPKit      │              │
+│  │ 连接、状态    │  │ 画面、着色、输入  │  │ 文件、传输    │              │
+│  └──────┬───────┘  └────────┬────────┘  └──────┬───────┘              │
+└─────────┼───────────────────┼──────────────────┼──────────────────────┘
+          │ -O check/exit     │ 输出经套接字来，    │ stdin/stdout 管道
+          │                   │ 打字直接写描述符    │
+          ▼                   ▼                  ▼
+   ┌─────────────┐   ┌──────────────────┐  ┌──────────────┐   ┌──────────────────┐
+   │ ssh 控制命令 │   │ carterm-service  │  │ ssh -s sftp  │   │ carterm-keeper   │
+   └──────┬──────┘   │ 伪终端、程序、网页 │  └──────┬───────┘   │ 另拿一份描述符     │
+          │          │  └ ssh（终端）、shell│         │           │ （§20.2）         │
+          │          └────────┬─────────┘         │           └──────────────────┘
+          └────────── ControlPath unix socket ────┘
+                              │
+                   ┌──────────▼──────────┐
+                   │ ssh master（后台）    │── 一条 TCP/SSH 连接 ──▶ sshd
+                   └─────────────────────┘      ├─ channel: shell（tmux）
+                                                └─ channel: sftp 子系统
+```
+
+- 第一个终端标签的 `ssh` 完成认证后，由 `ControlPersist` 把 master 转入后台；之后的终端标签和 SFTP 进程都作为 mux 客户端接入同一条连接，各占一个 SSH channel，免二次认证。
+- 后台由 carTerm 启动，carTerm 退出后自己留着，没有程序也没有连接时才退出。它起不来或不答话时，carTerm 自己开伪终端，照常能用（§23.8）。
+- `carterm-keeper` 多拿一份每个终端的描述符：后台和 carTerm 都意外退出时，程序也不会被挂断。
+- 不装 Mac 也能用：Linux、Windows 上的后台自己有机器列表、设置和网页（§23.12、§23.13）。
 
 ### 3.2 模块划分
 
 ```
 carTerm/
 ├── project.yml                 # XcodeGen 工程描述
-├── Makefile                    # bootstrap / build / test / run
-├── App/                        # App target：窗口、标签、菜单、偏好设置
+├── Makefile                    # 常用命令见 CLAUDE.md
+├── App/
+│   ├── Sources/                # 窗口、标签、面板、菜单、设置；Debug*.swift 是自检
+│   └── Resources/web/          # 网页：原生 JavaScript 模块，xterm.js 的无界面版在 lib/
 ├── Packages/CarTermKit/        # SwiftPM 本地包
-│   ├── Sources/
-│   │   ├── TerminalEngine/     # 唯一 import GhosttyKit 的模块
-│   │   ├── SSHControl/         # ssh 进程、ControlMaster、ssh config 读取
-│   │   ├── SFTPKit/            # SFTP v3 编解码、客户端 actor、传输引擎（纯 Foundation）
-│   │   ├── SessionCore/        # 会话模型、事件流、目录跟随策略
-│   │   └── WebRemote/          # 手机网页的服务端：HTTP、WebSocket、配对、限流（§21）
+│   ├── Sources/                # 见下表
 │   └── Tests/
+├── Keeper/                     # carterm-keeper（C，§20.2）
+├── Service/                    # carterm-service（Rust，§23.8），build.sh 编译三种系统的
 ├── Scripts/
-│   ├── build-libghostty.sh     # 从上游源码构建 XCFramework
-│   └── server/                 # carterm-doctor.sh、osc7 片段、tmux 基线配置
-├── Spikes/                     # M0 实验工程（验证后归档）
-└── docs/
+│   ├── dev/                    # 自检、截图、本地化
+│   ├── dist/                   # 打包、签名、发版、安装脚本
+│   └── server/                 # 服务器集成片段的副本，供审阅
+├── .github/workflows/          # linux.yml、release.yml、ci.yml（§9.5、§9.6）
+├── Spikes/                     # 实验工程（验证后归档）
+└── docs/                       # 本文档、手册、里程碑和实验报告
 ```
 
 | 模块 | 职责 | 依赖 |
 |---|---|---|
-| `TerminalEngine` | libghostty 生命周期、`TerminalSurfaceView`、输入与 IME、把 action 回调转成 Swift 事件 | GhosttyKit、AppKit |
-| `SSHControl` | 生成 ssh 命令行、管理 ControlPath、连接状态机、列出 `~/.ssh/config` 主机 | Foundation |
+| `TerminalEngine` | libghostty 生命周期、`SurfaceView`、输入与 IME、输出着色，把 action 回调转成 Swift 事件；伪终端、后台（`ProgramService`）和保管进程的客户端 | GhosttyKit、AppKit、CarTermPTY |
+| `CarTermPTY` | 开伪终端、传描述符的 C 代码，app、保管进程、后台共用 | — |
+| `SSHControl` | 生成 ssh 命令行、管理 ControlPath、连接状态机、列出 `~/.ssh/config` 主机、钥匙串里的密码 | Foundation、Security |
 | `SFTPKit` | 报文编解码、请求复用、流水线读写、传输队列 | Foundation |
-| `SessionCore` | `SessionController`：把一个终端 surface、一条连接、一个 SFTP 客户端组合成会话；目录跟随 | 上面三者的协议 |
-| `WebRemote` | 手机网页的服务端（§21） | Foundation、Network、CryptoKit |
-| `App` | 窗口与视图控制器、菜单、偏好、拖拽 | 全部 |
+| `SessionCore` | 不带界面的逻辑：设置、机器列表、目录查询、服务器集成、tmux 控制模式、Git、MCP、几个后台的名单和列表 | `SSHControl`、`SFTPKit` |
+| `WebRemote` | 网页上的问题由 app 回答的那部分：标签、对话、文件（§21）。HTTP、WebSocket、配对在后台里（§23.8） | `SessionCore`、`SFTPKit` |
+| `Updates` | 自动更新，唯一 `import Sparkle` 的模块（§9.9） | Sparkle |
+| `App` | 窗口与视图控制器、菜单、设置、拖拽 | 全部 |
+| `carterm-service` | 后台：终端和程序、网页服务、成员名单、机器列表、别的机器上的文件和 Git | libghostty-vt、serde、libc；Linux 和 Windows 另有 fancy-regex、zlib |
 
-`SFTPKit` 和 `SSHControl` 的命令行生成部分是纯逻辑，用 `swift test` 做单元测试；SFTP 编解码可以对着本机 `sftp-server` 二进制做集成测试。
+`SFTPKit`、`SSHControl` 的命令行生成和 `SessionCore` 是纯逻辑，用 `swift test` 做单元测试；SFTP 编解码可以对着本机 `sftp-server` 二进制做集成测试。后台有自己的测试（`Service/build.sh test`）。同一件事 Swift 和 Rust 各有一份的（文件里的链接、Claude Code 的对话、着色规则），用同一份例子核对两边（`Service/tests/*.json`）。
 
 ### 3.3 线程模型
 
 | 执行上下文 | 承载内容 | 规则 |
 |---|---|---|
-| 主线程（`@MainActor`） | AppKit、`ghostty_app_tick`、全部 `ghostty_surface_*` 调用、会话状态 | libghostty 的 app/surface API 一律在主线程调用 |
-| libghostty 内部线程 | 每个 surface 一个 IO 线程（读 pty、解析）和一个渲染线程 | 对宿主不透明 |
+| 主线程（`@MainActor`） | AppKit、`ghostty_app_tick`、`ghostty_surface_*` 调用、会话状态 | libghostty 的 app/surface API 一律在主线程调用，例外见下一行 |
+| 每个终端的读线程 | 从后台的连接（或自己的伪终端）读输出，着色后写进终端 | 唯一可以在主线程之外调用的是 `ghostty_surface_write_buffer`（§4.7）；接回时放旧内容的 `ghostty_surface_write_buffer_replay` 只能在后台线程调用（§20.4） |
+| libghostty 内部线程 | 每个 surface 一个 IO 线程（解析、键盘输入和大小变化交给宿主）和一个渲染线程 | 对宿主不透明 |
 | `wakeup_cb` | 任意线程触发 | 只做一件事：`DispatchQueue.main.async { ghostty_app_tick(app) }` |
 | `action_cb` | 在 tick 内或 surface API 调用栈内同步触发 | 回调里只读取参数并投递事件；需要回读 surface 状态的操作延后一个主队列回合（部分回调触发时 libghostty 持有渲染锁） |
-| `SFTPClient` actor | 请求表、协议状态 | 读循环在专用线程阻塞读管道，按 request-id 唤醒等待者 |
-| 传输任务 | 分块读写、本地文件 I/O | actor 内的子任务，进度节流后回主线程 |
-| `Process` 终止回调 | ssh 进程退出 | 任意队列触发，转入所属 actor 处理 |
+| `SFTPClient` | 请求表、协议状态 | 读循环在专用线程阻塞读管道，按 request-id 唤醒等待者 |
+| 传输任务 | 分块读写、本地文件 I/O | 子任务，进度节流后回主线程 |
+| `Process` 终止回调 | ssh 进程退出 | 任意队列触发，转回主线程处理 |
 
-事件流向是单向的：`TerminalEngine` 产出 `AsyncStream<TerminalEvent>`（`pwdChanged`、`titleChanged`、`childExited`、`bell`…），`SessionController` 在主线程消费并驱动侧边栏。项目内不设全局事件总线。
+事件流向是单向的：`TerminalEngine` 产出 `AsyncStream<TerminalEvent>`（`pwdChanged`、`titleChanged`、`childExited`、`bell`…），`SessionViewController` 在主线程消费并驱动侧边栏。项目内不设全局事件总线。后台的线程和锁的次序写在 `Service/src/term.rs` 开头。
 
 ### 3.4 关键流程
 
 **建立会话**
 
-1. 用户在会话列表选中主机别名 `H`。
-2. `SSHControl` 生成终端命令（§5.1），`TerminalEngine` 以该命令创建 surface。认证提示（密码、主机指纹确认、2FA）直接显示在终端里。
-3. `SSHControl` 轮询 `ssh -O check`，成功即判定连接就绪。
+1. 用户在机器列表选中主机别名 `H`。
+2. `SSHControl` 生成终端命令（§5.1），后台以该命令启动程序，`TerminalEngine` 创建 surface 显示它。认证提示（密码、主机指纹确认、2FA）直接显示在终端里；存过的密码自动填上（§5.4）。
+3. `SSHControl` 轮询 `ssh -O check`（登录时每 300 ms），成功即判定连接就绪。
 4. `SFTPKit` 启动 `ssh -s … sftp` 子进程，完成 `INIT/VERSION` 握手，侧边栏加载远端 home 目录。
 
-**目录跟随**：shell 提示符钩子发 OSC 7 → tmux 记录到 pane 并转发给外层 → libghostty 解析后触发 `GHOSTTY_ACTION_PWD` → `SessionController` 防抖 150 ms → 侧边栏导航。
+机器由别的后台保管时，第 2 步改为经那个后台登录，这边只显示（§23.14）。
 
-**断线**：终端的 ssh 退出触发 `GHOSTTY_ACTION_SHOW_CHILD_EXITED`；SFTP 管道 EOF。会话进入"已断开"状态，终端区显示重连条，侧边栏置灰并保留最后一次列表。重连即重新执行"建立会话"。退出原因按包装脚本记录的 ssh 退出码区分（§4.1）：0 为用户正常退出（按偏好自动关闭标签页），255 为连接中断，其他为远端命令的退出状态，读不到按中断处理。**[M1 实测]** master 被强杀时终端 ssh 退出码为 255，状态机经 `-O check` 进入 `disconnected`。
+**目录跟随**：shell 提示符钩子发 OSC 7 → tmux 记录到 pane 并转发给外层 → libghostty 解析后触发 `GHOSTTY_ACTION_PWD` → 文件面板防抖 150 ms 后切过去。服务器上没有装钩子时由只读查询得知目录（§7.6）。
+
+**断线**：终端的 ssh 退出，`TerminalEngine` 报告 `childExited`；SFTP 管道 EOF。会话进入"已断开"状态，终端区显示重连条，侧边栏置灰并保留最后一次列表。睡眠醒来或网络恢复后自动重连（§5.3），也可以点一下重连；重连即重新执行"建立会话"。退出原因按包装脚本记录的 ssh 退出码区分（§4.1）：0 为用户正常退出（按偏好自动关闭标签页），255 为连接中断，其他为远端命令的退出状态，读不到按中断处理。**[M1 实测]** master 被强杀时终端 ssh 退出码为 255，状态机经 `-O check` 进入 `disconnected`。
+
+**后台不在线**：只有它保管的标签页变灰，别的不受影响；它回来后自动接上，只补断开期间的输出。等不及时由另一个后台接管（§23.14）。
 
 ---
 
@@ -166,13 +210,14 @@ ghostty_app_new(&runtime_config, config)
 | `platform_tag` / `platform.macos.nsview` | 宿主 `NSView` 指针，libghostty 在其上挂 Metal layer |
 | `userdata` | 指回 Swift 侧 surface 对象（`Unmanaged`） |
 | `scale_factor`、`font_size` | 屏幕缩放与字号 |
-| `backend` | `GHOSTTY_SURFACE_IO_BACKEND_EXEC`（另一个 `HOST_MANAGED` 来自 libghostty-spm 补丁，本项目不用） |
-| `command` | ssh 命令行，自动开启 wait-after-command。**[S1 实测]** macOS 上实际执行 `/usr/bin/login -flp $USER /bin/bash --noprofile --norc -c "exec -l <command>"`：命令开头不能再写 `exec`，且只有第一条简单命令会执行 |
-| `wait_after_command` | 显式开关；设置了 `command` 时自动为真 |
+| `backend` | `GHOSTTY_SURFACE_IO_BACKEND_HOST_MANAGED`（来自 libghostty-spm 补丁，2026-11-25 起使用，§4.7；此前为 `EXEC`） |
+| `command` | 不填，命令由 carTerm 自己执行（§4.7）；原来填 ssh 命令行。**[S1 实测]** macOS 上实际执行 `/usr/bin/login -flp $USER /bin/bash --noprofile --norc -c "exec -l <command>"`：命令开头不能再写 `exec`，且只有第一条简单命令会执行 |
+| `wait_after_command` | 不填（§4.7） |
 
 **[M1 实测]** 由于子进程是 `/usr/bin/login`，`GHOSTTY_ACTION_SHOW_CHILD_EXITED` 报告的 `exit_code` 在 macOS 上恒为 0（`/bin/sh -c 'exit 7'` 也报 0）。需要真实退出码时，把命令包成 `/bin/sh -c '<ssh 命令>; echo $? > <状态文件>'`（仍是单条命令），子进程退出后读取状态文件。
-| `env_vars` / `env_var_count` | 附加环境变量 |
-| `working_directory`、`initial_input`、`context` | 按需 |
+| `env_vars` / `env_var_count` | 不填，环境由 carTerm 给（§4.7） |
+| `working_directory`、`initial_input` | 不填（§4.7） |
+| `context` | `GHOSTTY_SURFACE_CONTEXT_WINDOW` |
 
 **运行期**
 
@@ -192,14 +237,14 @@ ghostty_app_new(&runtime_config, config)
 |---|---|
 | `GHOSTTY_ACTION_PWD` | 目录跟随事件源 |
 | `GHOSTTY_ACTION_SET_TITLE` | 标签标题 |
-| `GHOSTTY_ACTION_SHOW_CHILD_EXITED` | 断线状态与重连条 |
-| `GHOSTTY_ACTION_CELL_SIZE`、`INITIAL_SIZE` | 窗口尺寸步进；二者会在 `ghostty_surface_new` 内同步触发，surface 对象要在调用前完成注册 |
+| `GHOSTTY_ACTION_SHOW_CHILD_EXITED` | 断线状态与重连条；§4.7 起子进程由 carTerm 自己等（`waitpid`），这条消息改由它发出 |
+| `GHOSTTY_ACTION_CELL_SIZE`、`INITIAL_SIZE` | 记下单元格尺寸，`INITIAL_SIZE` 不处理；二者会在 `ghostty_surface_new` 内同步触发，surface 对象要在调用前完成注册 |
 | `GHOSTTY_ACTION_MOUSE_SHAPE` / `MOUSE_VISIBILITY` / `MOUSE_OVER_LINK` | 光标样式、链接悬停 |
-| `GHOSTTY_ACTION_OPEN_URL` | `NSWorkspace` 打开 |
+| `GHOSTTY_ACTION_OPEN_URL` | 交给标签：路径在所在的那台机器上打开，不常见的网址先问（§13“终端里的链接”） |
 | `GHOSTTY_ACTION_RING_BELL`、`DESKTOP_NOTIFICATION` | 提示音、通知（Claude Code 完成提醒） |
-| `GHOSTTY_ACTION_COLOR_CHANGE`、`CONFIG_CHANGE` | 同步窗口背景色 |
+| `GHOSTTY_ACTION_COLOR_CHANGE`、`CONFIG_CHANGE` | 收下，不处理（窗口的颜色取自主题，§4.4） |
 | `GHOSTTY_ACTION_SECURE_INPUT` | 密码输入时启用系统安全输入 |
-| `NEW_TAB`、`NEW_WINDOW`、`NEW_SPLIT`、`CLOSE_TAB` 等 | MVP 映射到自己的标签逻辑或返回 `false` |
+| `NEW_TAB`、`NEW_WINDOW`、`NEW_SPLIT`、`CLOSE_TAB` 等 | 映射到 carTerm 自己的标签页、窗口和分屏 |
 
 **[S3 实测]** 收到 PWD 后 libghostty 会先以路径触发一次 `SET_TITLE`，随后被 shell 设置的标题覆盖；不要用标题推断目录。
 
@@ -215,7 +260,7 @@ ghostty_app_new(&runtime_config, config)
   - **焦点要主动报清楚（2026-12-09 作者报告：同一页有多个终端时，没有焦点的终端光标也在闪）**：libghostty 新建的 surface 默认“有焦点”（实心、闪烁的光标），而 carTerm 原来只在第一响应者变化时报告，且与上次相同就不报——从没拿过键盘的终端（tmux 窗格、在后台建好后来才显示的标签）永远收不到“没有焦点”，光标一直是实心的；窗口不是键盘窗口时（另一个 carTerm 窗口、设置窗口、别的应用在前），原窗口里的终端也仍按有焦点显示。现在：surface 建好后立即报一次“没有焦点”；报给 libghostty 的焦点 = 是第一响应者 **且** 所在窗口是键盘窗口（监听窗口的 `didBecomeKey` / `didResignKey`）。打开了 `?1004` 的程序因此在窗口得失焦点时也收到焦点事件。标签的“当前区域”判断仍只看第一响应者，不受影响。**[实测 2026-12-09]** `-selfTest paneFocus`（截真实屏幕）：左右两个终端，左边是后台建好、后来显示、从没拿过键盘的标签——修改前它的光标是实心块，修改后是空心框，右边有键盘的仍是实心并闪烁；窗口不是键盘窗口时两边都是空心框。自检不把 app 带到前面，窗口从不是键盘窗口，所以自检里按“第一响应者即有焦点”处理（`keyWindowNotRequiredForTests`）。
   - **同一轮排查里修的三处（2026-12-09）**：① 把窗口（或 app）带到前面的那一次点击落在哪个终端，哪个终端拿键盘（参照 Ghostty 的 `localEventLeftMouseDown`；点击本身不传给终端，不会选中文字、也不会发给开了鼠标上报的程序）。原来这次点击只激活窗口，键盘回到离开前的那个终端，点的是右边、字打进左边。② 鼠标指针的形状（`NSCursor.set()` 对整个 app 生效）只在指针位于该终端上方时才应用，进入终端时应用它记下的形状；原来后台标签里的程序用 OSC 22 改形状，会改掉文件列表、别的终端上方的指针。③ ⌘ 组合键的松开事件（系统不送进响应链，由本地事件监视器补发）只补发给事件所在窗口的终端；原来每个窗口各有一个“第一响应者”终端，松开事件被第一个监视器拿走，可能发给另一个窗口（或收起的快速终端）里的终端。另：剪贴板确认框（多行粘贴、OSC 52 读取）回答时终端可能已经不在了（连接断开后自动重连、shell 结束），原来回调里直接用当时的 surface 指针，现在先确认这个终端的 surface 还是那一个。
   - **被上层隐藏的终端也不渲染（2026-12-09）**：告诉 libghostty“看不见”原来只看两件事：窗口被遮住、标签不是当前的。底部面板或文件面板放大时，标签区整个被隐藏，里面的终端却仍算可见，有输出就一帧帧照画。现在视图自己或任何上层被隐藏时（`viewDidHide` / `viewDidUnhide`）也算看不见。**[实测]** `-selfTestCase occlusion`：显示中→渲染；底部面板放大→不渲染；还原→渲染；文件面板放大→不渲染；还原→渲染；被另一个标签挡住→不渲染；回到前面→渲染。
-- 包一层 `NSScrollView` 风格的滚动条视图是可选项，MVP 先用 libghostty 自身的滚动处理。
+- 滚动由 libghostty 处理；滚动条由 carTerm 自己画（`TerminalScrollBar`，0.9.10，§13“滚动条”）。
 
 ### 4.3 键盘与中文 IME
 
@@ -228,7 +273,7 @@ ghostty_app_new(&runtime_config, config)
 3. `interpretKeyEvents` 返回后调用 `syncPreedit`：有预编辑文本就 `ghostty_surface_preedit(utf8)`，否则清空。libghostty 把预编辑文本内联画在光标处。
 4. accumulator 非空：逐段以 `ghostty_surface_key` 发送（带 text，`composing = false`）。为空：发送原始按键，`composing` 取"当前或之前是否在组合中"，组合期间的退格、方向键、回车由此留在 IME 内。按键前已在组合中、而 IME 在本次按键里提交了文本时，提交文本按无物理键的 key 事件发送，随后仅对 ↑↓→（及带修饰的 ←）重放原按键。组合中出现的单个 C0 控制字符一律丢弃。若本次按键切换了输入源（如 Ctrl+Space），按键不发往终端。
 5. `firstRect(forCharacterRange:)` 用 `ghostty_surface_ime_point` 取光标像素位置并换算到屏幕坐标，候选窗跟随光标。
-6. `doCommand(by:)` 留空，避免未处理命令触发系统提示音。
+6. `doCommand(by:)` 只重发先前放过的 ⌘、⌃ 组合键，其余命令吞掉，避免未处理命令触发系统提示音。
 
 打字始终走 `ghostty_surface_key`；`ghostty_surface_text` 被当作粘贴（带 bracketed paste），只用于粘贴和拖入。
 
@@ -249,7 +294,7 @@ clipboard-read = ask
 font-family = …                  # 终端字体（偏好设置；默认 JetBrains Mono）
 font-family = …                  # 中文字体（偏好设置；默认 Songti SC），见下文“中文字体”
 font-size = …
-theme = …
+background / foreground / palette … = …   # 主题展开成的颜色，不用 theme（§4.10）
 macos-option-as-alt = …
 clipboard-paste-protection = …       # 多行粘贴确认，见下
 clipboard-paste-bracketed-safe = …
@@ -269,15 +314,15 @@ clipboard-paste-bracketed-safe = …
 
 - 原因：终端变窄时，libghostty 会把整行宽的 prompt 第一行重新折返成多行，而 zsh 在 SIGWINCH 后只按原来的行数上移重画，多出来的行留在屏幕上。每改一次宽度就多一份残片，拖动分隔线时会改几十次宽度。
 - libghostty 的解决机制 **[已核实 `Screen.zig` 的 `promptRedrawStart` / `clearPromptForRedraw`]**：shell 用 OSC 133 标出 prompt 后，光标位于 prompt 时调整尺寸，终端先清空这段 prompt，再由 shell 干净地重画。这需要 shell 发出 OSC 133 标记。
-- 做法：`shell-integration = detect`，并在进程启动、调用 `ghostty_init` 之前设置 `GHOSTTY_RESOURCES_DIR=<app>/Contents/Resources/ghostty`。libghostty 检测到本地 shell 是 zsh 时，会把 `ZDOTDIR` 指向 `ghostty/shell-integration/zsh`。
+- 做法：`shell-integration = detect`，并在进程启动、调用 `ghostty_init` 之前设置 `GHOSTTY_RESOURCES_DIR=<app>/Contents/Resources/ghostty`。本地 shell 是 zsh 时，carTerm 启动它时把 `ZDOTDIR` 指向 `ghostty/shell-integration/zsh`。
 - 该目录里放的是 **carTerm 自己写的脚本（随 carTerm 以 GPL-3.0-or-later 发布）**，没有使用 Ghostty 自带的集成脚本（源自 Kitty，GPLv3）。当初是为了与 Apache 2.0 兼容；改用 GPL 后两者已兼容，但自写脚本更小、只做我们需要的事，维持不变。
   - `.zshenv` 先恢复原来的 `ZDOTDIR`，再加载用户自己的 `.zshenv`；交互式 shell 再加载 `carterm-integration`。
   - `carterm-integration` 发出 OSC 133：A 标 prompt 起点，`P;k=s` 标续行，B 标输入起点，C/D 标命令开始与结束及退出码。
   - 标记钩子要排在主题的钩子之后，因为主题会在 precmd 里改写 PS1。powerlevel10k 每次都会把自己挪回钩子列表最后，这种情况下脚本直接向终端输出 A 标记。
   - 主题没有改过 PS1 时，先还原成未标记的 PS1 再重新标记，避免标记越叠越多。
-- 副作用：本地 shell 多了 `GHOSTTY_RESOURCES_DIR`、`TERMINFO`（指向一个不存在的目录，ncurses 会回退到系统 terminfo，实测 `tput colors`=256、`infocmp xterm-256color` 正常）、`XDG_DATA_DIRS` 与 `MANPATH` 的追加项。本地标签由此获得 COMMAND_FINISHED 事件，状态栏也会显示上一条命令的结果。
+- 副作用：本地 shell 多了 `GHOSTTY_RESOURCES_DIR`（由 libghostty 启动 shell 时还有 `TERMINFO`、`XDG_DATA_DIRS`、`MANPATH`，§4.7 起没有了）。本地标签由此获得 COMMAND_FINISHED 事件，上一条命令的结果写在它那一行旁边（§4.9“输出自己分段”），关掉时间戳与行号时写在标签栏右端。
 - ssh 标签运行的不是 libghostty 能识别的 shell，不注入任何东西，零安装原则不变。
-- 只支持 zsh（macOS 默认 shell）。其他 shell 找不到对应脚本，libghostty 会跳过。
+- 只支持 zsh（macOS 默认 shell）。其他 shell 不注入，照常启动。
 - **更新后接回的 shell（2026-12-23 作者反馈：装了 0.9.2 后，主终端和底部本地 Shell 改变宽度又会叠加）**：接回标签（§20）时放回的是 libghostty 导出的画面，里面没有 OSC 133 标记，而停在提示符的 shell 不会再发一次，于是回到没有标记时的情形，直到按一次回车。现在：
   - shell 停在提示符时，放回画面后补上标记：提示符第一行 A，后面各行 `P;k=s`，光标处 B。接回时窗口大小变了，就只放回提示符以上的内容，提示符由 shell 重画。
   - 提示符有几行由输出流数出。powerlevel10k 只有 A 没有 B，每次重画都“上移 n 行再写一遍”，所以上移也要算进去，否则越数越多，会把上面的输出一起清掉。以前这种提示符的行数一直报成 1，“拷贝上一条命令的输出”因此也会取错行。
@@ -297,7 +342,7 @@ clipboard-paste-bracketed-safe = …
 
 | 选项 | 配置 | 何时询问 |
 |---|---|---|
-| 可能直接执行时（默认） | protection = true，bracketed-safe = true | 文本含换行，且当前程序没有开启 bracketed paste（换行会被直接当作回车执行）。bash ≥ 5.1、zsh、tmux 里的 Claude Code 都开启了 bracketed paste，所以平时不打扰 |
+| 可能直接执行时（推荐，默认） | protection = true，bracketed-safe = true | 文本含换行，且当前程序没有开启 bracketed paste（换行会被直接当作回车执行）。bash ≥ 5.1、zsh、tmux 里的 Claude Code 都开启了 bracketed paste，所以平时不打扰 |
 | 总是 | protection = true，bracketed-safe = false | 只要含换行就询问 |
 | 从不 | protection = false | 不询问 |
 
@@ -328,7 +373,7 @@ clipboard-paste-bracketed-safe = …
 `TerminalEngine` 对外只暴露 Swift 类型：
 
 ```swift
-@MainActor public protocol TerminalSurface: AnyObject {
+@MainActor public final class TerminalSurface {
     var view: NSView { get }
     var events: AsyncStream<TerminalEvent> { get }
     func paste(_ text: String)
@@ -359,13 +404,13 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 - 回调 `receive_buffer(userdata, bytes)`：终端产生的字节（按键、粘贴、查询应答）交给宿主写入伪终端；`receive_resize(userdata, cols, rows, px_w, px_h)`：网格尺寸变化。两者在 libghostty 的 IO 线程上调用。
 - 自管模式下 libghostty 不起进程、不注入 shell 集成、不报告前台进程，这些由 carTerm 承担。
 
-**进程**：每个终端一个伪终端，C 小模块 `CarTermPTY`（`forkpty`，子进程里只做 `chdir` 与 `execve`）。命令行与 exec 后端一致 **[对照上游 5ebe501a `termio/Exec.zig`]**：`/usr/bin/login [-q] -flp <用户> /bin/bash --noprofile --norc -c "exec -l <命令>"`（存在 `~/.hushlogin` 时加 `-q`）；本地标签的命令是用户的登录 shell。环境：在 app 进程环境（已清理 `LC_*` 等，§5.1）上加 `TERM=xterm-256color`、`COLORTERM=truecolor`、`TERM_PROGRAM=ghostty`、`TERM_PROGRAM_VERSION=<libghostty 版本>`，再叠加会话给的变量；本地 zsh 设 `ZDOTDIR=<app>/Contents/Resources/ghostty/shell-integration/zsh`、原值存入 `GHOSTTY_ZSH_ZDOTDIR`（与上游 `setupZsh` 相同，§4.4 的集成脚本照旧工作）。工作目录为家目录。
+**进程**：每个终端一个伪终端，C 小模块 `CarTermPTY`（`forkpty`，子进程里只做 `chdir` 与 `execve`）。命令行与 exec 后端一致 **[对照上游 5ebe501a `termio/Exec.zig`]**：`/usr/bin/login [-q] -flp <用户> /bin/bash --noprofile --norc -c "exec -l <命令>"`（标签运行的是命令，或存在 `~/.hushlogin` 时加 `-q`）；本地标签的命令是用户的登录 shell。环境：在 app 进程环境（已清理 `LC_*` 等，§5.1）上加 `TERM=xterm-256color`、`COLORTERM=truecolor`、`TERM_PROGRAM=ghostty`、`TERM_PROGRAM_VERSION=<libghostty 版本>`，再叠加会话给的变量；本地 zsh 设 `ZDOTDIR=<app>/Contents/Resources/ghostty/shell-integration/zsh`、原值存入 `GHOSTTY_ZSH_ZDOTDIR`（与上游 `setupZsh` 相同，§4.4 的集成脚本照旧工作）。工作目录为家目录。
 
 **线程**：每个终端一个读线程：`read(master)` → （第二步起：着色）→ `ghostty_surface_write_buffer`。**一次尽量读完整行（2026-12-23）**：内核一次只给几个字节（`seq` 时中位数 8），词和行常被切开，着色和触发器会认错。现在读到第一段后，已经在等着的一并读进来；这一行还没完，再等最多 1 毫秒（一次读取合计不超过 2 毫秒、8 KB），满 8 KB 时把没完的那行留到下一次。刚按过键（50 毫秒内，回车除外）不等，打字的回显照旧立即显示。这是 CLAUDE.md“`ghostty_surface_*` 只在主线程调用”的唯一例外，理由同上：该函数本就是给读线程用的，放在主线程会让大量输出卡住界面。读线程与释放 surface 用同一把锁互斥，surface 释放后不再写入。**这把锁只用于此**（2026-11-26 作者报告卡死后修正）：libghostty 的 IO 线程在持有终端状态锁时回调 `receive_buffer` / `receive_resize`，而读线程持有这把锁时调用的 `ghostty_surface_write_buffer` 要等终端状态锁；两者原先共用一把锁，形成 ABBA 死锁。在 Claude Code 运行时拖动侧边面板（尺寸连续变化，Claude Code 每次都重绘、输出密集）稳定复现，主线程随后在每秒的目录探测（读前台进程）里也等在这把锁上，整个 app 卡死（系统 hang 报告的线程栈证实）。现在回调与目录探测用的伪终端、尺寸由另一把锁保护，写入锁之内不再做输出着色。**[实测 2026-11-26，`-selfTest resizeStress`]** 本地标签持续大量输出，窗口每 20 ms 在两种尺寸间切换 15 秒，主线程同时读前台进程：修正前的构建卡死，采样到的线程栈与作者的 hang 报告相同（主线程 `foregroundPID`、IO 线程 `resized` 等锁，读线程持锁在 `output` 里）；修正后连跑 3 次，每次约 565 次尺寸变化，均按时自行退出。单元测试 `HostIOBridgeTests` 模拟同样的锁顺序，修正前失败、修正后通过。写入伪终端（按键）走每终端一个串行队列。尺寸变化用 `TIOCSWINSZ`。
 
 **最近的输出**（2026-12-23）：读线程把每段交给终端的输出也写进一块共享内存（环形，256 KB，每个终端一块），意外退出后靠它恢复屏幕（§20.5）。快速选取（§13）和交接（§20.3）时读线程停在两次读取之间，程序的输出留在内核里。把旧内容放回终端用 `ghostty_surface_write_buffer_replay`，**只能在后台线程调用**：主线程上放长内容会卡死，libghostty 等的消息队列要由主线程清空。
 
-**退出**：读到 EOF/EIO 后 `waitpid` 取退出码，在主线程发出 `childExited`；不调用 `ghostty_surface_process_exit`，是否关闭标签由会话按设置决定（与此前行为一致）。关闭终端：对子进程组发 `SIGHUP`，关闭主端，等读线程结束后再释放 surface。
+**退出**：读到 EOF/EIO 后 `waitpid` 取退出码，在主线程发出 `childExited`；不调用 `ghostty_surface_process_exit`，是否关闭标签由会话按设置决定（与此前行为一致）。关闭终端：停止向 surface 写入并立即释放它；对子进程组发 `SIGHUP`，1 秒后还在就发 `SIGKILL`；读线程读到结尾后自己收尾、关闭主端。
 
 **程序没收拾就走了**（2026-12-27）：开了鼠标上报的程序（vim、htop、Claude Code、tmux）被 `kill` 掉，或 ssh 断线把它一起带走时，来不及关掉自己开的模式，回到本地 shell 后动一动鼠标，命令行里就冒出 `35;11;5M…`；光标可能一直不见，长行不折返，或者停在那个程序的画面里。`OutputHighlighter` 本来就跟着记这些模式（§20.4）：命令开始（OSC 133 C）时记下当时的状态，命令结束（133 D）时把它多开的关掉、多关的打开——只管改变按键与鼠标编码、隐藏光标、关掉折行的那几种（`programModes`），kitty 键盘协议多压的层数弹出来。命令开始前就开着的是 shell 自己的，不动（fish 一直开着深浅色报告）。还停在备用屏幕时，只有前台确实是 shell（看伪终端的前台进程）才退出来：mc 这样的全屏程序里面自己也有一个会发 133 的 shell。没有 133 标记的远程 shell 里不起作用，行为与以前相同。**[实测]** 同一个 `cleared` 自检：程序被杀后动鼠标，提示符里不再有字符；全屏程序被杀后回到主屏；程序还在前台时它的鼠标上报照旧。
 
@@ -378,14 +423,14 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 作者要求终端输出像 WindTerm 一样按内容着色（警告标红、`ls -l` 权限分色等）。WindTerm 的做法是终端软件按“正则 → 颜色”规则给输出上色（其 `terminal/schemes/linux/linux.lexer`，配色见 `global/themes/dige-black/scheme.theme`，作者本机安装，只读参考）；carTerm 规则自写，不照搬文件。
 
 - **位置**：§4.7 的读线程上，输出交给终端前经 `OutputHighlighter`（流式、每终端一个实例）处理。
-- **只改普通文字**：解析转义序列（CSI、OSC、DCS/APC/PM/SOS、带中间字节的 ESC 序列如 `ESC ( 0`、单字符 ESC），跟踪 SGR 前景色与反显、备用屏幕（`?1049/?1047/?47`）。只在“默认前景色、非反显”的文字段上着色；程序自己设了颜色的文字（如 `ls --color`、prompt 主题、tmux 状态栏）不动。备用屏幕（tmux、vim 等全屏程序）里同样着色（2026-11-25 作者：tmux 里颜色单调；最初版本在备用屏幕里一律不着色），设置“在全屏程序（tmux、vim 等）中也着色”可关（默认开）。`ESC ( 0` 这类序列须读到结束字节为止：只按两字节处理时，其后的 `0` 会被当成数字插入颜色，拆坏字符集切换（tmux 画边框即用此序列）。转义序列原样保留（例外见下面“颜色放在色表里”）；文字段首尾被读缓冲切开的半个字符原样放行、其余照常着色，中间有不合法的 UTF-8 时整段原样放行。
+- **只改普通文字**：解析转义序列（CSI、OSC、DCS/APC/PM/SOS、带中间字节的 ESC 序列如 `ESC ( 0`、单字符 ESC），跟踪 SGR 前景色与反显、备用屏幕（`?1049/?1047/?47`）。只在“默认前景色、非反显”的文字段上着色；程序自己设了颜色的文字（如 `ls --color`、prompt 主题、tmux 状态栏）不动。备用屏幕（tmux、vim 等全屏程序）里同样着色（2026-11-25 作者：tmux 里颜色单调；最初版本在备用屏幕里一律不着色），设置“tmux、vim 里也着色”可关（默认开）。`ESC ( 0` 这类序列须读到结束字节为止：只按两字节处理时，其后的 `0` 会被当成数字插入颜色，拆坏字符集切换（tmux 画边框即用此序列）。转义序列原样保留（例外见下面“颜色放在色表里”）；文字段首尾被读缓冲切开的半个字符原样放行、其余照常着色，中间有不合法的 UTF-8 时整段原样放行。
 - **着色方式**：在匹配处前插 `ESC[38;5;<n>m`、后插 `ESC[39m`（错误类在程序自己没设粗细时另加粗，后插 `ESC[22;39m`）。只在默认前景色下着色，所以 `39` 恢复的正是原状态；粗体、背景色等不受影响。复制出的文字与原输出相同（颜色只是显示属性）。
 - **颜色放在色表里（2026-12-23）**：原来插入的是 24 位色，换主题后已经输出的文字不会变，深色下的浅色字留在白底上看不清。现在十种用途各占终端色表的一格（54–63，256 色立方体里很少有程序用的一段紫蓝），配置里随主题写 `palette = 54=#…`，换主题时旧输出跟着变。程序自己用到这十格时（`38/48/58;5;54…63`，含冒号写法），改写成它本来的 24 位色再交给终端，看到的颜色不变；因此未读完的 CSI 会留到下一次读取时一起处理。
 - **规则**（优先级从高到低，一处文字只取第一条命中的规则）：权限串（`[-dlbcps…]` 加三组 `rwx`，类型字母、r、w、x/s/t 各一色；x 用成功绿，红色只留给错误）；错误类词（error、failed、denied、refused、invalid、cannot、not found 等；文件名和标识符里的不算，`0 errors`、`no errors` 不算）、警告类（warn、deprecated、stopped、timeout 等）、成功类（ok、success、passed、done 等）、信息类（info、connected、listening 等）；URL；日期（`2026-11-25`、`Nov 25`、星期）与时间（`04:46:24`）；IPv4、MAC；路径（以 `/`、`~/`、`./`、`../` 开头）；命令选项（空白后的 `-x`、`--name`）；引号字符串；数字（含小数、百分比、`0x` 十六进制；`web-01`、`fastapi-0.115.0` 这类名字里的不算）。
 - **中文旁边（2026-12-27）**：正则里 `\w`、`\b` 把汉字也算字母，而中文不用空格断词，于是 `下载完成100%`、`错误：连接被拒绝`、`端口8080已占用` 里的数字、网址、路径都不着色，网址又会把后面的中文一起吞进去。现在英文规则的词边界只看拉丁字母和数字，紧挨着汉字也算到头；网址遇到汉字或引号就结束；紧跟在汉字后面的路径只认 `~/`、`./`、`../` 开头或至少两段的（`输入/输出` 不是路径），并且只取其中的英文部分；`2026年12月20日` 算日期。中文自己的报错也认：`错误`、`失败`、`无法…` 这类平常说话也用的词，只在报错的位置才算（冒号或数字前、行尾、程序名之后；`没有错误`、`0 个失败` 不算），系统、git、make 的固定说法（`权限不够`、`没有那个文件或目录`、`未找到命令`、`连接被拒绝`、`段错误`…）和 `警告：`、`连接超时`、`已弃用` 直接算。
   - **正则重新排列**：每个位置先看一眼首字符属于哪一类（字母、数字、几个汉字、`~./`、`-`、引号），只试那一类的规则，词边界的判断合成一次。规则多了，反而更快：优化构建下中文行 97 → 78 微秒、日志行 78 → 49、编译输出 221 → 115。**[实测]** 用旧规则与新规则各跑一遍 36,197 行真实文本（`git log -p`、`ls -lR /usr/share`、文档、编译日志、`man bash`）：纯英文的 13,915 行结果完全相同；含中文的 20,208 行里有 12 行不同，都是网址后面粘着中文的，正是要改的。
 - **一个词分几次到达（2026-12-23）**：逐字输入 `web1` 时，`1` 单独到达，被当成数字上了色；程序的输出也常在词中间被切开。现在记住光标前那个词和它的颜色，判断时把它接在前面：接上后仍是同一条规则就接着上同一种颜色，否则后来的部分保持原色。换行、空格、光标移动后重新开始。
-- **配色**：沿用 WindTerm dige-black 的色相（错误红、警告橙、成功绿、信息蓝、数字紫、日期时间绿、路径与字符串黄、选项橙），浅色主题另配一组加深的颜色。**2026-12-23 按“报错最醒目”重排了明暗**：原来在四个主题上错误的对比度只有 3.9–4.2，是整屏最低的，而路径 14、日期 12.8 最抢眼。现在错误的对比度最高且加粗，警告其次，路径、日期、数字这些只帮助阅读的压低到 5–7。每种颜色按主题背景再校正一次（不够 4.5 就朝白或黑调），单元测试逐个主题检查：全部 ≥ 4.5，错误高于路径、日期、数字、选项、字符串和信息蓝。
+- **配色**：沿用 WindTerm dige-black 的色相（错误红、警告橙、成功绿、信息蓝、数字紫、日期时间绿、路径与字符串黄、选项橙），浅色主题另配一组加深的颜色。**2026-12-23 按“报错最醒目”重排了明暗**：原来在四个主题上错误的对比度只有 3.9–4.2，是整屏最低的，而路径 14、日期 12.8 最抢眼。现在错误的对比度最高且加粗，警告其次，路径、日期、数字这些只帮助阅读的压低到 5–7。每种颜色按主题背景再校正一次（不够 4.6 就朝白或黑调，错误按 5.6），单元测试逐个主题检查：全部 ≥ 4.5，错误高于路径、日期、数字、选项、字符串和信息蓝。
 - **性能**：大量输出（如 `cat` 大文件、编译刷屏）不着色、只更新解析状态，避免拖慢输出。按速度判断（2026-12-02 作者同意）：
   - 每个终端记最近一段时间收到的字节数。当前这 0.1 秒内收到超过 25.6 KB（约每秒 256 KB，每秒三千多行，已无法阅读）就立即暂停着色；
   - 每过 0.1 秒以上重新判断一次：上一段的平均速度（按实际经过的时间算，停顿也算在内）低于每秒 256 KB 就恢复。所以输出变慢或停下后，下一批输出（如提示符、下一条命令的结果）照常着色；
@@ -394,14 +439,14 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
   - 代价：刷屏的那一段是单色的。Claude Code 这类程序的输出远低于这个速度，而且大多自带颜色，不受影响。
   - **[实测 2026-12-02] 这条在 macOS 上实际不生效**：读线程总是比写的程序快，伪终端每次只读到很小的块（`seq 1 200000` 时中位数 8 字节、最大 224 字节，没有一次超过 16 KB），大量输出照样逐块着色。`-selfTest perf`（开了 Swift 优化的构建，与 Release 相当）：20 万行 `seq` 着色 1.0 秒、不着色 0.25 秒；3 MB 的 base64 着色 3.9 秒。主线程期间最长只被占 8 毫秒，界面不卡，慢的是输出本身。作者因此同意改为上面的按速度判断。改后同一测试：20 万行 `seq` 着色开 0.24 秒（关 0.23 秒）；`find /usr/share -ls` 3 万行 0.18 秒（原 1.42 秒）；3 MB base64 0.06 秒（原 3.9 秒）；模拟 agent 的重绘（每秒 10 次、15 行）远低于门槛，照常着色。
   - **内存泄漏（2026-12-02 修复）**：着色与触发器用 `NSRegularExpression`、`NSString`，它们产生的自动释放对象要等所在的自动释放池清空才释放；读线程是裸线程，没有池，这些对象一直留到标签关闭、线程结束。`seq 1 2000000` 每跑一次内存涨约 2 GB，连跑几次到了 10 GB；关掉着色则不涨。作者日用的 carTerm 两个跑 Claude Code 的标签占 307 MB、峰值 566 MB，与此相符。现在伪终端、tmux 控制模式、SFTP 三个长期读线程每次读取都包在 `autoreleasepool` 里；同一测试连跑后内存停在约 230 MB（终端历史本身），关掉标签回到 60 MB。
-- **设置**：偏好设置“输出着色”（默认开），关闭后原样输出；“在全屏程序中也着色”（默认开）。
+- **设置**：“按内容给输出着色”（默认开），关闭后原样输出；“tmux、vim 里也着色”（默认开）。
 - **[实测 2026-11-25]** debian_NAS 上 tmux 内（独立的 `tmux -L carterm-test` 服务器，测后已 kill-server）的 `ls -al /` 与示例行按类别着色，tmux 状态栏保持其自身配色。已知限制：终端折行处被切开的词（如行尾的 `42%`）两段分别处理，可能只有一段着色。
 - `ls -l` 行中权限串以 `d`、`l` 开头时，最后一列（目录名、`名字 -> 目标`）用信息蓝，普通文件名不着色（同 WindTerm）。名字从日期之后算起，日期认这几种写法：`Dec 20 09:12`、`12月 20  2025`、`20 Dec 09:12`、`2026-12-20 09:12`（可带秒和时区）、`12-20 09:12`。（2026-12-23 前把任何四位数当成年份，大小恰为 4096 的目录会把日期也当成名字。）
 - **[实测 2026-11-25，真实屏幕截图]** 本地 `ls -al ~`、示例的错误 / 警告 / 成功词、IP、日期时间、路径、选项、引号字符串、数字均按类别着色；程序自己输出的红色保持原样，其后恢复默认色的文字照常着色；p10k prompt 未被改动。远程 debian_NAS 的 `ls -al /` 同样着色。
 
 ### 4.9 时间戳列与行号（2026-11-25，参照 WindTerm）
 
-终端左侧一列：`HH:MM:SS` 时间戳 + 行号，时间暗灰，行号是很淡的青色（终端的青往灰里靠），一眼分得开；正在输入的那一行两者都是洋红。同一秒的几行只在第一行写时间，但每条命令都写；终端折出来的续行没有编号，也不占号；失败的命令时间和行号为红色。命令与输出的分段画在终端上，见下面“输出自己分段”。它是独立视图，不属于终端内容，选择和复制不受影响（命令的行号可以点，见下）；设置“显示时间戳与行号”可关（默认开）。
+终端左侧一列：`HH:MM:SS` 时间戳 + 行号，时间暗灰，行号是很淡的青色（终端的青往灰里靠），一眼分得开；正在输入的那一行两者都是洋红。同一秒的几行只在第一行写时间，但每条命令都写；终端折出来的续行没有编号，也不占号；失败的命令时间和行号为红色。命令与输出的分段画在终端上，见下面“输出自己分段”。它是独立视图，不属于终端内容，选择和复制不受影响（命令的行号可以点，见下）；设置“终端左侧显示时间戳与行号”可关（默认开）。
 
 - **数据来源**：libghostty 不记录每行的写入时间。每批输出处理完后（读线程通知，主线程最多每 100 ms 处理一次），按行读出当前视口的文字（`ghostty_surface_read_text`，单行矩形选区，避免软折行把相邻行拼在一起），与上次比较：内容变了的非空行记为当前时间；非空行之上新出现的空行也记同一时间；变成空行的行去掉时间与行号（`clear` 清屏后旧记录不残留，作者 2026-11-25 截图发现）；没变的行保留原时间。视口与滚动区的对应关系来自 libghostty 的 `SCROLLBAR` 动作（总行数、视口起点、可见行数），记录按滚动区的绝对行号保存，所以向上翻看历史时时间戳不变。
 - **全屏程序**（备用屏幕，如 tmux、vim；由 §4.8 的解析器得知）：没有滚动区，记录按屏幕行保存。整屏或区域滚动时，用行内容比对找出位移 k（新第 i 行等于旧第 i+k 行的最多者），被移动的行沿用原时间，真正新写的行才记当前时间。行号只在普通屏幕显示。
@@ -455,7 +500,7 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 
 ### 5.1 命令行约定
 
-**终端**（填入 surface 的 `command`）：
+**终端**（由 carTerm 在自己的伪终端里执行，§4.7）：
 
 ```sh
 /usr/bin/ssh \
@@ -469,12 +514,12 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 - 命令行 `-o` 的优先级高于 `~/.ssh/config`，用户已有的 ControlMaster 设置不受影响也不产生冲突。
 - `<alias>` 只接受 ssh config 里出现的别名、经过校验的 `user@host`，或 carTerm 中新建的连接的名称（其连接参数以 `-o` 放在 `--` 之前，§5.10），统一做单引号转义后拼入命令串。
 - 可选"远程命令"用于自动接入 tmux，例如 `tmux new-session -A -s main`，作为会话配置项。
-- 不以 `exec` 开头：libghostty 在 macOS 上已用 `exec -l` 执行该命令（§4.1）。**[S1 实测]**
+- 不以 `exec` 开头：carTerm 已用 `exec -l` 执行该命令（§4.7，与 libghostty 原来的做法相同）。**[S1 实测]**
 
-**子进程环境** **[S1 实测]**：libghostty 把 app 进程的环境原样传给子进程，再加上 `TERM`、`COLORTERM`、`TERM_PROGRAM`、`GHOSTTY_*`；系统 `ssh_config.d/100-macos.conf` 的 `SendEnv LANG LC_*` 会把 `LANG` 和全部 `LC_*` 转发到服务器。
+**子进程环境** **[S1 实测]**：carTerm（§4.7 以前是 libghostty）把 app 进程的环境传给子进程，再加上 `TERM`、`COLORTERM`、`TERM_PROGRAM`、`TERM_PROGRAM_VERSION`；系统 `ssh_config.d/100-macos.conf` 的 `SendEnv LANG LC_*` 会把 `LANG` 和全部 `LC_*` 转发到服务器。
 
 - 从其他终端用 `open` 启动时会继承调用者的环境（实测 `LC_TERMINAL=iTerm2` 被转发）。app 启动时显式构造子进程环境，至少去掉 `LC_TERMINAL`、`LC_TERMINAL_VERSION`。
-- Finder 启动时没有 `LANG`，按系统区域推导可能得到服务器不存在的 locale（作者机器为 `en_CN.UTF-8`，服务器只有 `en_AU.UTF-8`、`C.utf8`）。M1 提供会话级"远端 LANG"设置，`carterm-doctor.sh` 检查远端是否存在该 locale。
+- Finder 启动时没有 `LANG`，按系统区域推导可能得到服务器不存在的 locale（作者机器为 `en_CN.UTF-8`，服务器只有 `en_AU.UTF-8`、`C.utf8`）。机器设置的“启动”一页可以填“语言”，“服务器集成…”窗口列出服务器有哪些 UTF-8 locale。
 - **[M1 实测]** 子进程环境中的 `LANG` 设为会话设置里的值（默认 `C.UTF-8`），终端命令行带 `-o SendEnv=LANG` 把它带到服务器。2026-12-31 以前用的是 `-o SetEnv=LANG=<值>`：ssh 的 `SetEnv` 只认最先出现的一条，用户在 `~/.ssh/config` 里自己写的 `SetEnv` 因此全都不起作用；`SendEnv` 可以叠加，不会挡住别的。Debian 的 sshd 经 PAM 读取 `/etc/default/locale`，会覆盖客户端发来的 `LANG`（作者服务器最终为 `en_AU.UTF-8`），因此效果是"服务器配置了默认 locale 时以服务器为准，否则为 `C.UTF-8`"。客户端发来的 `LC_*` 不会被覆盖：从终端启动 app 时继承的 `LC_CTYPE=UTF-8` 会在服务器上报 `Cannot set LC_CTYPE`，所以 app 启动时清除全部 `LC_*`。
 - **24 位色（2026-12-27）**：`TERM=xterm-256color` 不说明终端支持 24 位色，程序（vim、bat、delta、Claude Code 等）认的是 `COLORTERM=truecolor`，本机标签有，经 ssh 到服务器后就没了，于是退回 256 色。终端 ssh 加 `-o SendEnv=COLORTERM`。要服务器的 `AcceptEnv` 收才生效：Debian 13 的默认配置收（作者的 NAS 即是），Debian 12、Ubuntu 24.04 只收 `LANG LC_*`，那里与以前相同。它与会话标记一样取决于 master 的 `SendEnv` 列表（§7.6），已经连着的主机重连后才有。
 
@@ -494,7 +539,7 @@ GhosttyKit 的类型不出现在模块公开接口里。升级 pin 或将来换�
 
 **用户 ssh 配置里会干扰后台命令的几项**（2026-12-01，作者同学的机器上 SFTP 打不开时排查到）：`~/.ssh/config` 里给主机设了 `RemoteCommand`（例如登录即进 tmux）时，命令行上再给命令或 `-s` 子系统，ssh 会直接报 `Cannot execute command-line and remote command.` 并以 255 退出——终端标签照常（它就用这条命令），SFTP、直接运行的 sftp-server、探测、git 等后台命令却全部失败；`RequestTTY yes/force` 会给 SFTP 分配终端，二进制数据被换行转换搅乱；`LocalCommand` 的输出会混进 SFTP 的数据流。配置里的 `RemoteForward` / `LocalForward` 会被每条经 master 的命令再请求一遍（master 上已有，于是每条都报 `remote port forwarding failed`）。所以 SFTP（含独立传输连接）、`exec` 类命令和 rsync 的 ssh 一律加 `-o RemoteCommand=none -o RequestTTY=no -o PermitLocalCommand=no`，`exec` 与 rsync 另加 `-o ClearAllForwardings=yes`（SFTP 原本就有）（命令行选项优先于配置文件）；终端标签在 carTerm 自己给出远程命令时（tmux 接入、编辑器、git 拉取推送、安装 sftp-server 的标签）加 `-o RemoteCommand=none`，没有自己的命令时保留用户的 `RemoteCommand`。**[实测]** 本机用一份只含 `RemoteCommand` 的配置：原命令行报上面那句并退出 255，加了这几项后不再报（继续去连接）。端到端：测试容器、ssh 配置里给主机设 `RemoteCommand exec /bin/sh -l` 与 `RequestTTY yes`——系统自带的 `sftp` 报同一句话连不上；carTerm 的终端照常，文件面板 1.3 秒就绪、经子系统列出家目录。
 
-**终端标签里 carTerm 自己的远程命令**（2026-12-03 修复，作者同意）：sshd 把命令行上的远程命令交给用户的登录 shell 以 `-c` 执行。carTerm 的这些命令都是 sh 语法（“在此处打开新终端”的 `cd … ; exec "${SHELL:-/bin/sh}" -l`、编辑器标签、tmux 结束后接回的 shell、agent 的 `open_terminal` 带命令），登录 shell 是 fish 或 csh 时直接报语法错误，标签打不开。现在终端 ssh 的远程命令一律套一层 `exec /bin/sh -c '<命令>'`（`SSHCommandLine.terminalArguments`，与后台命令 §6.5、§14.5a 相同的做法）。编辑器标签要先进用户的登录交互 shell 拿 `$VISUAL`/`$EDITOR`，再回到 `/bin/sh` 跑编辑脚本；fish 不认 `"$1"`，所以文件路径等四个参数改用环境变量（`env CARTERM_EDIT_1=… "${SHELL}" -lic …`）带过去，登录 shell 里只出现 `"$CARTERM_EDIT_1"` 这样各家 shell 都认的写法。
+**终端标签里 carTerm 自己的远程命令**（2026-12-03 修复，作者同意）：sshd 把命令行上的远程命令交给用户的登录 shell 以 `-c` 执行。carTerm 的这些命令都是 sh 语法（“在此处打开新终端”的 `cd … ; exec "${SHELL:-/bin/sh}" -l`、编辑器标签、tmux 结束后接回的 shell、agent 的 `open_terminal` 带命令），登录 shell 是 fish 或 csh 时直接报语法错误，标签打不开。现在终端 ssh 的远程命令一律套一层 `exec /bin/sh -c '<命令>'`（`SSHCommandLine.shCommand`，由拼命令的各处调用，与后台命令 §6.5、§14.5a 相同的做法）。编辑器标签要先进用户的登录交互 shell 拿 `$VISUAL`/`$EDITOR`，再回到 `/bin/sh` 跑编辑脚本；fish 不认 `"$1"`，所以文件路径等四个参数改用环境变量（`env CARTERM_EDIT_1=… "${SHELL}" -lic …`）带过去，登录 shell 里只出现 `"$CARTERM_EDIT_1"` 这样各家 shell 都认的写法。
 - **引号**：fish 在单引号里仍把 `\\` 和 `\'` 当转义（实测：原来的引号下 `a\\b` 读回成 `a\b`，`\'` 直接报引号不配对），所以交给登录 shell 的一层改用各家读法相同的引号（`SSHCommandLine.portableQuote`：单引号和反斜杠放到引号外面转义），后台命令的 `/bin/sh` 包装（§6.5、§14.5a、面板里在标签中执行的命令）也一并换用。用户自己设的“登录后执行”命令不包，仍由登录 shell 按它自己的语法执行。
 - **[实测 2026-12-03]** 本机 sh、bash、zsh、dash、csh、tcsh 读回一致（单元测试）。测试容器的 fish 3.7.1 用户（`LoginShellE2ETests`，设 `CARTERM_E2E_SSH` 时运行）：引号读回一致；“在此处打开新终端”原来报 `${ is not a valid variable in fish`，现在进入目录；编辑器标签（带与不带便利设置）、tmux 结束后接回的 shell、`run_command` 带反斜杠的命令都正常。csh 用户的编辑器标签按 csh 的规则仍不行（脚本有多行；`-l` 不能与 `-c` 同用），未处理、未实测。
 
@@ -520,17 +565,17 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
 - **睡眠、断网回来后自动重连（2026-12-08 作者同意）**：原来 Mac 睡眠或换了网络后，掉线的标签停在“连接已断开”，要逐个点重连。现在只针对“网络变了”这一种原因自动重连，其余照旧：
   - **什么算网络事件**：系统唤醒（`NSWorkspace.didWakeNotification`）；网络从无到有，或换了一条路（`NWPathMonitor`：可用状态或所用接口变化，例如换 Wi‑Fi、Tailscale 连上）。
   - **哪些标签**：SSH 主机的标签（含 tmux 会话），它的 ssh 以 255 退出（连接中断，§4.1）。本机、容器标签不管；你自己 `exit` 的、远端命令出错的不管。
-  - **什么时候连**：网络事件发生时（等 3 秒，让网络稳定）已经掉线的；以及网络事件之后 2 分钟内掉线的——ssh 要等保活超时（15 秒 × 3）才发现连接断了，掉线往往在网络事件之后。掉线时网络本身不可用的，等网络回来再连。与网络事件无关的掉线（服务器重启、sshd 被杀）不自动重连，仍显示重连条。
+  - **什么时候连**：网络事件发生时（等 3 秒，让网络稳定）已经掉线的；以及网络事件之后 2 分钟内掉线的——ssh 要等保活超时（15 秒 × 3）才发现连接断了，掉线往往在网络事件之后。掉线时网络本身不可用的，等网络回来再连。与网络事件无关的掉线（服务器重启、sshd 被杀）不自动重连，仍显示重连条；由后台保管的标签例外：那台机器回来后自动接上，不论掉线的原因（§23.14“掉线”）。
   - **同一台主机先连一个**：先重连其中一个标签（优先前台的），这台主机的连接状态变为“已连接”（§5.3 的 `-O check`）后再重连其余的，于是要密码的主机只问一次，提示出现在先连的那个标签里；不额外弹窗。tmux 会话按会话重连一次（`TmuxSessionController.reconnect`），窗口标签随之接回。
   - **没连上**：自动重连的这次又以 255 退出（网络还没好）时，隔 5、15、30 秒各再试一次，之后停下，等下一个网络事件；期间点重连条随时可以手动连。
   - **“已连接”要先核实**：§5.3 的状态在终端 ssh 退出后仍是“已连接”，要等下一次轮询（最多 10 秒）的 `-O check` 失败才变。自动重连前若状态是“已连接”，先做一次 `-O check`：master 还在就直接重连这些标签，不在了才走“先连一个”。（实测：不核实时，掉线后的三个标签同时重连，要密码的主机会在三个标签里各问一次。）
   - 不加设置项。
   - **排查后的修正（2026-12-09）**：① 先连哪一个：一台主机的标签是一起掉线的，原来各自的退出谁先被处理谁就先连，可能是后台标签、别的窗口里的标签、甚至不在屏幕上的 tmux 网关，密码提示出现在看不到的地方。现在掉线后等 0.4 秒把同一主机掉线的标签收齐再选：有键盘的 > 键盘窗口里显示着的 > 显示着的 > 其余。② 第一个标签正在登录时又来一个网络事件（Wi‑Fi 之后几秒 VPN 才连上）：原来会放弃等待、在另一个标签里再发起一次登录（第二个密码提示）；现在继续等它。你自己在某个标签点了重连、这台主机正在认证时也一样，其余标签等它连上。③ 重试只针对网络：自动重连的那次如果走到了登录这一步（屏幕上出现过密码或口令提示、被拒绝、主机密钥有问题）才失败的，不再 5/15/30 秒地重试——原来放着不输密码会被连问三次。判断用 §5.12 的同一套文字（`AddressChooser.showsLogin`）；“Host is down”“Network is down”补进了网络故障的写法里。④ 自动重连不抢键盘：重连好的终端只在键盘原本就在这个标签里（它的终端或重连条）时才拿键盘（§13“键盘焦点留在正在用的地方”）。⑤ 重连不重叠：选地址（§5.12）要几百毫秒到一秒多，这期间重连条还在，再按一次回车、或自动重连与手动重连撞在一起，原来会在一个标签里起两个终端，前一个压在下面继续连着直到退出 app。现在每次启动有序号，被后一次取代的不再启动终端，启动终端前也先拆掉已有的。**[实测 2026-12-09]** `-selfTest autoReconnect`（测试容器）八步结果与之前相同。**没有验证的**：②③⑤ 只有代码与单元测试（`showsLogin`、网络故障写法），没有端到端复现（需要要密码的主机在登录中途再来一次网络事件、带备用地址的主机）。
   - **[实测 2026-12-08]** 单元测试：什么时候连（没有网络事件不连；事件后等满 3 秒；事件后 50 秒掉线立即连；121 秒不连；网络不可用时等网络回来）与重试（5、15、30 秒，第四次不再试；网络不可用时等；重试不受 2 分钟限制）。端到端 `-selfTest autoReconnect`（测试容器，同一主机两个 shell 标签加一个 tmux 会话；在容器里结束 sshd 的会话进程模拟断线）：① 没有网络事件时掉线，8 秒后三个仍是“连接已断开”；② 发出网络事件，3 秒后先重连前台的一个，约 0.35 秒后主机“已连接”，其余两个（含 tmux 会话，窗口标签接回）随之重连，3.8 秒全部恢复；③ 事件后 6 秒再次掉线，立即重连，同样先一个、后两个，约 1 秒全部恢复；④ 停掉 sshd 再发事件：第一次重连失败，5 秒后重试时 sshd 已恢复，连上后其余两个跟上。**没有验证的**：真实的合盖睡眠与唤醒、真实的换网络（自检里直接发出网络事件）；要密码的主机（测试主机用密钥登录）。
-- 最后一个标签关闭时，按偏好设置选择保留 master（`ControlPersist` 到期自动退出）或立即 `-O exit`。
+- 最后一个标签关闭时，保留 master，`ControlPersist` 到期自动退出（没有设置项）。
   - **保留后的状态**（2026-12-02 作者问：不先开标签，MCP 连不上主机）：最后一个标签关闭后不再轮询 `-O check`（不增加后台工作），状态停在关闭时的“已连接”；master 到期退出后这个状态就过时了。实测（测试容器，关掉标签后手动 `-O exit` 模拟到期）：MCP 的 `run_command` 看到“已连接”，不开标签，直接以 255 失败。现在：
     - 没有轮询时，“已连接”只当作上次看到的样子：MCP 调用前（以及 `list_hosts`）先做一次 `-O check`，失败就当作未连接；
-    - 没有轮询时新开这台主机的标签，同样先 check：master 还在就恢复轮询；不在了就按新连接处理（进入认证、开始轮询，连上后文件面板随之重连）。原来这时状态停在“已连接”、不轮询，过期后重开的标签不会触发文件面板重连。app 退出时对自己启动的 master 统一 `-O exit`：在 `applicationShouldTerminate` 里同步、并行地执行，最多等 1.5 秒，然后直接退出。不使用 `terminateLater` 加异步任务：退出请求如果来自主队列上的代码（libghostty 的动作就是），主线程 Task 永远得不到执行，退出会一直卡住。**[M4 实测]**
+    - 没有轮询时新开这台主机的标签，同样先 check：master 还在就恢复轮询；不在了就按新连接处理（进入认证、开始轮询，连上后文件面板随之重连）。原来这时状态停在“已连接”、不轮询，过期后重开的标签不会触发文件面板重连。app 退出时对自己启动的 master 统一 `-O exit`（换新版本，或把程序留下时除外，master 留着，§20.6）：在 `applicationShouldTerminate` 里同步、并行地执行，最多等 1.5 秒，然后直接退出。不使用 `terminateLater` 加异步任务：退出请求如果来自主队列上的代码（libghostty 的动作就是），主线程 Task 永远得不到执行，退出会一直卡住。**[M4 实测]**
 
 ### 5.4 认证
 
@@ -538,7 +583,7 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
 
 **存下的密码（2026-12-27 作者：有些连接应该提前就能存下密码）**
 
-- **界面**：“新建连接”“编辑连接”和“会话设置…”（`~/.ssh/config` 里的主机用这里）各有一行“密码”。留空就和以前一样，连接时在终端里输入；已经存了的只说明“已存”，不显示内容，输入新的就换掉，旁边有“删除”。连接改名、删除时，密码跟着改名、删除。“保存到会话列表”没勾选的连接不能存。
+- **界面**：“新建连接…”和机器设置的“连接”一页（`~/.ssh/config` 里的主机也用这里）各有一行“密码”。留空就和以前一样，连接时在终端里输入；已经存了的只说明“已存”，不显示内容，输入新的就换掉，旁边有“删除”。连接改名、删除时，密码跟着改名、删除。“加到机器列表”没勾选的连接不能存。
 - **存在哪**：登录钥匙串，经系统自带的 `/usr/bin/security` 存取，服务名 `carTerm SSH`，账户是连接的名称。密码从标准输入以十六进制交给 `security -i`，不出现在任何命令行参数里；不写进 carTerm 的设置，也不写进设置文件（§16.4）。
   - **为什么不由 carTerm 自己存**：钥匙串按程序放行，而自签名的 app 每个版本在它看来都是另一个程序。[实测 2026-12-27，一次性的钥匙串和测试证书] 签名要求相同的两个版本，第一版存的条目第二版读不到（-25293），也就是每次更新后，每条密码都要用户输一次 Mac 的登录密码放行。`security` 是系统程序，不受更新影响。代价：以这个用户的身份运行的其他程序，也能用同一个命令要到这些密码。比存密码稳妥的是密钥登录（下面的“以后免密登录”）。
   - **指定的钥匙串文件不存在时，`security` 会改用用户的默认钥匙串，不报错** [实测 2026-12-27，一个单元测试因此写进了登录钥匙串]。所以 `PasswordStore` 指定了文件时先确认它在，不在就什么都不执行。正式版不指定文件；只有测试用自己的钥匙串文件，演示模式指向一个不存在的文件，看不到也改不了用户的密码。
@@ -567,7 +612,7 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
 
 - 主机列表：扫描 `~/.ssh/config` 及其 `Include` 文件里的 `Host` 行，取不含通配符的别名。
 - 生效配置：对选中别名执行 `ssh -G <alias>`，解析输出得到 `hostname`、`user`、`port`、`proxyjump` 用于界面展示。匹配规则完全交给 ssh，项目里不实现 `Match` 语义。
-- **在 `~/.ssh/config` 中编辑**（2026-11-28 作者报告：会话栏右键“编辑连接”不起作用）：“编辑连接…”原本只对 carTerm 中新建的连接（§5.10）可用，来自 `~/.ssh/config` 的主机上这一项是灰的；作者的主机全部来自 config，看起来就是点了没反应。carTerm 不写 `~/.ssh/config`（§5.10），所以对这类主机，这一项改为“在 <文件> 中编辑…”：在本机新标签里用终端编辑器（`$VISUAL` / `$EDITOR`，默认 vim，与 ⌘ 单击路径相同）打开声明这个别名的文件，并跳到第一条列出它的 `Host` 行。文件按 ssh 读取的顺序查找，`Include` 的文件也算，菜单上写的是实际文件（家目录写成 `~`）。改不改、怎么改由用户自己决定，carTerm 只是打开。同一个文件已在编辑时切到那个标签，不再打开第二份。“删除连接…”对这类主机不显示；“本机”和容器两项都不显示。
+- **在 `~/.ssh/config` 中编辑**（2026-11-28 作者报告：会话栏右键“编辑连接”不起作用）：“编辑连接…”原本只对 carTerm 中新建的连接（§5.10）可用，来自 `~/.ssh/config` 的主机上这一项是灰的；作者的主机全部来自 config，看起来就是点了没反应。carTerm 不写 `~/.ssh/config`（§5.10），所以对这类主机，这一项改为“在 <文件> 中编辑…”：在本机新标签里用终端编辑器（`$VISUAL` / `$EDITOR`，默认 vim，与 ⌘ 单击路径相同）打开声明这个别名的文件，并跳到第一条列出它的 `Host` 行。文件按 ssh 读取的顺序查找，`Include` 的文件也算，菜单上写的是实际文件（家目录写成 `~`）。改不改、怎么改由用户自己决定，carTerm 只是打开。同一个文件已在编辑时切到那个标签，不再打开第二份。现在它是机器设置“连接”一页里的按钮，不在右键菜单里；右键的“删除…”只对 carTerm 中新建的连接显示。
 - **改过 config 后刷新**：列表里的 `user@host` 摘要来自 `ssh -G`，原先读过一次就缓存，改了 config 要点 ↻ 才更新。现在记下 config 及其 `Include` 文件的修改时间；app 回到前台、切换标签时比较一次（只取文件属性，不读内容），有变化就重新读别名和摘要。在 carTerm 里编辑完关掉编辑器标签，回到别的标签时列表就是新的。
 - **[实测 2026-11-28]** 自检 `-selfTest configEdit` 用一份临时 config（`-selfTestSSHConfig`，含 `Include` 和空行）：Include 文件里的主机右键显示“在 <该文件> 中编辑…”，没有“删除连接…”；“本机”两项都没有；carTerm 中保存的连接仍是“编辑连接…”“删除连接…”。点了以后新标签打开那个 Include 文件，vim 里 `line('.')` 为 6，正是该主机的 `Host` 行；再点一次切回这个标签，不开第二个。往文件里加一台主机，下一次检查时列表里就有了。单元测试覆盖行号（空行、`\r\n`、同一别名出现两次取第一处、Include 在后面的 `Host` 行之前展开）。
 - **自检不运行用户自己的编辑器**：本机标签经 login 启动，login 按账户重设 HOME，所以给 app 设临时 HOME 挡不住：第一次运行这个自检时，标签里跑的是作者的 vim（读作者的 vimrc），退出时写了作者的 `~/.viminfo`（命令历史、文件标记里多了测试的临时文件）。现在开发版有 `-selfTestEditor <命令>`，本机编辑器一律改用它（自检用 `vim -u NONE -i NONE -N`，不读 vimrc、不写 viminfo），⌘ 单击路径打开本机文件也走这里；`configEdit` 自检没有它就不运行。
@@ -577,12 +622,12 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
 | 约束 | 影响 | 处理 |
 |---|---|---|
 | sshd `MaxSessions` 默认 10 | 一条连接上的标签数 + SFTP 通道数有上限 | 新 session 被拒时给出明确提示；SFTP 通道数固定为 2 |
-| 多 channel 共享一条 TCP | 大文件传输会抬高终端按键延迟 | 每个文件 4 个未决请求（约 1 MiB），文件级并发按在途字节预算控制；偏好项"大传输使用独立连接"（后续） **[M2 实测]** 经 mux 的 `cat` 回显 p50：空闲 5.8 ms；1 GiB 上传期间窗口 16 为 29 ms、窗口 4 为 17.8 ms；下载期间 22.6 → 10.6 ms；独立 TCP 连接（窗口 16）为 12–14 ms 且不降速。p95 在各情形下均为 60–95 ms，与空闲时相当，属链路抖动。**[M4 实测]** 独立连接（窗口 16）：上传 36.5 MiB/s、回显 p50 13.3 ms；下载 66.9 MiB/s、回显 p50 20.7 ms——下载跑满时瓶颈在链路本身，独立 TCP 并不能让按键免于排队，故该选项默认关闭，说明文字如实标注 |
+| 多 channel 共享一条 TCP | 大文件传输会抬高终端按键延迟 | 每个文件 4 个未决请求（约 1 MiB），文件级并发按在途字节预算控制；设置“传输使用独立连接”（默认关） **[M2 实测]** 经 mux 的 `cat` 回显 p50：空闲 5.8 ms；1 GiB 上传期间窗口 16 为 29 ms、窗口 4 为 17.8 ms；下载期间 22.6 → 10.6 ms；独立 TCP 连接（窗口 16）为 12–14 ms 且不降速。p95 在各情形下均为 60–95 ms，与空闲时相当，属链路抖动。**[M4 实测]** 独立连接（窗口 16）：上传 36.5 MiB/s、回显 p50 13.3 ms；下载 66.9 MiB/s、回显 p50 20.7 ms——下载跑满时瓶颈在链路本身，独立 TCP 并不能让按键免于排队，故该选项默认关闭，说明文字如实标注 |
 | master 进程崩溃 | 该主机全部标签同时断开 | 状态机统一进入 `disconnected`，一键重连 |
 
 ### 5.7 端口转发（M5）
 
-- **机制**：对该主机已有的 master 执行 `ssh -S <ControlPath> -O forward -L 127.0.0.1:<本机端口>:<目标主机>:<目标端口> -- <别名>`，撤销用 `-O cancel` 加同样的参数。支持三种：`-L` 本机端口 → 远端可达的地址、`-R` 远端端口 → 本机、`-D` 本机 SOCKS 代理。不新建连接，也不需要再次认证；本机一侧只绑定 127.0.0.1。
+- **机制**：对该主机已有的 master 执行 `ssh -o ControlPath=<ControlPath> -O forward -L 127.0.0.1:<本机端口>:<目标主机>:<目标端口> -- <别名>`，撤销用 `-O cancel` 加同样的参数。支持三种：`-L` 本机端口 → 远端可达的地址、`-R` 远端端口 → 本机、`-D` 本机 SOCKS 代理。不新建连接，也不需要再次认证；本机一侧只绑定 127.0.0.1。
 - **生命周期**：转发挂在 master 上，主机连接在它就在，master 退出（所有标签关闭后 ControlPersist 到期，或退出 app）它就消失。连接断开时，所有转发标为“已停止”；重新连上后，自动恢复断开前在运行的转发，以及标了“自动启动”的转发。
 - **保存**：每台主机的转发列表（类型、端口、目标、是否自动启动）存在会话设置 `HostSettings.forwards` 里，不改 `~/.ssh/config`。
 - **本机端口占用**：启动 `-L` / `-D` 前先在本机试绑一下端口。端口被占用时直接报错，不发给 master，否则 master 会把 `bind: Address already in use` 打印到这台主机第一个标签的终端里。
@@ -637,9 +682,9 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
 
 ### 5.10 carTerm 中新建的连接（2026-11-24 作者：不能只复用 `~/.ssh/config`） **[作者验收通过]**
 
-- **入口**：会话面板标题栏的“+”、菜单“会话 → 新建连接…”（⇧⌘O）。对话框字段：主机（必填）、用户、端口（默认 22）、私钥文件（可选，“选择…”）、跳板机（可选，ProxyJump 语法 `[user@]host[:port][,…]`，按经过的顺序；旁边的“选择”可从 carTerm 中的连接和 `~/.ssh/config` 别名里添加，见下）、代理（可选，见下）、名称（可选，默认 `user@host` 或 `user@host:port`）、“保存到会话列表”（默认勾选）。
-- **粘贴识别**：主机一栏可以直接粘贴 `user@host:port`、`ssh://user@host:port` 或一条 `ssh` 命令（识别 `-p`、`-l`、`-i`、`-J` 和目标），自动拆到各栏；命令里的 `-o ProxyCommand=…` 是 `nc -X … -x …` 形式时识别为对应的代理，否则作为自定义命令。会话面板过滤框里输入含 `@` 的内容回车时，按同样规则解析后直接连接，不保存。
-- **保存位置**：carTerm 自己的设置（`savedHosts.v1`），**不写 `~/.ssh/config`**。列表里与 config 中的主机并列显示，图标不同；右键可“编辑连接…”“删除”。颜色、会话设置、端口转发等按名称保存，与 config 主机相同。名称不能与 `~/.ssh/config` 中的别名重复。
+- **入口**：机器面板标题栏的“+”、菜单“会话 → 新建连接…”（⇧⌘O）。对话框字段：地址（必填）、端口（默认 22）、备用地址（§5.12）、用户、密码（§5.4）、密钥（可选，“选择…”）、经过（跳板机，可选，ProxyJump 语法 `[user@]host[:port][,…]`，按经过的顺序；旁边的“选择”可从 carTerm 中的连接和 `~/.ssh/config` 别名里添加，见下）、代理（可选，见下）、名称（可选，默认 `user@host` 或 `user@host:port`）、“加到机器列表”（默认勾选）。
+- **粘贴识别**：地址一栏可以直接粘贴 `user@host:port`、`ssh://user@host:port` 或一条 `ssh` 命令（识别 `-p`、`-l`、`-i`、`-J` 和目标），自动拆到各栏；命令里的 `-o ProxyCommand=…` 是 `nc -X … -x …` 形式时识别为对应的代理，否则作为自定义命令。机器面板过滤框里输入含 `@` 的内容回车时，按同样规则解析后直接连接，不保存。
+- **保存位置**：carTerm 自己的设置（`savedHosts.v1`），**不写 `~/.ssh/config`**。列表里与 config 中的主机并列显示，记号不分来源（§13“主机记号”）；右键可“设置…”“删除…”。颜色、会话设置、端口转发等按名称保存，与 config 主机相同。名称不能与 `~/.ssh/config` 中的别名重复。
 - **命令行**：目标写名称，连接参数放在 `--` 之前，所有 ssh 调用（终端、SFTP、`-O check/exit/forward`、远程执行、`ssh -G`）都带同一组参数，保证 `%C` 一致、复用同一个 master：
 
   ```sh
@@ -672,15 +717,15 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
 ### 5.11 本机容器（2026-11-25 作者：除 SSH 外，能直接拉起本机已有容器并连接）
 
 - **范围**：本机 `docker` 命令行能看到的容器（OrbStack、Docker Desktop、colima 都经 docker context 接入）。只连已有容器，不创建、不删除；不支持 podman。OrbStack 的 Linux 虚拟机已可用 SSH 连接，不另做。不引入任何 docker SDK 或库，一律调用 `docker` 可执行文件。
-- **docker 位置**：从 Finder 启动的 app 没有用户的 PATH，依次查找 `/usr/local/bin/docker`、`/opt/homebrew/bin/docker`、`~/.orbstack/bin/docker`、`/Applications/Docker.app/Contents/Resources/bin/docker`；都没有时会话面板不显示容器分组。
+- **docker 位置**：从 Finder 启动的 app 没有用户的 PATH，依次查找 `/usr/local/bin/docker`、`/opt/homebrew/bin/docker`、`~/.orbstack/bin/docker`、`/Applications/Docker.app/Contents/Resources/bin/docker`；都没有时机器面板不显示容器。
 - **目标模型**：`SSHTarget` 增加可选的 `container`（docker context 与容器名）。会话名 `docker:<容器名>`；容器名按 docker 规则校验（`[A-Za-z0-9][A-Za-z0-9_.-]*`）。所有“在目标上执行”的地方改用同一个抽象：命令行生成处返回“可执行文件 + 参数”（`Invocation`），SSH 目标仍是 `/usr/bin/ssh …`（§5.1 不变），容器目标是 `docker --context <ctx> exec …`。上层（目录探测、服务器负载、AI 工具、文件面板的 `mv`）不区分两者。
 - **会话列表**：主机之后是“容器”分组，来自 `docker ps -a`（当前 context，3 秒超时），显示容器名、镜像与运行状态。docker 不可用或未运行时分组不显示。
 - **自动刷新**（2026-11-25 作者：在 carTerm 的终端里建好容器，右侧应直接出现）：列出成功后常驻一条 `docker events --filter type=container`，只订阅 create、start、die、stop、destroy、rename、pause、unpause（carTerm 自己的 `docker exec` 产生的 exec 事件在 docker 端就被过滤掉）；事件到达后等 0.25 s 合并，再列一次。docker 停止时这条命令随之退出，不重试，等下一次列出成功（app 激活、刷新按钮）再启动，避免反复唤醒 OrbStack / Docker Desktop。退出 app 时结束它。另外 app 激活、刷新按钮、容器标签的连接状态变化时也会列一次。**[实测]** 在终端里 `docker create`、`docker start`、`docker rm -f` 一个测试容器，列表约 0.1 s 内依次显示已停止、运行中、消失；退出后无残留的 `docker events`。
 - **终端**：标签页运行
   `/bin/sh -c 'docker start <ctr> >/dev/null && exec docker exec -it -e TERM=… -e LANG=… -e LC_CARTERM_SESSION=… [-u <用户>] <ctr> sh -c "<选 shell>"'`。
-  已停止的容器先启动，并记下“由 carTerm 启动”。shell 依次选 `$SHELL`、bash、sh（登录方式启动）。用户：开发容器（`devcontainer.metadata` 标签里的 `remoteUser`）用该用户，否则用容器默认用户。工作目录：容器自己的 `WorkingDir`（docker exec 的默认行为），文件面板也从这里打开。
+  已停止的容器先启动，并记下“由 carTerm 启动”。shell 依次选该用户在 `/etc/passwd` 里的登录 shell、bash、sh（登录方式启动）。用户：开发容器（`devcontainer.metadata` 标签里的 `remoteUser`）用该用户，否则用容器默认用户。工作目录：容器自己的 `WorkingDir`（docker exec 的默认行为），文件面板也从这里打开。
 - **连接状态**：沿用 §5.3 的状态机，“检查”改为 `docker container inspect -f {{.State.Running}}` 输出 `true`；保活每 10 秒同样检查，容器停止即“已断开”，可“重新连接”（再次启动）。没有 ControlMaster，不需要 `-O exit`。
-- **停止**：设置项“关闭容器的最后一个标签页时，停止由 carTerm 启动的容器”（默认关）。用户自己启动的容器从不停止。
+- **停止**：设置项“关闭最后一个标签页时停止容器”（默认关；只停止由 carTerm 启动的）。用户自己启动的容器从不停止。
 - **远程执行**：`docker exec -i [-u <用户>] <ctr> sh -c '<命令>'`。目录探测脚本（§7.6）在容器里同样可用；前台进程组改从 `/proc/<pid>/stat` 读取，不再依赖 `ps`（精简镜像里通常没有 procps）。
 - **端口转发**：容器端口在创建时映射，端口转发页对容器显示说明，不提供操作。
 - **文件面板**（作者同意 A → B → C 自动选择）：
@@ -702,7 +747,7 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
     - 新建文件按请求的权限 `fchmod`，与容器路径一致。本机写入的文件属主是 Mac 用户，容器里看到的属主由 OrbStack / Docker Desktop 的文件共享决定。
   - **[实测 2026-11-25，③ 完成]** friendly_bohr（开发容器，`/workspaces/cs336 ← ~/cs336`）：识别挂载；列 `/workspaces/cs336` < 1 ms，读 `.gitignore` 与本机一致（46 字节）；挂载外的 `/usr/bin` 仍走容器（466 项 63 ms）。只做了只读检查，没有写入作者的项目目录；写入、改名、改权限、各类链接的分流由单元测试（本机临时目录模拟挂载）覆盖。
 - **交付顺序**：① 目标模型、会话列表、终端、状态、远程执行、目录跟随、A；② SFTP 桥（C）；③ 挂载直读（B）。
-- **分组**（2026-11-25 作者）：会话列表按来源分三组：本机、SSH 主机（`~/.ssh/config` 与 carTerm 中保存的连接）、容器；每组第一行上方留 9 pt 空隙，中间一条淡分隔线，选中与悬停的高亮不覆盖空隙。做成加高的行而不是插入分隔行，键盘上下选择不受影响。
+- **分组**（2026-11-25 作者）：机器面板里，这台 Mac 和 SSH 主机（`~/.ssh/config` 与 carTerm 中保存的连接）排在一起，容器在后面，第一行上方留 9 pt 空隙，中间一条淡分隔线（用着几个后台时分成后台、机器、容器、设备几组，各有组名，§23.14），选中与悬停的高亮不覆盖空隙。做成加高的行而不是插入分隔行，键盘上下选择不受影响。
 - **会话列表显示**：容器名，旁边是镜像与“运行中 / 已停止”；开发容器（有 `devcontainer.local_folder` 标签）显示“开发容器 <项目目录名>”，不显示镜像的长哈希名。连接状态变化时重新列一次。
 - **登录提示**：运行命令的标签（ssh、docker）启动 `/usr/bin/login` 时一律加 `-q`，不再在开头显示本机的 “Last login: … on ttys…”；本机 shell 标签仍按 `~/.hushlogin` 决定。
 - **[实测 2026-11-25，① 完成]** OrbStack（docker 29.8.2，context orbstack）：
@@ -713,7 +758,7 @@ idle ──启动终端 ssh──▶ authenticating ──(-O check 成功)─�
 
 ### 5.12 一台机器的多个地址（2026-12-02 作者：同一台机器可以经多个 IP 访问，让用户在主机设置里加备用地址）
 
-- **填在哪**：会话设置（主机右键“会话设置…”）里一栏“备用地址”，空格或逗号分隔，可带端口：`192.168.1.20 100.101.102.103 nas.example.com:2222`，IPv6 写成 `[fd00::5]:22`。按主机名称（`~/.ssh/config` 的别名或 carTerm 中新建连接的名称）存在 carTerm 自己的设置里（`HostSettings.alternates`），不改 `~/.ssh/config`。写错的地址不保存，并提示是哪几个。
+- **填在哪**：机器设置（右键“设置…”）的“连接”一页里一栏“备用地址”，空格或逗号分隔，可带端口：`192.168.1.20 100.101.102.103 nas.example.com:2222`，IPv6 写成 `[fd00::5]:22`。按主机名称（`~/.ssh/config` 的别名或 carTerm 中新建连接的名称）存在 carTerm 自己的设置里（`HostSettings.alternates`），不改 `~/.ssh/config`。写错的地址不保存，并提示是哪几个。
 - **何时选**：这台主机还没有可用的 master（第一次连接、断开后重连、“重新连接”）时选一次；选中的地址在这条连接的整个生命期内固定，同主机的其他标签、SFTP、Git、目录查询、端口转发都经同一个 master，自然一致。
 - **怎么选（直连的主机）**：`ssh -G` 得出主地址与端口；主地址和各备用地址同时做一次 TCP 连接（不登录，只看端口能否连上），最多等 1 秒。按“主地址、备用地址依次”的顺序，取排在最前、能连上的那个；排在它前面的都已确定连不上时立即返回，不必等满 1 秒。都连不上时照旧用主地址，让 ssh 给出它自己的报错。
 - **怎么选（经跳板机或代理的主机）**：地址是从跳板机那头连出去的，Mac 上的探测没有意义。按顺序真连：每次连接加 `ConnectTimeout=5`；终端里的 ssh 以 255 退出、连接没有建立、屏幕上是网络类报错（`Connection refused`、`timed out`、`No route to host`、`Network is unreachable`、`Could not resolve hostname`、`open failed`、`stdio forwarding failed`、`Connection closed by`）时，自动换下一个地址重连；认证失败之类的其他错误不换。**[实测发现]** 终端的 ssh 带 `ControlPersist`（§5.1），连接阶段 ssh 自己的报错——包括跳板机那头的 `stdio forwarding failed`——被它吞掉，终端里一个字都没有（同一条命令去掉 `ControlPersist` 才看得到）。所以判断改为：以 255 退出、连接没有建立，并且终端里没有出现任何与登录有关的字样（密码、口令、`Permission denied`、主机指纹、验证码）——要么什么都没输出，要么是上面那些网络类报错——就换下一个；问过密码或认证失败时不换。
@@ -737,16 +782,16 @@ SFTP v3（draft-ietf-secsh-filexfer-02），报文为 `uint32 length | byte type
 | 握手 | `INIT` / `VERSION`（解析扩展列表） |
 | 目录 | `OPENDIR`、`READDIR`、`REALPATH`、`MKDIR`、`RMDIR` |
 | 文件 | `OPEN`、`CLOSE`、`READ`、`WRITE`、`REMOVE`、`RENAME` |
-| 属性 | `STAT`、`LSTAT`、`FSTAT`、`SETSTAT`、`FSETSTAT`、`READLINK`、`SYMLINK` |
+| 属性 | `STAT`、`LSTAT`、`FSTAT`、`SETSTAT`、`SYMLINK` |
 | 响应 | `STATUS`、`HANDLE`、`DATA`、`NAME`、`ATTRS`、`EXTENDED_REPLY` |
 
-按服务端通告启用的 OpenSSH 扩展：`limits@openssh.com`（读写长度上限）、`posix-rename@openssh.com`（原子覆盖重命名）、`statvfs@openssh.com`（磁盘空间）、`fsync@openssh.com`、`users-groups-by-id@openssh.com`（uid/gid 显示为名字）。
+按服务端通告启用的 OpenSSH 扩展：`limits@openssh.com`（读写长度上限）、`posix-rename@openssh.com`（原子覆盖重命名）。其他扩展没有用到。
 
 ### 6.2 客户端结构
 
 ```swift
-public actor SFTPClient {
-    public init(transport: SFTPTransport)          // 生产环境：ssh 子进程管道；测试：本机 sftp-server
+public final class SFTPClient: @unchecked Sendable {
+    public static func connect(_ transport: any SFTPTransport) async throws -> SFTPClient          // 生产环境：ssh 子进程管道；测试：本机 sftp-server
     public func list(_ path: String) async throws -> [SFTPEntry]
     public func stat(_ path: String) async throws -> SFTPAttributes
     public func mkdir / remove / rmdir / rename / realpath …
@@ -755,8 +800,8 @@ public actor SFTPClient {
 }
 ```
 
-- 请求表 `[UInt32: CheckedContinuation]`，读线程解出完整报文后按 request-id 唤醒。**[S2 实测]** 请求表用锁保护、由读线程直接 resume，避免每个报文一次 actor 跳转；actor 只作为对外接口。Swift 6.4 在 async 上下文中须用 `withLock`。
-- 路径按 UTF-8 解码用于显示，同时保留原始字节用于后续请求（SFTP v3 不规定编码）。
+- 请求表 `[UInt32: 回调]`，读线程解出完整报文后按 request-id 唤醒。**[S2 实测]** 请求表用锁保护、由读线程直接 resume，避免每个报文一次 actor 跳转；对外也是带锁的类，没有用 actor。Swift 6.4 在 async 上下文中须用 `withLock`。
+- 路径按 UTF-8 解码，显示和后续请求都用它，不另存原始字节（SFTP v3 不规定编码，不是 UTF-8 的名称打不开）。
 - 写操作经串行队列进入管道，保证报文不交错。
 - 任务取消时发送 `CLOSE` 回收句柄；管道 EOF 时让所有等待者以 `connectionLost` 失败。
 
@@ -767,7 +812,7 @@ public actor SFTPClient {
 - **目录**：递归遍历生成任务清单（目录在前；指向目录的符号链接不递归），统一排队。一个用户操作为一个任务，任务按顺序执行；任务内最多 16 个文件同时传输，但在途字节不超过一个文件的窗口（约 1 MiB），所以小文件并发、大文件串行。**[M2 实测]** 1 GiB 上传 40.6 MiB/s、下载 60.7 MiB/s；5000 个小文件（共 19 MiB、350 个目录）上传 17.1 s、下载 21.4 s，系统 `sftp -r` 为 98.7 s / 136.6 s；校验和全部一致。
 - **冲突**：下载到本地时自动改名（`名称 2`），上传遇到同名项先确认再覆盖（`posix-rename`）。
 - **通道**：浏览用一个 SFTP 进程，传输用另一个（首次传输时启动），大传输期间目录列表保持流畅。
-- **队列 UI**：侧边栏底部显示当前任务、速率、取消按钮。
+- **队列 UI**：底部面板的“传输”（⌃⌘1）显示当前任务、速率、取消按钮。
 - **断点续传**（2026-11-27 作者：先做断点续传）：
   - 范围：4 MiB 以上的文件。更小的文件重传代价很小，照旧在出错时删除临时文件；也避免几千个小文件的任务为续传多出查询。
   - 下载：出错时保留本机 `<名称>.part`，在它的扩展属性 `dev.carterm.partial` 里记下远程文件的大小、修改时间和“已连续写完的位置”。并发的 READ 完成顺序不定，`.part` 里可能有空洞，所以只承认从 0 开始连续写完的前缀；传输中每前进 4 MiB 更新一次，出错时再写一次。下次开始时，`.part` 存在、记录的大小和修改时间与远程一致，就截到该位置并从那里接着读；否则从头下载。
@@ -779,10 +824,10 @@ public actor SFTPClient {
   - 重试：失败的任务在传输面板里有“重试”按钮，重新排队同样的来源和去向（下载用原来的本机名称）。重试的任务里，已经完整存在、大小和修改时间都一致的文件直接跳过，计入进度。主机重新连上（SFTP 回到就绪）时，因断线失败的任务自动重试。
 
 - **rsync**（2026-11-27 作者：服务器有 rsync 时走 rsync，没有时退回 SFTP）：
-  - 范围：SSH 主机与本机之间的上传、下载（文件和文件夹）。容器、两台主机之间的拷贝（经本机中转，§6.4）的两段照旧可以各自走 rsync 或 SFTP。设置“传输：服务器有 rsync 时用 rsync”，默认开。
+  - 范围：SSH 主机与本机之间的上传、下载（文件和文件夹）。容器、两台主机之间的拷贝（经本机中转，§6.4）的两段照旧可以各自走 rsync 或 SFTP。设置“用 rsync 只传有变化的部分”，默认开。
   - 探测：每条连接第一次传输前经 master 执行一次 `command -v rsync`（与远程执行相同的命令行，§5.1），结果记到这条连接断开为止。本机用系统自带的 `/usr/bin/rsync`（macOS 15 起是 openrsync，协议 29，兼容 rsync 2.6.9）。
   - 连接：`-e` 指向每个任务临时写出的包装脚本（`$TMPDIR/carterm-rsh-<随机>`，0700，任务结束删除）。rsync 会把主机名作为第一个参数传给它，脚本丢掉这个参数，把其余每个参数单引号转义后交给 `/usr/bin/ssh <连接参数> -- <名称>`。连接参数与 SFTP 传输通道相同：默认是只经 master 的那组（`ControlMaster=no`、`BatchMode=yes`、`ProxyCommand=/usr/bin/false`），“传输使用独立连接”且独立连接可用时用 `x-%C` 那条。这样 rsync 不解析真正的主机名（名称里的 `@`、`:` 不会被它误读），也不需要 `-s`（openrsync 没有这个选项）就能传带空格、引号的远程路径；rsync 命令行里的主机写成固定的 `carterm`。
-  - 命令：`/usr/bin/rsync -rlpt --partial-dir=.carterm-partial --timeout=60 --progress -e <脚本> <来源> <去向>`。只保留权限和修改时间，不带 `-o -g`（以 root 上传时不会把属主改成本机的 uid）。文件夹以“来源/ → 去向/<名称>/”的形式传，文件以“来源 → 去向/<名称>”；本机路径一律是绝对路径（rsync 把 `/` 之前带 `:` 的参数当作远程）。符号链接按链接传（`-l`），与 SFTP 跟随文件链接、跳过目录链接不同。
+  - 命令：`/usr/bin/rsync -rlpt --partial-dir=.carterm-partial --timeout=60 --progress -e <脚本> <来源> <去向>`，单个文件用 `-Lpt`。只保留权限和修改时间，不带 `-o -g`（以 root 上传时不会把属主改成本机的 uid）。文件夹以“来源/ → 去向/<名称>/”的形式传，文件以“来源 → 去向/<名称>”；本机路径一律是绝对路径（rsync 把 `/` 之前带 `:` 的参数当作远程）。文件夹里的符号链接按链接传（`-l`；单独传的链接传它指向的内容），与 SFTP 跟随文件链接、跳过目录链接不同。
   - 进度：总量仍由 SFTP 统计（与原来相同），rsync 的 `--progress` 输出按回车和换行切开：文件名一行，进度行是“已传字节 百分比 速率 时间”（GNU rsync 的数字带千位逗号，openrsync 不带）。换到下一个文件时上一个算完成；成功结束时把没出现的（内容未变、被 rsync 跳过的）补成完成，计入“已有”而不计入速率。
   - 结束状态：0 完成；用户取消时终止 rsync（退出码 20），下载取消时删去本机的 `.carterm-partial`；服务器上没有 rsync 或协议不通（127、2、5，以及还没传出数据时的 12）——这条连接不再用 rsync，本任务立即改走 SFTP；连接断开、超时（255、10、12、30、35）记为中断，主机重新连上后自动重试；其他（如 23 权限不足、24 来源文件消失）报错并附上 rsync 的错误输出。
   - 续传与同步：rsync 本身按大小和修改时间跳过没变的文件，变了的只传差异；中断留下的 `.carterm-partial/<名称>` 下次作为基准，只补传差的部分。
@@ -794,9 +839,9 @@ public actor SFTPClient {
 
 （2026-11-23 起为窗口左侧的“文件”面板，见 §13。）
 
-- `NSOutlineView`，子节点展开时才 `list`；列：名称、大小、修改时间（权限在悬停提示中）；指向目录的符号链接可展开。双击或回车：目录进入，文件在新标签中用编辑器打开。
+- `NSOutlineView`，子节点展开时才 `list`；列：名称、大小、修改时间（权限在悬停提示中）；指向目录的符号链接可展开。双击或回车：目录进入，文件按后缀规则和内容决定用编辑器（新标签）还是 Mac 的应用打开（见下）。
 - 顶部路径栏可直接输入路径；"跟随终端"开关（§7.5）。
-- 右键菜单：新建文件夹、重命名、删除（二次确认）、下载、上传到此处、复制路径、在终端中 `cd` 到此处。
+- 右键菜单：新建文件夹、重命名、删除（二次确认）、下载、上传到此处、拷贝路径、在终端中 `cd` 到此处。
 - 拖出到 Finder：`NSFilePromiseProvider`，系统给出目标位置后启动下载。
 - 从 Finder 拖入：行高亮指示目标目录，松手后上传。
 - 文件操作后只重新列出受影响的目录，并复用原有节点，用户展开的目录保持展开（M4 作者要求）。
@@ -813,7 +858,7 @@ public actor SFTPClient {
   - **[实测 2026-12-08]** `-selfTest terminalUpload`（测试容器；粘贴用测试自己的剪贴板，不动作者的）：① 访达文件 `drop me.txt` 拖进服务器标签，上传到 `~/.cache/carterm/paste/<时间>/drop me.txt`（1234 字节），shell 收到的是这一个带空格的路径；② 剪贴板只有 TIFF 图片时按 ⌘V（经真实的按键处理），上传为 `image.png`，文件头是 PNG；③ 剪贴板有文字也有图片，粘贴的是文字；④ 本机标签拖入，插入 Mac 上的路径；⑤ 服务器上 tmux 会话的窗格里拖入，同①。服务器上原有的 10 天前的条目被删除，新的保留；carTerm 建的目录权限为 700；`~/.cache/carterm` 不存在时逐级创建。**没有验证的**：真实的拖动手势与截屏缩略图拖动（自检构造拖拽数据）；大文件的等待体验；容器标签。
 - 落点：文件夹行就是这个文件夹，文件行是它所在的文件夹，顶层空白处和顶层行之间是当前目录（整个列表高亮）。已在目标目录里的项目不接受放下。
 - 面板内拖动：拖到文件夹行或顶部的 `..` 行即移动。先用 SFTP `rename`；目标在另一个文件系统时（例如 home 里指向另一块盘的符号链接目录），SFTP v3 只返回笼统的 `Failure`，这时改为经 mux 在服务器上执行 `mv -- 源 目标`。**[M4 实测]**
-- 本地标签页：面板改为浏览本机文件（同一套界面，后端换成 FileManager）。跟随目录读 libghostty 给出的前台进程 pid，再用 `proc_pidinfo(PROC_PIDVNODEPATHINFO)` 取它的 cwd，不需要 shell 集成；删除改为移到废纸篓；从访达拖入为拷贝；双击文件在新的本地标签里用 `$EDITOR` 打开；右键菜单提供“在访达中显示”和“用默认应用打开”。本机文件属性只用 `lstat`/`stat`（`FileManager.attributesOfItem` 会读扩展属性，实测在某个 home 项目上一直阻塞），列目录放到后台线程。**[M4 实测]**
+- 本地标签页：面板改为浏览本机文件（同一套界面，后端换成 FileManager）。跟随目录读伪终端的前台进程 pid（§4.7），再用 `proc_pidinfo(PROC_PIDVNODEPATHINFO)` 取它的 cwd，不需要 shell 集成；删除改为移到废纸篓；从访达拖入为拷贝；双击文件按后缀规则和内容决定用 `$EDITOR`（新的本地标签）还是默认应用打开；右键菜单提供“在访达中显示”和“用本机默认应用打开”。本机文件属性只用 `lstat`/`stat`（`FileManager.attributesOfItem` 会读扩展属性，实测在某个 home 项目上一直阻塞），列目录放到后台线程。**[M4 实测]**
 - 隐藏文件：面板标题栏的“眼睛”按钮或“显示 → 显示隐藏文件”（⇧⌘.）切换是否显示以 `.` 开头的项目，全局保存，默认显示。
 - 修改权限：右键“权限…”，按所有者 / 组 / 其他 × 读 / 写 / 执行勾选，或直接输入八进制；多选时把同一组权限应用到全部选中项。远程走 SFTP `SETSTAT`（只带 permissions 字段，保留文件类型位以外的 setuid/setgid/sticky 位），本机走 `chmod(2)`。
 - 收藏目录：~~标题栏的“星标”菜单~~（2026-11-27 起移到面板底部，见下）。文件夹行右键“加入收藏 / 取消收藏”。按会话列表里的名称（`~/.ssh/config` 别名、carTerm 中的连接名、`docker:<容器>`，本机另用一个键）分别保存在 app 设置中，不写服务器。
@@ -838,14 +883,14 @@ public actor SFTPClient {
   - **粘贴来的写法**：取第一行并去掉首尾空白（含换行；从终端复制常带着）；成对的单引号或双引号去掉（拖到终端插入的路径就是单引号的）；不在引号里的 `\ ` 之类反斜杠转义还原；`file://` 网址取路径（解百分号编码）；`[用户@]主机:/路径` 或 `主机:~/…` 的 scp 地址取冒号后的路径（“拷贝为 scp 地址”给的就是这种；不核对主机，按当前面板所在的主机找）；`~`、`~/…` 用这台主机的家目录；相对路径从面板当前目录算；`.`、`..` 化简，与 ⌘ 点击路径同一规则。
 - **“在终端中 cd 到此处”** 往面板跟随的标签里输入 `cd`；该标签是编辑器标签或正在运行全屏程序（备用屏幕，如 vim、htop、Claude Code）时不输入，提示原因（此前会把 `cd '…'` 和回车当作按键送进该程序）。
 - **自动刷新**（2026-11-25 作者同意）：面板可见、窗口可见、app 在前台时，每 2 秒对当前目录和已展开的文件夹（最多 16 个）各 `stat` 一次，目录修改时间变了就原地重新列出（与“刷新”相同：展开状态不变，选中项按项目而不是行号保留）。目录的修改时间只在其中有项目增删、改名时变化，文件内容改动不会反映出来，所以另外 `stat` 正在编辑器标签里打开、且所在目录正显示着的文件，大小或修改时间与列表不同就刷新它所在的目录（编辑器保存后很快可见，包括原地写入的 nano）。SFTP v3 的时间只精确到秒，列出之后同一秒内的改动不会改变目录时间，所以每次因变化而刷新后，下一轮再列一次。切回 app 时立即检查一次。正在拖动、有弹窗或右键菜单打开时跳过这一轮。
-- **用 sudo 编辑**（2026-12-02 作者同意）：远程文件的右键菜单里，“编辑”下面一项“用 sudo 编辑”。经 SFTP 保存属于 root 的文件（`/etc/nginx/nginx.conf` 之类）会因权限失败，在服务器上直接 `sudo vim` 又会让编辑器以 root 身份运行、读 root 的配置。这一项改用 `sudoedit`：sudo 把文件复制成当前用户可写的临时文件，用当前用户的编辑器编辑，退出后再以 root 身份写回。编辑器与平时一样（`$VISUAL` / `$EDITOR`，以及 §13 的编辑器临时设置）：编辑器脚本把算好的编辑器命令写进一个临时包装脚本，交给 sudoedit 的 `SUDO_EDITOR`，退出时一并删除。sudo 的密码在标签里输入。只对 SSH 主机的文件显示（容器里通常已是 root，本机不需要）；不做“保存失败时自动改用 sudo”之类的判断，不加设置项。**[实测 2026-12-02]** 单元测试用模拟的 sudoedit（复制、对副本运行 `SUDO_EDITOR`、写回）：带参数和引号的 `$EDITOR`（`fake-editor --flag "it's a b"`）原样传到副本上；nano 的临时 rcfile 在 nano 运行时仍在、文件前有 `--`；sudoedit 失败时返回它的退出码；临时目录都被删除；不带 sudo 时照旧直接编辑。端到端（Alpine 测试容器，普通用户 demo，`/etc/motd` 属 root）：标签“✎ sudo motd”里出现 `[sudo] password for demo:`，输入密码后服务器自带的 vi 打开的是 sudoedit 的副本（`/var/tmp/motd.XXXX`），加一行后 `:wq`，标签关闭，`/etc/motd` 多了这一行，属主与权限不变，`/tmp` 里没有留下临时目录。**已知**：登录 shell 是 fish 的账号，编辑器标签（含这一项）无法启动——编辑器命令按 sh 语法交给登录 shell，fish 不认；这是原有的问题，未修。
+- **用 sudo 编辑**（2026-12-02 作者同意）：远程文件的右键菜单里，“用编辑器打开（新标签页）”下面一项“用 sudo 编辑（新标签页）”。经 SFTP 保存属于 root 的文件（`/etc/nginx/nginx.conf` 之类）会因权限失败，在服务器上直接 `sudo vim` 又会让编辑器以 root 身份运行、读 root 的配置。这一项改用 `sudoedit`：sudo 把文件复制成当前用户可写的临时文件，用当前用户的编辑器编辑，退出后再以 root 身份写回。编辑器与平时一样（`$VISUAL` / `$EDITOR`，以及 §13 的编辑器临时设置）：编辑器脚本把算好的编辑器命令写进一个临时包装脚本，交给 sudoedit 的 `SUDO_EDITOR`，退出时一并删除。sudo 的密码在标签里输入。只对 SSH 主机的文件显示（容器里通常已是 root，本机不需要）；不做“保存失败时自动改用 sudo”之类的判断，不加设置项。**[实测 2026-12-02]** 单元测试用模拟的 sudoedit（复制、对副本运行 `SUDO_EDITOR`、写回）：带参数和引号的 `$EDITOR`（`fake-editor --flag "it's a b"`）原样传到副本上；nano 的临时 rcfile 在 nano 运行时仍在、文件前有 `--`；sudoedit 失败时返回它的退出码；临时目录都被删除；不带 sudo 时照旧直接编辑。端到端（Alpine 测试容器，普通用户 demo，`/etc/motd` 属 root）：标签“✎ sudo motd”里出现 `[sudo] password for demo:`，输入密码后服务器自带的 vi 打开的是 sudoedit 的副本（`/var/tmp/motd.XXXX`），加一行后 `:wq`，标签关闭，`/etc/motd` 多了这一行，属主与权限不变，`/tmp` 里没有留下临时目录。**已知**：当时登录 shell 是 fish 的账号，编辑器标签（含这一项）无法启动，2026-12-03 已修（§5.1）。
 - **列宽跟着可见宽度走**（2026-12-02 作者：加载时大小、修改时间这几列有时与面板宽度对不上，要刷新或拖一下面板宽度才恢复）：名称列的宽度（以及面板窄时隐藏修改时间列）原来只在面板自己重新布局时计算。接了鼠标、滚动条常显时，目录内容多到出现竖向滚动条，可见宽度少了滚动条那 17 pt，面板本身的大小没变，就不会重算：大小和日期整体右移、贴到滚动条上（实测右边距从 20 pt 变成 3 pt）。现在改为监听列表可见区域的尺寸变化，滚动条出现、消失时也重算。**[实测]** `-selfTest treeColumns`（本机目录，滚动条设为常显样式）：面板 290 / 420 pt，在 `/` 与 `/usr/bin`、`/usr/lib` 之间来回进出，滚动条出现时名称列随之变窄（200 → 183、244 → 227），最后一列的右边距始终 24 / 20 pt，改动前是 24 → 7、20 → 3；隐藏再显示面板后不变；布局约束冲突 0 条。
 - **展开文件夹不再撑宽名称列**（2026-12-24 作者：面板里内容的宽度和面板宽度常常差很多，拖一下才恢复）：`NSOutlineView` 默认（`autoresizesOutlineColumn`）每展开一层就把名称列加宽 12 pt，大小、日期两列被一路挤出面板，要等面板宽度变化时才重算。已关掉，太长的名称照旧在中间省略。**[实测]** `-selfTest filesWidth -selfTestTree YES`：300 pt 宽的面板展开 1、3、5、7 次，最后一列离右边原来是 12、0、−12、−24 pt（负数是超出面板），现在始终 24 pt。
 - **双击文件按内容选择打开方式**：先读文件开头 8 KB，含 NUL 字节或是常见二进制格式的文件头（PDF、PNG、JPEG、GIF、WebP、TIFF、zip、gzip、xz、bzip2、7z、ELF、Mach-O、SQLite、class 文件等）视为二进制，其余（包括 GBK 等非 UTF-8 编码的文本）是文本。文本照旧用编辑器在新标签里打开；二进制文件：远程的经传输队列下载到 `~/Library/Caches/dev.carterm.CarTerm/Opened/<随机目录>/` 后用本机默认应用打开（“传输”页可见进度；超过 200 MB 先确认；这是副本，修改不会写回服务器；一天以前的副本在下次打开时清掉），本机的直接用默认应用打开。读不了开头（没有权限等）时仍交给编辑器，由编辑器报告。右键菜单里“用编辑器打开”“用本机默认应用打开”可以不按内容、直接指定。
 - **路径栏分段显示**（2026-11-26 作者同意）：平时显示为可点击的分段（家目录内以 `~` 开头，否则以 `/` 开头），点某一段即进入该层；点空白处、双击、⌘L，或在列表里输入 `/`、`~` 时变为输入框（原有的输入行为不变），回车或 Esc 后回到分段显示。放不下时保留第一段和尽量多的末尾几段（名字完整），中间以“…”代替，点“…”弹出被省略的各层（系统控件的做法是把每一段都截短成两三个字符，实测难以辨认，因此自己计算）。**[实测 2026-11-26，`-selfTest filesBatchA`]** 家目录外以 `/` 开头、家目录内为 `~ › Documents`；点“deep”一段回到该层并选中 `er`；⌘L 式编辑后回车回到分段显示；修改时间降序、大小降序、名称升序都正确，展开的文件夹保持展开；“拷贝名称”“拷贝为 scp 地址”（debian_NAS，`debian_NAS:/usr/share/doc`）正确。跟随失败时的橙色提示与说明照旧显示在路径栏上。
 - **排序**：标题栏“排序”按钮的菜单：名称、修改时间、大小，升序 / 降序；文件夹总在前面。全局保存（`filesSort`），切换时就地重排已载入的整棵树，展开与选中不变。
 - **拷贝路径的其他格式**：右键“拷贝路径”之外，“拷贝名称”，以及 SSH 主机上的“拷贝为 scp 地址”（`别名:路径`，含空格等特殊字符的路径加引号）。多选时每项一行。
-- **计算大小 / 压缩 / 解压**（2026-11-26 作者同意）：右键菜单。命令在文件所在的一端执行（SSH 经 master、容器经 `docker exec`、本机直接执行），路径作为位置参数传入、不拼进脚本；运行时与结果显示在状态栏的后台命令里（§14.3 同一处）。
+- **计算大小 / 压缩 / 解压**（2026-11-26 作者同意）：右键菜单。命令在文件所在的一端执行（SSH 经 master、容器经 `docker exec`、本机直接执行），路径作为位置参数传入、不拼进脚本；运行时与结果显示在标签栏右端的后台命令里（§14.3 同一处）。
   - **计算大小**：对选中的文件夹（与文件）执行 `du -sk`，结果显示在该行的“大小”列（文件夹原来显示“—”），悬停提示里写明是“计算于 时:分”的值；离开这个目录后不保留。
   - **压缩**：选中同一目录下的一项或多项，输入压缩包名（默认：SSH 与容器为 `名称.tar.gz`，本机和 Windows 为 `名称.zip`；多项时以所在目录命名），按扩展名选格式：`.zip`（需 `zip`；Windows 上用系统自带的 `tar.exe`，名字写成 UTF-8）、`.tar.gz` / `.tgz`、`.tar.xz`、`.tar.bz2`、`.tar`。同名文件已存在时提示，不覆盖。`-` 或 `@` 开头的名字前面加 `./`：macOS 和 Windows 的 tar 把 `@名字` 当成另一个压缩包，`@types` 这样的文件夹原来会漏掉（2026-12-31）。
   - **解压**：`.zip`（需 `unzip`；Windows 上同样用 `tar.exe`）、`.tar`、`.tar.gz` / `.tgz`、`.tar.bz2` / `.tbz2`、`.tar.xz` / `.txz`。总是解到压缩包旁边一个以它命名的新文件夹（已存在则加“ 2”“ 3”），不把内容散在当前目录里。服务器缺少 `zip` / `unzip` 时如实提示。
@@ -856,9 +901,9 @@ public actor SFTPClient {
   - 同一端（同一台主机、同一个容器或都在本机）：拷贝在那一端直接执行 `cp -Rp`（本机用 FileManager），不经过本机；粘贴到原来的文件夹时自动命名为“名称 副本”“名称 副本 2”。剪切则是移动（与拖动移动相同，跨文件系统时改用 `mv`）。
   - 不同端：本机 → 主机为上传，主机 → 本机为下载，主机 A → 主机 B 先下载到本机临时目录再上传，都经传输队列；剪切在全部传输成功后再删除源文件。
   - 目标里已有同名项目时询问是否替换（与移动一致）。系统剪贴板被别的程序改过之后，⌘V 以系统剪贴板为准：访达拷贝的文件粘贴即上传（本机为拷贝）。
-- **在文件夹中搜索**（⇧⌘F 或右键“在此文件夹中搜索…”）：输入名称，在那一端执行 `find <目录> -iname <模式>`（不含 `*`、`?` 时按“包含”匹配，不区分大小写），最多 500 条、在状态栏后台命令里显示进度。结果替换列表显示（名称列为相对路径），上方一条横栏写明“在“文件夹名”中搜索“…”：N 个结果”（完整路径在悬停提示里）和“返回”按钮；Esc 或“返回”回到搜索前的样子（与切换标签时的状态保存相同）。结果里双击文件照常打开，双击文件夹进入它；右键“在所在文件夹中显示”回到列表并选中该项。搜索结果模式下自动刷新暂停，改名、压缩等依赖所在目录的操作不提供。
+- **在文件夹中搜索**（⇧⌘F 或右键“在此文件夹中搜索…”）：输入名称，在那一端执行 `find <目录> -iname <模式>`（不含 `*`、`?` 时按“包含”匹配，不区分大小写），最多 500 条、在标签栏右端的后台命令里显示进度。结果替换列表显示（名称列为相对路径），上方一条横栏写明“在“文件夹名”中搜索“…”：N 个结果”（完整路径在悬停提示里）和“返回”按钮；Esc 或“返回”回到搜索前的样子（与切换标签时的状态保存相同）。结果里双击文件照常打开，双击文件夹进入它；右键“在所在文件夹中显示”回到列表并选中该项。搜索结果模式下自动刷新暂停，改名、压缩等依赖所在目录的操作不提供。
 - **[实测 2026-11-26，`-selfTest filesBatchC`]** 本机：拷贝 `a.txt` 与文件夹 `d` 粘贴回原处得到 `a 副本.txt`、`d 副本`（内容完整）；粘贴进 `dst` 两次，第二次询问后替换；剪切 `b.txt` 粘贴进 `dst` 为移动，剪贴板随即清空。容器 xv6（`/tmp` 临时目录，测后删除并停止容器）：本机 → 容器上传 `a.txt` 与 `d`（含子目录）；同一容器内拷贝得到 `c 副本.txt`（`cp -Rp`）；容器 → 本机下载 `c.txt`，内容正确；debian_NAS 的 `/etc/hostname` → 容器（两台主机之间，经本机临时目录）；把本机文件的 URL 放进系统剪贴板（同访达拷贝）后粘贴进容器即上传。搜索：本机 `tree` 下“md”得到 3 个结果（相对路径、大小写不敏感），返回后目录与展开状态复原，“在所在文件夹中显示”进入 `docs/deep` 并选中 `notes.md`；debian_NAS（只读）在 `/usr/share/doc` 搜“copyright”，横栏显示“前 500 个结果”。
-- **用本机应用编辑，保存后自动上传**（2026-11-26 作者同意）：右键“用本机应用编辑（保存后上传）”，或在按后缀设置的规则上勾选“保存后上传”。远程文件下载到 `~/Library/Caches/dev.carterm.CarTerm/Editing/<随机目录>/` 后用默认应用（或规则里的应用）打开；carTerm 每秒检查这份本机副本，修改时间或大小变化、且连续两次检查不再变化（编辑器写完）后上传回原路径。上传前比对服务器上的文件与开始编辑时（或上次上传后）是否相同（修改时间、大小）：不同或已不存在时询问“用我的版本覆盖”还是“这次不上传”（本机副本保留，下次保存再问）。上传显示在状态栏的后台命令里，面板刷新并高亮该文件。同一文件再次这样打开时沿用已有的本机副本（本机有未上传的修改时不重新下载）。编辑关系只保存在内存里：退出 carTerm 后不再同步；本机副本留在缓存目录，7 天前的在下次使用时清掉。本机文件直接用应用打开，不需要同步。
+- **用本机应用编辑，保存后自动上传**（2026-11-26 作者同意）：右键“用本机应用编辑（保存后上传）”，或在按后缀设置的规则上勾选“保存后上传”。远程文件下载到 `~/Library/Caches/dev.carterm.CarTerm/Editing/<随机目录>/` 后用默认应用（或规则里的应用）打开；carTerm 每秒检查这份本机副本，修改时间或大小变化、且连续两次检查不再变化（编辑器写完）后上传回原路径。上传前比对服务器上的文件与开始编辑时（或上次上传后）是否相同（修改时间、大小）：不同或已不存在时询问“用我的版本覆盖”还是“这次不上传”（本机副本保留，下次保存再问）。上传显示在标签栏右端的后台命令里，面板刷新并高亮该文件。同一文件再次这样打开时沿用已有的本机副本（本机有未上传的修改时不重新下载）。退出 carTerm 后不再同步（换新版本，或把程序留下时，回来后接着盯，§20.6）；本机副本留在缓存目录，7 天前的在下次使用时清掉。本机文件直接用应用打开，不需要同步。
 - **[实测 2026-11-26，`-selfTest filesBatchD`，容器 xv6 的 `/tmp` 临时目录，测后删除并停止容器]** 打开 `note.md` 得到 `Editing/…/note.md`（内容 v1）；改本机副本后约 2 秒服务器上变为新内容，状态栏后台记一条“写入”。先在服务器上改文件、再改本机副本：询问冲突，选“这次不上传”时服务器保持原样，再次保存选“覆盖”后服务器为本机版本。只有服务器改过时再次打开，本机副本更新为服务器版本。`md` 规则勾选“保存后上传”后双击走同一条路。规则表新增“保存后上传”一列（真实屏幕截图检查，终端编辑器一行不可勾选）。
 - **命令历史（底部“历史”页）读的是登录用户的家目录**：SSH 主机用 SFTP 给出的家目录；容器的文件面板从容器的工作目录开始（常是 `/`），所以历史改为先在容器里取 `$HOME`（以连接所用的用户身份），再读其中的 `.bash_history` / `.zsh_history`（2026-11-27 拍 README 截图时发现容器的历史页总是空的）。
 - **按后缀指定打开方式**（2026-11-26 作者提出）：设置 ▸ 文件 ▸“按后缀设置打开方式…”，每行一个后缀（如 `md`、`tar.gz`，也可以是完整文件名如 `Makefile`，不区分大小写）和打开方式：终端编辑器（新标签页）、本机默认应用、指定应用。双击时先看规则（多条匹配时取最长的后缀），没有规则再按内容判断（上一条）。远程文件用本机应用打开时同样先下载到缓存目录，是副本，修改不写回服务器。右键菜单另有“用其他应用打开…”，临时选一个应用。默认没有任何规则，与之前完全一样。终端里 ⌘ 点击路径也按这张表（2026-12-30，§13 ⌘ 点击路径），两处共用 `FileOpener`。
@@ -868,7 +913,7 @@ public actor SFTPClient {
 - **不重复打开**：同一主机上同一个文件已有可写的编辑器标签在运行时，双击切到那个标签，不再新开（agent 以只读方式打开的标签不算）。
 - **新建文件**：右键“新建文件…”，在选中的文件夹（没有选中文件夹则当前目录）里创建空文件，同名项目已存在时提示、不覆盖；创建后用编辑器打开。远程用 SFTP `OPEN`（CREAT | EXCL）后立即关闭，本机用 `open(2)` 的 `O_CREAT | O_EXCL`。
 - **后退 / 前进**（2026-11-25 作者同意）：标题栏 ‹ › 按钮、⌘[ / ⌘]（焦点在文件面板时）、鼠标侧键。面板每换一次目录（双击、上级、路径栏、收藏，也包括跟随终端）记一笔，最多 50 条；后退时选中刚才所在的文件夹。换到别的主机或本机时清空。打不开的目录不计入。
-- **在此处打开新终端**：右键菜单，在选中的文件夹（否则当前目录）里开一个新标签，同一主机。本机标签直接以该目录为工作目录启动登录 shell（`login -l` 保留启动目录，shell 集成照常）；SSH 标签的远程命令为 `cd -- <目录> || 提示; exec "${SHELL:-/bin/sh}" -l`；容器标签为 `cd` 后接容器的 shell 选择脚本（§5.11）。这个标签不使用主机设置里的“远程命令”（如自动进入 tmux）。新标签的当前目录一开始就是该目录，面板不会先跳到家目录。
+- **在此处打开新终端**：右键菜单，在选中的文件夹（否则当前目录）里开一个新标签，同一主机。本机标签直接以该目录为工作目录启动登录 shell（`login -l` 保留启动目录，shell 集成照常）；SSH 标签的远程命令为 `cd -- <目录> || 提示; exec "${SHELL:-/bin/sh}" -l`；容器标签为 `cd` 后接容器的 shell 选择脚本（§5.11）。这个标签不使用机器设置里的“命令”（如自动进入 tmux）。新标签的当前目录一开始就是该目录，面板不会先跳到家目录。
 - **行内重命名**：F2 或右键“重命名”直接在行内编辑名称，不再弹窗；文件默认选中扩展名之前的部分（`.bashrc` 这类只有点开头的名字全选）；回车或点到别处确认，Esc 取消。同名已存在时仍询问是否替换。编辑期间自动刷新暂停。
 - **[实测 2026-11-25，`-selfTest filesUX`，本地标签、临时目录]** 打开 `sub dir/a.txt`：编辑器标签目录为 `sub dir`，面板停在 `sub dir` 并选中 `a.txt`，3 秒后（经过多次探测）仍在原处；此时“cd 到此处”弹出提示、不输入；返回上级后选中 `sub dir`；展开 `sub dir` 后新建文件再刷新，仍展开且出现新文件；路径栏输入 `a.txt` 的完整路径进入 `sub dir` 并选中它；输入不存在的路径弹出错误，路径栏和列表都留在原目录。编辑器在文件所在目录启动由单元测试覆盖（zsh、bash，带与不带临时设置）。
 - **[实测 2026-11-25，同一自检续]** 自动刷新：在当前目录和展开的 `sub dir` 里从外部各建一个文件，4.5 秒内都出现，选中的 `sub dir` 保持选中；编辑器标签打开 `a.txt` 后从外部原地追加内容（目录时间不变，同 nano 保存），列表里的大小由 6 变为 16。再次打开 `a.txt` 切到原标签，标签数不变。双击 `pic.png`（PNG 文件头）交给默认应用、不开编辑器标签。“新建文件”创建 0 字节的 `made.txt` 并在编辑器中打开；同名再建弹出提示。debian_NAS（只读）：双击 `/usr/bin/ls` 判为二进制，下载到缓存目录（151344 字节）后交给默认应用；自检里“交给默认应用”只记录不真正打开，测后删除副本。
@@ -885,7 +930,7 @@ public actor SFTPClient {
 - SFTP 协议走的是标准输入输出，不一定要经过 sshd 的子系统。子系统不可用有两种表现：sshd 没配 `Subsystem sftp`，拒绝请求（客户端报 `subsystem request failed`）；配了但程序不存在，或 Dropbear 找不到它固定路径上的程序，通道在回复 VERSION 之前就关闭。两种都按“在 VERSION 之前结束”处理，接着试一次直接运行。
 - 直接运行是经同一个 master 执行一条远程命令（与 §5.1 的 SFTP 命令行相同的选项，`-T` 代替 `-s`）：`exec /bin/sh -c '<脚本>'`。外面的 `exec /bin/sh -c` 让 fish、csh 这类登录 shell 也能执行；脚本写成一行（csh 的引号里不能换行），依次试常见路径——`/usr/lib/openssh`、`/usr/libexec/openssh`、`/usr/lib/ssh`、`/usr/libexec/ssh`、`/usr/libexec`、`/usr/lib`、`/usr/lib/misc`、`/usr/sbin`、`/opt/libexec`（Entware）、`/usr/local/libexec` 下的 `sftp-server`，再试 `command -v sftp-server`——找到就 `exec` 它，找不到就向标准错误写一个标记并以 127 退出。
 - 成功后记住这台主机用直接运行，浏览、传输两个通道（含“传输用独立连接”）以后都不再先试子系统；记到 app 退出或作者点了“安装…”之后。代价只在第一次：多一次往返（经 master 约几十毫秒）。rsync 不受影响（它本来就是直接运行远程命令）。
-- 另一种失败（master 不在、连接断了）在直接运行时同样会失败，这时显示的仍是原来的错误。
+- 另一种失败（master 不在、连接断了）在直接运行时同样会失败，这时两次尝试各自的错误都显示。
 
 **第 2 层：一键用服务器自己的包管理器安装**
 
@@ -900,9 +945,9 @@ public actor SFTPClient {
 | zypper（openSUSE） | `zypper --non-interactive install openssh-server` | 同上 |
 | pacman（Arch） | `pacman -S --needed --noconfirm openssh` | 同上 |
 
-  选择顺序：OpenWrt 用 opkg；其余按上表从上到下取第一个存在的。权限：当前用户是 root 时原样执行；不是而有 `sudo` 时每条命令前加 `sudo`；都不是时整串交给 `su -c '…'`（问 root 的密码）。
+  选择顺序：OpenWrt 用 opkg；其余按 apt-get、dnf、yum、apk、zypper、pacman、opkg 的顺序取第一个存在的。权限：当前用户是 root 时原样执行；不是而有 `sudo` 时每条命令前加 `sudo`；都不是时整串交给 `su -c '…'`（问 root 的密码）。
 
-- 文件面板显示“这台服务器上没有 SFTP 服务（找不到 sftp-server），文件面板用不了；终端不受影响。”下面一个按钮“安装 SFTP…”。点了先弹确认框，写明在哪台主机上执行哪条命令，并说明：在终端标签里执行，需要密码时在标签里输入；不会修改 sshd 的配置，也不会重启 sshd。
+- 文件面板显示“这台服务器没有 SFTP 服务，文件面板用不了；终端不受影响。”下面一个按钮“安装 SFTP…”。点了先弹确认框，写明在哪台主机上执行哪条命令，并说明：在终端标签里执行，需要密码时在标签里输入；不会修改 sshd 的配置，也不会重启 sshd。
 - 确认后在这台主机上开一个标签执行（与 §19.8 拉取推送同样的方式：先显示命令，结束后显示是否成功，按回车关闭）。标签关闭时文件面板忘掉“没有 SFTP”的结论，重新打开通道：装好的程序在子系统指的路径上就走子系统，否则第 1 层直接运行它。
 - 探测不出包管理器时没有按钮，提示需要手动安装 OpenSSH 的 `sftp-server`。
 - **不做的**：不改 `sshd_config`、不重启 sshd（改错了会把人锁在外面，而第 1 层已让这一步不必要）；不从 carTerm 上传任何程序到服务器；不在没有确认时执行任何安装。
@@ -969,7 +1014,7 @@ SFTP 用不了的地方（跳板机后面的老设备、只开了 shell 的路�
 ```
 bash/zsh 提示符钩子 ──OSC 7──▶ tmux（记入 pane 的 path）
       ──set-titles on 时，对活动 pane 的 path 变化经 Swd 能力原样转发──▶ ssh ──▶ libghostty
-      ──校验 scheme 与 host──▶ GHOSTTY_ACTION_PWD ──▶ SessionController ──▶ 侧边栏
+      ──校验 scheme 与 host──▶ GHOSTTY_ACTION_PWD ──▶ SessionViewController ──▶ 侧边栏
 ```
 
 - tmux 自 3.3 起具备这项转发：`osc7` terminal feature 提供 `Swd` 能力，`server_client_set_path` 在客户端重绘时把当前窗口活动 pane 的路径发给外层终端，与标题共用 `set-titles` 开关。切换 pane 或窗口时活动 pane 改变，路径随之重发。
@@ -984,8 +1029,8 @@ bash/zsh 提示符钩子 ──OSC 7──▶ tmux（记入 pane 的 path）
 
 | 阶段 | 做法 | 说明 |
 |---|---|---|
-| M0–M3 | 服务器片段发送 `file://localhost/<path>` | 零补丁打通链路 **[S3 实测可行]** |
-| M4（自建 libghostty 之后） | 给固定版本打一个小补丁：增加配置项放行远端 host；服务器片段改回标准主机名 | fish、vte.sh 等自带的标准 OSC 7 可直接使用 |
+| M0 至今 | 服务器片段发送 `file://localhost/<path>` | 零补丁打通链路 **[S3 实测可行]** |
+| 未做（libghostty 一直用预编译包，§9.2） | 给固定版本打一个小补丁：增加配置项放行远端 host；服务器片段改回标准主机名 | fish、vte.sh 等自带的标准 OSC 7 可直接使用 |
 
 备选通道（上述方式在 M0 受阻时启用）：tmux `set-titles-string` 携带 `#{pane_current_path}`，由 `GHOSTTY_ACTION_SET_TITLE` 接收后解析。
 
@@ -1031,11 +1076,11 @@ zsh 版本用 `chpwd` + `precmd` 钩子实现同一逻辑，M3 交付并测试�
 
 - 终端 ssh 发送 `LC_CARTERM_SESSION=<标签 UUID>`（常见的 `AcceptEnv LANG LC_*` 会接受，且 PAM 不覆盖），该标签的远端进程因此带有标记，不写任何文件。标记放在该 ssh 进程自己的环境里，以 `-o SendEnv=LC_CARTERM_SESSION` 发送；`LANG` 同样（§5.1）。
 - **~~标记用 `SetEnv` 发送~~**（2026-11-25 发现并修正）：经 ControlMaster 复用连接时，OpenSSH 对每个会话都发送 **master 的** `SetEnv`，mux 客户端自己的 `SetEnv` 不起作用；`SendEnv` 则按 master 的 `SendEnv` 列表转发 **mux 客户端自己环境里** 的变量（`clientloop.c` 的 `client_session2_setup`）。结果是同一主机上所有标签（连同探测命令自己）都带着第一个标签的标记：第二个及以后的标签找不到自己的进程，目录跟随失效；第一个标签的探测还可能把别的标签的进程当成自己的。**[实测 debian_NAS]** 同一 master 下：master 会话用 `SetEnv` 的标记出现在所有会话（含探测命令）里；mux 会话用 `SetEnv` 的标记找不到；改用 `SendEnv` 后每个标签各自的标记都在。
-- 标签处于活动状态、文件面板可见、开启跟随、app 在前台时，每秒经 master 执行一次只读脚本（`DirectoryProbe`）：用 `grep -lzx` 在 `/proc/*/environ` 中找带标记的进程；其中有 tmux 客户端（`comm` 为 `tmux: client`）就执行 `tmux display-message -p -c <tty> '#{pane_current_path}'`；否则读终端前台进程组（`ps -o tpgid`）的 `/proc/<pid>/cwd`。
+- 标签处于活动状态、文件面板可见、开启跟随、app 在前台时，按下面“按需查询”的节奏经 master 执行只读脚本（`DirectoryProbe`）：用 `grep -lsF` 在 `/proc/*/environ` 中找带标记的进程；其中有 tmux 客户端（`comm` 为 `tmux: client`）就执行 `tmux display-message -p -c <tty> '#{pane_current_path}'`；否则读终端前台进程组（`/proc/<pid>/stat`）的 `/proc/<pid>/cwd`。
 - 2026-11-27 起脚本在目录后面还输出前台程序的名称、进程号和命令行（tmux 里只有 `#{pane_current_command}`，没有进程号和命令行），供“最近”判断在哪个目录里干了活（§6.4 收藏与最近）。跟随的条件不满足（文件面板隐藏、关了跟随）但 app 在前台、窗口可见时，仍每 3 秒查询一次，只用于“最近”，不改文件面板。本机标签直接读进程表（前台进程号、`proc_name`、`proc_pidinfo` 取目录）。
 - 只有查询结果变化时才通知文件面板，手动浏览到别处不会每秒被拉回。
 - 收到过 OSC 7 的标签照常查询，OSC 7 只是让跟随更快（~~收到过 OSC 7 就停止查询~~：M5 排查发现，只要有程序发过一次 OSC 7，查询就永久停止，此后若不再有 OSC 7，跟随就失效）。
-- 限制：依赖 Linux `/proc`（Mac 另有办法，§7.7）；最多约 1 秒延迟；无命令边界。
+- 限制：依赖 Linux `/proc`（Mac 另有办法，§7.7）；按回车后约 0.4 秒，其他时候最多约 3 秒延迟；无命令边界。
 - **按需查询，减少后台连接**（2026-12-02 作者同意，界面与功能不变）：原来前台使用时每秒查询一次（每次起一个经 master 的 ssh 进程），每小时约 3,600 次，加上 §5.8 每 3 秒一次的负载查询约 1,200 次。现在：
   - 在这个标签里按下回车（键盘或粘贴的内容里有回车）后约 0.4 秒立即查询一次——目录几乎总是在 `cd` 之后变化，跟随反而比原来快；
   - 最近 10 秒内按过回车或查询结果有变化时，仍每秒查询；其余时候每 3 秒一次；收到过 OSC 7 的标签（服务器集成在报目录）也按每 3 秒一次，查询只为“最近”与长命令通知认出前台程序；
@@ -1120,9 +1165,9 @@ set -s  focus-events on
 
 carTerm 把 `TERM` 设为 `xterm-256color`，老版本 tmux 不认识 Ghostty，所以用 terminal-features 显式声明外层终端的能力。**[S1 实测]** 作者现有配置下 tmux 3.3a 对该客户端检测到的特性为 `bpaste,ccolour,clipboard,cstyle,focus,title`，缺 `RGB`，tmux 内的 24 位色被降为 256 色；仅追加 `xterm-256color:RGB` 后特性中出现 `RGB`。
 
-### 8.4 `carterm-doctor.sh`
+### 8.4 服务器检查
 
-M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照上表给出结论；检查 tmux 选项是否符合基线；检查 shell 是否已安装 OSC 7 片段；发出一次测试 OSC 7。app 内提供"复制安装命令"入口。
+原计划的自检脚本 `carterm-doctor.sh` 没有单独做，它要查的由“会话 → 服务器集成…”窗口代替：经已有的连接只读检查一遍（`IntegrationInstaller`），显示 shell、tmux 版本和钩子的状态，安装、移除也在这里（§7.6）。
 
 ---
 
@@ -1134,33 +1179,38 @@ M3 交付的自检脚本，在服务器上运行：检测 tmux 版本并对照�
 |---|---|---|
 | Xcode | 26 及以上（Swift 6.2） | 上游 Ghostty 与 libghostty-spm 的要求 **[已核实]**；S1、S2 在 Xcode 27.2（Swift 6.4.2，Swift 6 语言模式）构建通过。SwiftPM 一律用 `xcrun swift`：PATH 中可能有 swiftly 等其他工具链，与 Xcode SDK 不匹配 |
 | XcodeGen | 最新 | 由 `project.yml` 生成 `.xcodeproj`，工程文件不入库 |
-| Zig | 以固定的 Ghostty 版本 `build.zig.zon` 中 `minimum_zig_version` 为准（main 当前为 0.17.1） | 仅方式 B 需要 |
+| Rust | 稳定版（本机 1.100，Homebrew） | 编译后台 `carterm-service`（§23.8）；给 Linux 用的要 rustup 的两个 linux-musl 目标，给 Windows 用的要 `x86_64-pc-windows-gnullvm` |
+| Zig | 0.17，与 libghostty-vt `vt-1.1.0` 的 `minimum_zig_version` 相符 | 编译后台里的 libghostty-vt，并作为 Linux、Windows 版的 C 编译器（`Service/build.sh`） |
+
+没有 Rust 和 Zig 时照样能构建 carTerm，只是没有后台；`make dist` 必须有。
 
 ### 9.2 获取 libghostty
 
+一直用方式 A（2026-11-23 作者定，继续用预编译包）。方式 B 没有搭过，下表是当时的比较。
+
 | | 方式 A：SPM 二进制依赖 | 方式 B：自建 |
 |---|---|---|
-| 来源 | `Lakr233/libghostty-spm` 的 `GhosttyKit` product（预编译 XCFramework + `ghostty.h` 再导出），用 `exact:` 固定版本。**[S1 实测]** 该仓库的版本 tag 形如 `2.2.2026112201`（对应 commit `897b6df`、上游 `5ebe501a`），可直接用于 `exact:`；XCFramework 校验和 `219749b5…e78450`；无需额外链接参数 | 上游 tag（当前最新 `v1.4.0`），`Scripts/build-libghostty.sh` 调用 `zig build -Demit-xcframework=true -Demit-macos-app=false -Dxcframework-target=native -Doptimize=ReleaseFast` **[flags 已核实，产物路径待验证]** |
+| 来源 | `Lakr233/libghostty-spm` 的 `GhosttyKit` product（预编译 XCFramework + `ghostty.h` 再导出），用 `exact:` 固定版本。**[S1 实测]** 该仓库的版本 tag 形如 `2.2.2026112201`（对应 commit `897b6df`、上游 `5ebe501a`），可直接用于 `exact:`；XCFramework 校验和 `219749b5…e78450`；无需额外链接参数 | 上游 tag（当前最新 `v1.4.0`），用脚本调用 `zig build -Demit-xcframework=true -Demit-macos-app=false -Dxcframework-target=native -Doptimize=ReleaseFast` **[flags 已核实，产物路径待验证]** |
 | 优点 | 无需 Zig，几分钟内出画面 | 来源可审计；可携带自己的补丁（§7.2） |
 | 代价 | 该 fork 每周跟随上游 main，并带约 20 个补丁（关闭 inspector、自定义 shader、i18n 等） | 构建耗时；Zig 版本需与 pin 匹配 |
-| 使用阶段 | M0–M3 | M4 起，产物上传到本仓库 Releases 供贡献者下载 |
+| 使用阶段 | 至今 | 原定 M4 起，未启用 |
 
 两种方式暴露同一份 `ghostty.h`，`TerminalEngine` 的代码不受切换影响。只使用该包的 `GhosttyKit` 目标；其 `GhosttyTerminal` Swift 封装层不引入，视图层自行实现以掌握 IME 细节。
 
 ### 9.3 工程组织
 
 - `App/` 是 XcodeGen 定义的 macOS App target，依赖本地包 `Packages/CarTermKit`。
-- `Makefile` 目标：`bootstrap`（检查工具、生成工程）、`build`、`test`、`run`、`libghostty`（方式 B）。
-- `make dist`：Release 构建、ad-hoc 签名，再由 `Scripts/dist/make-dmg.sh` 打成 `build/dist/carTerm-<版本>.dmg`（内含 `CarTerm.app` 与指向 `/Applications` 的链接）并写出 `.sha256`。`VERSION=` 覆盖 `project.yml` 的 `MARKETING_VERSION`。
+- `Makefile` 目标：`bootstrap`（检查工具、生成工程）、`service`（编译后台）、`build`、`run`、`test`、`release`、`install`、`dist`、`service-kit`、`l10n`、`l10n-check`、`screenshots`、`icon-preview`、`logs`、`clean`，用法见 `CLAUDE.md`。
+- `make dist`：Release 构建、签名（不带参数时 ad-hoc，发版时用自签名证书，§9.5），再由 `Scripts/dist/make-dmg.sh` 打成 `build/dist/carTerm-<版本>.dmg`（内含 `CarTerm.app` 与指向 `/Applications` 的链接）并写出 `.sha256`。`VERSION=` 覆盖 `project.yml` 的 `MARKETING_VERSION`。
 - **dmg 分两步打包**（2026-12-22）：先 `hdiutil create` 出未压缩的 UDRO，再 `hdiutil convert` 成 UDZO。原来一步直接出 UDZO，有时会写出一个长度为 0、偏移却落在数据区之外的“全零填充”块，macOS 27.3 的 `hdiutil` 因此报“corrupt image”（数据完好，`diskutil image attach` 仍能打开）。实测：已发布的 25 个 dmg 里有 9 个如此（0.3.0、0.3.1、0.4.0、0.7.3、0.7.5、0.7.6、0.7.8、0.7.10、0.7.12），与 `hdiutil` 拒绝的完全吻合；本机一步打包 12 次出现 4 次，两步 12 次没有出现。`make-dmg.sh` 打完再用 `Scripts/dist/check-dmg.py` 直接检查块表（旧系统的 `hdiutil` 不一定报错），不合格则打包失败。
 - CI（M4）：`.github/workflows/release.yml`，手动触发并给出 tag 时（0.18.1 起推送 `v*` tag 不再触发它，§9.5）在 GitHub 托管的 `xcode-27` runner 上运行（2026-12-31 起；原来用的 `macos-26` 上没有 Xcode 27，用旧 SDK 编出来的窗口和控件是旧样子，和作者本机编译的不一样）：选用已安装的最高版本 Xcode → `brew install xcodegen zig`、装 Rust 的 Linux 目标 → `make dist VERSION=<tag 去掉 v>` → 更新包、给服务器和 Linux 用的文件 → 用 `gh release create` 发布到该 tag。不跑单元测试（§9.5）。`publish` 设为 false 时从分支编译，文件留在那次运行里 3 天，不发布，标签也不必先有：用来排练。
 
 ### 9.4 C 桥接规则
 
-1. **指针所有权**：`userdata` 用 `Unmanaged.passUnretained`，surface 对象的生命周期由 `SessionController` 持有，并在 `ghostty_surface_free` 之后才释放。
+1. **指针所有权**：`userdata` 用 `Unmanaged.passUnretained`，surface 对象由 `TerminalSurface` 持有，并在 `ghostty_surface_free` 之后才释放。
 2. **字符串**：传入 libghostty 的 C 字符串在调用期间保持存活（`withCString` 包裹整个调用）；surface config 里的 `command`、`env_vars` 在 `ghostty_surface_new` 返回前有效即可。libghostty 返回的 `ghostty_string_s`、`ghostty_text_s` 用对应的 `*_free` 释放。
 3. **回调**：C 回调是无捕获的全局函数，通过 `userdata` 找回 Swift 对象；回调体内只做参数拷贝与事件投递。
-4. **线程**：`ghostty_app_*`、`ghostty_surface_*` 只在主线程调用；`wakeup_cb` 可来自任意线程。
+4. **线程**：`ghostty_app_*`、`ghostty_surface_*` 只在主线程调用，例外是 `ghostty_surface_write_buffer`（读线程，§4.7）和 `ghostty_surface_write_buffer_replay`（只能在后台线程，§20.4）；`wakeup_cb` 可来自任意线程。
 5. **版本锁定**：`ghostty.h` 的签名随上游变化，升级 pin 时对 `TerminalEngine` 做一次编译与 IME 用例回归。
 
 ### 9.5 签名与分发
@@ -1169,11 +1219,11 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 
 - **发布版用固定的自签名证书**：每版的签名要求都是 `identifier "dev.carterm.CarTerm" and certificate leaf = H"…"`，macOS 据此认出是同一个 app，隐私授权因此能跨版本保留（S5 实测）。它不改变首次打开被 Gatekeeper 拦下这件事。从 ad-hoc 版换过来时，用户要重新授权一次。
   - 密钥由作者在自己的终端运行 `Scripts/dist/make-signing-keys.sh` 生成一次：证书（`.p12`，有密码，20 年）与 Sparkle 的 EdDSA 密钥，默认放 `~/carTerm-signing`，不进仓库；公开的一半（证书指纹、EdDSA 公钥）写进 `Scripts/dist/release-identity` 并提交。证书名只写 `carTerm`，因为它随 app 公开。
-  - GitHub Secrets：`SIGNING_P12`（base64）、`SIGNING_P12_PASSWORD`、`SPARKLE_ED_KEY`（接入 Sparkle 后才用到）。
+  - GitHub Secrets：`SIGNING_P12`（base64）、`SIGNING_P12_PASSWORD`、`SPARKLE_ED_KEY`（给更新包和 Linux、Windows 的文件清单签名）。
   - 发版时 `import-signing-cert.sh` 核对指纹后把证书导入单独的钥匙串，`make dist SIGN_ID=… SIGN_KEYCHAIN=…` 用它签名，`check-identity.sh` 核对成品的签名要求，不一致则发版失败；没有配置密钥时在跑测试之前就失败，不会退回 ad-hoc。
-  - **GitHub 上找不到证书（2026-12-22，0.8.0 首次发版失败）**：同样的 `codesign --keychain <文件> --sign <指纹>` 在作者的 macOS 27.3 上可用（证书不在搜索列表里 [实测]），在 GitHub 的 macOS 26 机器上报 `no identity found`。推断是 macOS 26 还要求钥匙串在搜索列表里，所以脚本在 GitHub 上把它加进列表，并在导入后立刻试签一个小程序，签不了就在编译之前失败。**在 GitHub 上还没验证。**
+  - **GitHub 上找不到证书（2026-12-22，0.8.0 首次发版失败）**：同样的 `codesign --keychain <文件> --sign <指纹>` 在作者的 macOS 27.3 上可用（证书不在搜索列表里 [实测]），在 GitHub 的 macOS 26 机器上报 `no identity found`。推断是 macOS 26 还要求钥匙串在搜索列表里，所以脚本在 GitHub 上把它加进列表，并在导入后立刻试签一个小程序，签不了就在编译之前失败。**[实测 2026-12-30]** 在 GitHub 上成立：`release.yml` 手动运行，0.18.2 全部由它编译、签名并发布。
   - **分工**（2026-12-30 作者定，0.18.1 起）：Linux 和 Windows 用的程序由 GitHub 编译，Mac 的由作者在本机编译。推送 `v*` tag 只触发 `.github/workflows/linux.yml`：在 `ubuntu-latest` 上编译 x86_64 和 aarch64 两个 `carterm-service`，运行一下 x86_64 的，作为这次运行的附件留 30 天。它不签名、不发布，也用不到任何密钥。同一次运行里还编译 Windows 的 `carterm.exe`、`carterm-service.exe`（§23.13），并把随带的 OpenSSH 和 ConPTY 打成一个包（`Scripts/dist/windows-parts.sh`：版本固定，逐个核对 SHA-256，每次打出来都一样），另作一份附件 `windows`。
-  - app 里写着这两个程序的校验值（§23.7），所以有先后：GitHub 先编译完，本机才能打包。`release-local.sh` 开头用 `linux-programs.sh` 取同一个提交编译出来的那份，还没编译完就等；GitHub 没编译成时，问一声，可以改在本机编译。安装包、安装脚本和签名仍在本机做，签名的密钥不用交给这个流程。**[实测 2026-12-30]** 在 GitHub 上编译一次 7 分 21 秒，几乎都花在编译本身；用编译出来的程序在本机试打包，app 里的校验值和安装包都对得上，ARM 的那份装进 Debian 虚拟机能用，x86_64 的只在 GitHub 上启动过。Windows 的在一台新装的 Ubuntu 24.04 上试过：1 分 40 秒，编译编号与本机的相同，拿到 Windows 上能启动 **[实测 2026-12-31]**；在 GitHub 上还没跑过。
+  - app 里写着这两个程序的校验值（§23.7），所以有先后：GitHub 先编译完，本机才能打包。`release-local.sh` 开头用 `linux-programs.sh` 取同一个提交编译出来的那份，还没编译完就等；GitHub 没编译成时，问一声，可以改在本机编译。安装包、安装脚本和签名仍在本机做，签名的密钥不用交给这个流程。**[实测 2026-12-30]** 在 GitHub 上编译一次 7 分 21 秒，几乎都花在编译本身；用编译出来的程序在本机试打包，app 里的校验值和安装包都对得上，ARM 的那份装进 Debian 虚拟机能用，x86_64 的只在 GitHub 上启动过。Windows 的在一台新装的 Ubuntu 24.04 上试过：1 分 40 秒，编译编号与本机的相同，拿到 Windows 上能启动 **[实测 2026-12-31]**。0.19.0 起由 GitHub 编译；发 0.21.0 之前用它编的两种程序在真的 Linux 服务器和 Windows 上排练过（`docs/milestones/M22-report.md`）。
   - **在本机发版**：`Scripts/dist/release-local.sh <版本>`，现在平时就用它；`release.yml` 仍能在 GitHub 上把全部做完，只手动运行（0.18.2 按作者的意思这样发）。两边都不跑单元测试（作者定：提交前已经跑过），步骤相同：从已推送的标签取代码（单独的工作树，不受手头改动影响）、签名、打包、核对签名、增量更新包，最后问一次再发布。要输入 `.p12` 的密码，所以由作者运行；密钥取自 `~/carTerm-signing`。`--no-publish` 只做文件。**网络时通时断时也要能发完**：2026-12-27 发 0.10.0 时，连接约有一成被拒，脚本三次停在下载旧版本那一步；`gh` 同时发两个请求，一个没连上，另一个查草稿得到“没有”，就报 `release not found`，`gh auth status` 则把连不上说成没有登录 **[实测]**。所以每个联网的动作都重试（`again.sh`，约一分钟内 10 次）；旧版本的 zip 先用本机 `build/dist` 里的，SHA-256 与 GitHub 上的一致才用，不一致才下载；发布先建草稿，文件传齐才公开。**[实测 2026-12-22]** 用一次性密钥在单独的克隆里演练（不发布）：69 秒，签名、更新包核对通过，密码错误时在开头就停，临时钥匙串与工作树都清掉；发布这一步没有演练。
   - **单元测试在终端窗口里会卡死（2026-12-22，作者首次本机发版时遇到）**：有些测试启动交互式 zsh，在有控制终端、又不是前台任务时被作业控制暂停，测试永远等下去；没有终端的环境（CI、agent）里不出现。`make test` 因此经 `Scripts/dev/no-tty.pl` 在单独的会话里运行，Ctrl-C 照样传过去 [实测：模拟终端里 18 秒跑完，Ctrl-C 后无残留进程]。与 GitHub 的差别：本机用 Xcode 27.3，GitHub 用 26.6。
   - 证书丢失：换新证书仍能更新（更新包由 EdDSA 密钥验证），用户要重新授权一次。EdDSA 密钥丢失：可凭未变的证书换新密钥；两把同时丢失，已安装的版本就再也收不到更新。证书泄露：别人能做出 macOS 认作 carTerm 的 app，且自签名证书无法吊销，只能尽快换新。
@@ -1192,8 +1242,8 @@ Developer ID 签名与公证属于 Apple Developer Program 的权益，年费 99
 
 ### 9.6 持续集成与仓库
 
-- **仓库**（2026-11-25 作者）：GitHub 私有仓库，先小范围试用。私有仓库的 Releases 只有协作者能看到和下载，试用者需要以协作者身份邀请进来（只读权限即可），或者由作者把 dmg 另行发给他们。将来公开时把仓库改为公开即可，CI 与发布流程不变。
-- **CI**（`.github/workflows/ci.yml`）：在 `macos-26` 上跑 `make test` 与 `make release`（Release 配置是用户拿到的版本；Debug 专用的自检代码曾经掩盖过一个只在 Release 下出现的编译错误）。**只在推送 `ci-*` 格式的 tag（如 `ci-20261125`、`ci-gutter`）或在 Actions 页面手动运行时触发**（2026-11-25 作者：节省额度；此前每次推送 `master` 与 PR 都跑）。私有仓库的 macOS 分钟数按 10 倍计入额度，一次约 2 分钟即扣 20 分钟。发布 tag（`v*`）不跑测试，提交前在本机跑过（2026-12-30 起，§9.5）。
+- **仓库**：GitHub 公开仓库，Releases 谁都能下载，自动更新和 Linux、Windows 的安装命令都从那里取文件。2026-11-25 刚建时是私有的，先小范围试用。
+- **CI**（`.github/workflows/ci.yml`）：在 `macos-26` 上跑 `make test` 与 `make release`（Release 配置是用户拿到的版本；Debug 专用的自检代码曾经掩盖过一个只在 Release 下出现的编译错误）。**只在推送 `ci-*` 格式的 tag（如 `ci-20261125`、`ci-gutter`）或在 Actions 页面手动运行时触发**（2026-11-25 作者：节省额度；此前每次推送 `master` 与 PR 都跑）。当时是私有仓库，macOS 的分钟数按 10 倍计入额度，一次约 2 分钟即扣 20 分钟。发布 tag（`v*`）不跑测试，提交前在本机跑过（2026-12-30 起，§9.5）。
 - **首次运行**（2026-11-25，`macos-26`，Xcode 26.6 / Swift 6.3.3）：202 个测试通过，2 个因环境失败，已修：① 宋体测试要求 Songti SC 排在中文字体列表第一位，runner 上列表里没有 Songti SC（第一位是 STSong），改为只在它出现在列表里时检查顺序，不在时把原因（实际匹配到的字体与字数）写进日志；② `TimedProcess` 的超时（agent `run_command`，§14.2）在 3 核 runner 上并行跑测试时没有触发，`sleep 30` 跑满 30 秒。原因没能在本机复现，改为超时排在自己的串行队列上（不与全局队列争线程），并以自己记录的“已结束”标记代替 `Process.isRunning` 判断。之后又有两个测试因 runner 繁忙超时（连接状态测试的 200 ms 认证时限、agent 套接字往返的 5 s）：许多测试同步等待子进程（`waitUntilExit`），在 3 核 runner 上占满了 Swift 并发的线程池，别的测试的异步任务排不上。CI 与发布流程因此用 `make test TEST_FLAGS=--no-parallel` 逐个运行测试（本机仍并行）；连接测试的认证时限放宽到 10 s（超时另有专门的测试），agent 测试的阻塞客户端改在独立线程上调用。逐个运行后 agent 套接字测试仍超时：服务端把每个连接交给自定义并发队列，而这种队列与全局队列共用 GCD 的共享线程池（宽度等于核数），runner 上有东西长时间占着这个池（本机 10 核无法复现，来源未查明）。app 里不该依赖它的地方因此都改了：agent 套接字每个请求一个线程，SFTP 桥等待 stderr 的 1 秒上限与伪终端关闭后补发 SIGKILL 的 1 秒定时器各用自己的串行队列。测试全部通过后，Release 构建在 runner 的 Xcode 26.6（Swift 6.3）上报了一个本机 Xcode 27 不报的类型推断错误（混合字面量的元组数组被推断为 `[Any]`），改为显式标注类型。CI 因此也在检查 §9.1 的最低工具链。
 - **更新说明**（2026-11-26 作者要求，以后每次发版都写）：`CHANGELOG.md` 按版本分节（`## 0.1.1（日期）`），面向使用者写变化：新功能、修复、需要注意的行为变化，不写实现细节。`Scripts/dist/release-notes.sh <版本> <仓库> <tag>` 取出该版本的一节，接上安装说明（`Scripts/dist/release-notes.md`），仓库内文件的相对链接改为指向该 tag 的绝对链接。发版流程第一步就生成它，`CHANGELOG.md` 没有该版本的一节时直接失败（在跑测试与构建之前）。发版步骤：改 `project.yml` 的 `MARKETING_VERSION`、在 `CHANGELOG.md` 写这一节、提交推送，再推 `v<版本>` tag。
 - **发布**（§9.5）：推送 `v*` tag 时 GitHub 编译 Linux 和 Windows 用的程序，作者再在本机运行 `release-local.sh`。原来由 `.github/workflows/release.yml` 在推送 tag 时构建 dmg 并发布。**[实测 2026-11-25]** 首个版本 `v0.1.0`（提交 `f9b6886`）：工作流 2 分 15 秒完成，205 个测试通过，Release 附 `carTerm-0.1.0.dmg`（5.7 MB，内含 app 13 MB）与 `.sha256`，说明里带本版本源码链接。下载后核对：校验和一致；app 为 arm64、版本 0.1.0（构建号 1）、最低系统 15.0，ad-hoc 签名验证通过；内含 GPLv3 全文与新图标。
@@ -1242,9 +1292,14 @@ README 里的界面截图不能带出作者的个人信息（主机别名、IP�
 
   | 中文 | English |
   |---|---|
-  | 会话 / 会话列表 | Sessions / session list |
+  | 机器（面板，0.16.0 前叫会话） | Machines |
+  | 会话（菜单） | Sessions |
   | 标签页 | tab |
   | 主机 | host |
+  | 后台 | service |
+  | 部署 / 接入后台 | Deploy / Join |
+  | 移除 / 重新加入 | Remove / Add It Again |
+  | 迁移到 / 接管 | Move To / Take Over |
   | 连接 / 新建连接 | connection / New Connection |
   | 跳板机 | jump host |
   | 代理 | proxy |
@@ -1277,7 +1332,7 @@ README 里的界面截图不能带出作者的个人信息（主机别名、IP�
 - **切换语言后的“现在重启”**：如果同时有更新在等退出，先等 Sparkle 的安装程序（`…/Autoupdate <bundle id>`）结束再重新打开。
 - **[实测 2026-12-22]** 用两个改了版本号、独立 bundle id 的 Release 构建，更新包由 `make-updates.sh` 生成：旧版启动后自己查到并下载增量，运行期间文件不变；正常退出、被强制结束、退出后立即重开三种情形都换成了新版，与新版逐文件一致，签名有效。0.7.11 → 0.7.12 的真实增量为 0.36 MB（S5）。
 - 经 Gatekeeper 放行的 app 更新时没有被“App 管理”拦下，授权保留（S5，作者手动验证）。
-- **待验证**：发版流程在 GitHub 上的首次运行；0.8.0 → 下一版的线上增量更新。
+- **线上更新**：0.9.0 起作者一直用它升级。0.10.0 那次下载不下来，是网络时通时断，发版脚本因此改为逐个重试（§9.5）。
 
 ## 10. 风险清单
 
@@ -1285,14 +1340,16 @@ README 里的界面截图不能带出作者的个人信息（主机别名、IP�
 |---|---|---|---|---|
 | R1 | 嵌入 API 属上游内部接口，升级会破坏编译 | 升级成本 | 固定版本；全部调用收敛在 `TerminalEngine`；跟踪上游渲染库进展 | 持续 |
 | R2 | IME 细节（候选窗位置、组合键泄漏） | 核心体验 | 移植上游 AppKit 实现；§4.3 用例清单 | M0-S1：用例全部通过 |
-| R3 | Debian 12 自带 tmux 缺少应用内同步输出 | Claude Code 撕裂 | 服务器编译 tmux 3.8；doctor 脚本检测 | M0-S3：作者在 3.3a 与 3.8 下验收均通过 |
+| R3 | Debian 12 自带 tmux 缺少应用内同步输出 | Claude Code 撕裂 | 服务器编译 tmux 3.8；“服务器集成…”窗口显示版本 | M0-S3：作者在 3.3a 与 3.8 下验收均通过 |
 | R4 | libghostty 丢弃远端 host 的 OSC 7 | 目录跟随失效 | `localhost` 形式；后续补丁；标题通道备选 | M0-S3：`localhost` 形式全链路可用 |
 | R5 | ControlPersist 下 master 就绪时机的判定 | SFTP 启动过早失败 | `-O check` 轮询 + 状态机；SFTP 加 `ProxyCommand=/usr/bin/false` 防止回退直连 | M0-S2：就绪约 0.35 s，过早启动快速失败 |
 | R6 | 经 mux 的 SFTP 吞吐 | 传输速度 | 流水线读写；与系统 `sftp` 对比测速；必要时独立连接 | M0-S2：上传 98%、下载 106% |
-| R7 | 传输与终端共用连接造成按键延迟 | 交互手感 | 并发窗口上限；独立连接选项 | M2：窗口 4 使传输期间回显 p50 降到 11–18 ms（空闲 5.8 ms），待作者体感确认 |
+| R7 | 传输与终端共用连接造成按键延迟 | 交互手感 | 并发窗口上限；独立连接选项 | M2：窗口 4 使传输期间回显 p50 降到 11–18 ms（空闲 5.8 ms），M2 已验收 |
 | R8 | ControlPath 超出 104 字节 | 连接失败 | 短目录 + 启动时长度检查 | M1 |
-| R9 | libghostty-spm 二进制的来源信任 | 供应链 | M4 切换自建；期间固定版本并记录校验和 | M4 |
-| R10 | 第三方 fork 的补丁改变 exec 后端行为 | 终端异常 | S1 即用 exec 后端跑 ssh；有问题提前切方式 B | M0-S1：未发现异常 |
+| R9 | libghostty-spm 二进制的来源信任 | 供应链 | 固定版本并记录校验和；原定 M4 改为自建，2026-11-23 作者定继续用预编译包，接受这项风险 | 已接受 |
+| R10 | 终端依赖第三方 fork 的补丁：起初担心它改变 exec 后端，2026-11-25 起连输入输出都用它提供的宿主自管后端（§4.7） | 终端异常 | 固定版本；升级时做一遍 IME 与终端自检；`exec-io-baseline` 标签留着改动前的版本 | 未发现异常 |
+| R11 | 后台出错会带走全部标签里的程序 | 丢工作 | 内部出错一律整个退出，由 carTerm 从保管进程手里接回来（§23.8）；发版前用上一个公开版本排练更新 | 每次发版 |
+| R12 | 各台机器上的后台版本不一样 | 名单、机器列表对不齐 | 消息里不认识的字段忽略；发版前用新旧混合的几个后台试一遍（M22） | 每次发版 |
 
 ---
 
@@ -1322,12 +1379,63 @@ S1 受阻时的退路：改用方式 B 的上游构建；仍受阻则评估 libg
 
 ### M3 目录跟随与服务器工具
 
-PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`；app 内的服务器配置引导。
+PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；app 内的服务器检查与配置（§8.4）。
 **验收**：tmux 多 pane 环境下，侧边栏始终对应活动 pane 的目录。
 
 ### M4 发布准备
 
 ~~自建 libghostty 流水线与 OSC 7 补丁~~（2026-11-23 作者定：继续用预编译包）；ad-hoc 签名的 dmg 打包（`make dist`，§9.3）；推送 tag 触发的 GitHub Actions 发布（§9.5）；README；LICENSE 与第三方声明；“关于”窗口；第一档功能（§13）。
+
+### M4 之后
+
+M5 起按版本推进，做完一块发一版。下表是每一版的主要内容，细节看对应的章节和 `CHANGELOG.md`。“验收”一栏：**已验收**是作者试过并确认的；**在用**是作者装上日常使用，没有逐项确认；空白的待作者按报告里的清单验收，装上最新版就可以一起试。
+
+| 版本 | 日期 | 主要内容 | 章节 | 报告 | 验收 |
+|---|---|---|---|---|---|
+| 0.1.0 | 2026-11-25 | 首个试用版本：M0–M4；第二档功能（端口转发、服务器负载、标签提醒）；宿主自管 IO、输出着色、时间戳列；本机容器；给 AI 用的接口 | §4.7–4.9、§5.7–5.9、§5.11、§14 | M1–M6 | M0–M4、M6 已验收；容器待验收 |
+| 0.1.1–0.2.2 | 2026-11-26 起 | 文件面板：本机应用编辑、拷贝粘贴、搜索、预览、打开方式 | §6.4 | | 在用 |
+| 0.3.0–0.4.0 | 2026-11-27 | 英文界面、代理与跳板机、断点续传与 rsync、命令面板、恢复窗口、⌘ 点击路径、长命令通知 | §5、§6.3、§9.8、§13 | | 在用 |
+| 0.5.0–0.5.1 | 2026-11-28 起 | tmux 集成、设置分页、快捷键自定义、新图标 | §13、§15、§16 | | 设置与快捷键已验收；tmux 待验收 |
+| 0.6.0 | 2026-11-29 | 触发器第一批、配置方案第一版 | §17、§18 | | 已验收 |
+| 0.7.0 | 2026-11-30 | Git 面板两步：查看；暂存、提交、分支、拉取推送 | §19 | | 已验收 |
+| 0.7.1–0.7.2 | 2026-12-01 | 服务器没有 SFTP 时的两种办法；经跳板机的主机打不开 SFTP 的修复 | §6.5 | | 跳板机那条已确认，一键安装待验收 |
+| 0.7.3–0.7.7 | 2026-12-02 起 | 用 sudo 编辑、备用地址、MCP 修补、断线后的状态、非 sh 的登录 shell、busybox | §5.1、§5.3、§5.12、§6.4、§7.1、§14.5a | | |
+| 0.7.8 | 2026-12-08 | 回答深浅色、路径栏跳转、重新打开标签、网址经转发打开、自动重连、粘贴截图上传、免密登录、快速终端 | §4.10、§5.3、§5.4、§5.7、§6.4、§13 | | 已验收 |
+| 0.7.9–0.7.12 | 2026-12-09 起 | 键盘焦点、占用实测、经终端传文件、AI 读标签和打字、服务器是 Mac 时 | §4.2、§6.6、§7.7、§13、§14.7 | | |
+| 0.8.0 | 2026-12-22 | 自动更新，发布版改用自签名证书 | §9.5、§9.9 | | 在用 |
+| 0.9.0 | 2026-12-23 | 标签上的程序状态、聚焦模式的面板、快速选取、设置文件、更新不断程序 | §5.9、§13、§16.4、§20 | M7 | 在用 |
+| 0.9.1 | 2026-12-23 | 跳到在等你的标签、关标签可撤回、界面收拾 | §13 | M8 | 在用 |
+| 0.9.2 | 2026-12-23 | 端口转发页改成一张表 | §5.7 | | 已验收 |
+| 0.9.3–0.9.4 | 2026-12-23 起 | 改变宽度时提示符不叠加、命令的行号与输出、动画 | §4.4、§4.9、§13 | | 在用 |
+| 0.9.5–0.9.7 | 2026-12-24 | 外观第三批、主机记号、去掉状态栏、工作区第一步 | §4.4、§13 | | 作者看图后并入，在用 |
+| 0.9.8–0.9.9 | 2026-12-25 起 | MCP 第二批、⌘L、后台命令可停、共用连接的 ssh、断线不丢的 `job` | §14.5b、§14.8、§14.9 | | |
+| 0.9.10 | 2026-12-27 | 十五条小改进、提前存密码 | §5.4、§13、§16.1 | | |
+| 0.10.0 | 2026-12-27 | 手机网页：能看、能用 | §21 | | 在用 |
+| 0.10.1–0.10.6 | 2026-12-28 | 手机上看不改变 Mac；iPad；图片；断开 tmux；实体键盘；输出压缩；更早的内容 | §21、§22.7 | | |
+| 0.11.0 | 2026-12-28 | 设备自己的终端 | §21.13、§22.4、§22.5 | | 已验收 |
+| 0.11.1–0.12.0 | 2026-12-29 | 标签页拖动排序与长按菜单；电脑布局 | §21.4、§21.9、§22.10 | | |
+| 0.13.0 | 2026-12-29 | 关窗口程序留在后台、⌘L 写意见、tmux 里的程序状态 | §5.9、§13、§14.8 | | |
+| 0.13.1–0.13.2 | 2026-12-29 | 网页细节；后台服务第 1 步 | §21.4、§21.13、§23.8 | | |
+| 0.14.0 | 2026-12-29 | 第 2 步：终端进后台 `carterm-service` | §23.8 | M9 | 已验收 |
+| 0.14.1–0.14.3 | 2026-12-29 | 第 3 步：网页由后台提供，登录时启动，换 Wi‑Fi 后恢复 | §21.5、§23.8 | M10 | 登录时启动在作者的 Mac 上重启试过 |
+| 0.15.0 | 2026-12-30 | 网页上的文件第一版；⌘ 点击文件按打开方式打开 | §13、§22.11 | M11 | 作者试过，说没问题；清单未逐项确认 |
+| 0.16.0 | 2026-12-30 | 第 4 步：Linux 服务器上的后台；后台标在某台机器上 | §23.7、§23.11 | M12、M13 | |
+| 0.17.0 | 2026-12-30 | 独立的 Linux 版；网页上改设置；安装包拆分 | §23.7、§23.12 | M14 | |
+| 0.17.1 | 2026-12-30 | Linux 后台补齐 | §23.13 | M15 | |
+| 0.18.0 | 2026-12-30 | Windows 经 WSL2 | §23.13 | M16 | |
+| 0.18.1–0.18.2 | 2026-12-30 起 | 网页上的 Git、端口 | §22.12 | M17、M18 | |
+| 0.19.0 | 2026-12-31 | 原生的 Windows 后台，选 shell，用网址接过去 | §23.13 | M19 | |
+| 0.20.0 | 2027-01-01 | 几个后台连成一片，第 1、2 步 | §23.14 | M20、M21 | |
+| 0.21.0 | 2027-01-01 | 第 3 步：机器列表同步、配色归设备、网页上添加移除后台 | §23.14 | M22 | |
+
+**还没在真实环境里试过的**（M9 起的版本写在各自的报告里）：
+
+- 去掉状态栏、工作区（0.9.6、0.9.7）：全屏时，连着真实服务器时；窗口收到后台（0.13.0）：全屏的窗口。
+- 服务器没有 SFTP 时一键安装（0.7.1）；服务器是 Mac 时（0.7.12）：在 Mac mini 上。
+- 给 AI 用的接口：在真实服务器上等几小时、中途 Mac 睡眠；长任务在真实的 Debian 服务器上断线接回过，停止它、睡眠后接回没有；共用连接用于密码登录和跳板机的主机；Codex 与 Gemini 的长时间调用和输入框；⌘L 在两个窗口之间。
+- 提前存密码（0.9.10）：真实服务器上的密码登录，登录钥匙串锁着时；从访达和网页打开。
+- 网页（0.10.2–0.13.1）：真的 iPhone、iPad 和 iPad 外接键盘；Windows、Linux 上的浏览器，Firefox；经真实的 Tailscale 网络时的压缩；agent-deck；电脑布局的标题栏合并与快捷键只在无界面的 Chrome 里测过。
+- tmux 里的程序状态（0.13.0）：tmux 3.9 尚未发布，用主干编译的版本试过。
 
 ---
 
@@ -1340,7 +1448,7 @@ PWD 事件接入侧边栏；跟随开关；bash/zsh 片段；`carterm-doctor.sh`
 
 ## 14. AI 远程开发（M6）
 
-2026-11-24 与作者确认的定位：**AI agent 只运行在本机**（例如 carTerm 本地标签里的 Claude Code），像开发者一样经 carTerm 已建立的 SSH 连接在远程主机上执行命令、读写文件；远程主机不安装、不运行任何 agent 组件。agent 的操作以 carTerm 已有的方式呈现（状态栏后台命令、进度环、文件面板刷新），不单独标出“AI”；并开放少量“操作 carTerm”的能力（打开标签页、打开文件给作者看等）。不做通用的远程命令行工具（`ssh`/`scp` 已足够），只做与 carTerm 绑定的部分。
+2026-11-24 与作者确认的定位：**AI agent 只运行在本机**（例如 carTerm 本地标签里的 Claude Code），像开发者一样经 carTerm 已建立的 SSH 连接在远程主机上执行命令、读写文件；远程主机不安装、不运行任何 agent 组件。agent 的操作以 carTerm 已有的方式呈现（标签栏右端的后台命令、进度环、文件面板刷新），不单独标出“AI”；并开放少量“操作 carTerm”的能力（打开标签页、打开文件给作者看等）。不做通用的远程命令行工具（`ssh`/`scp` 已足够），只做与 carTerm 绑定的部分。
 
 ### 14.1 接入方式
 
@@ -1382,16 +1490,16 @@ agent（本地标签里的 Claude Code 等）
 
 界面上不出现“AI”字样，没有专门的页面或标记。外部程序经这套接口做的事，与作者自己操作走同一套呈现：
 
-- **后台命令**：`run_command` 执行的命令视为该主机的后台命令。该主机标签处于前台时，标签栏右端（与传输统计并列）显示“后台 · `npm test` · 12 秒”；执行中该标签显示已有的进度环（与 OSC 9;4 同一套，§5.9）；失败时这一段短暂变红。点击这一段弹出最近的后台命令列表（时间、主机、来自哪个标签、命令、退出码、耗时，可展开输出；执行中的可以停止，§14.8），仅保存在内存里，最近 200 条。
-  - **多行命令**（2026-12-01 作者：后台跑着东西时，右下角几行文字叠在一行上，重叠、缺字）：命令原文常有换行（多行脚本、heredoc），原来整段塞进一行高的状态栏和列表的一格里。现在这两处只显示第一个非空行，后面还有内容时接“ ⏎…”，再按长度截断，并固定为单行；完整原文在状态栏的悬停提示和列表下方的详情里。
+- **后台命令**：`run_command` 执行的命令视为该主机的后台命令。该主机标签处于前台时，标签栏右端（与传输统计并列）显示“后台 · npm test · 执行中…”，结束后几秒内显示用时（“完成 12.0 秒”）；执行中该标签显示已有的进度环（与 OSC 9;4 同一套，§5.9）；失败时这一段短暂变红。点击这一段弹出最近的后台命令列表（时间、主机、来自哪个标签、命令、退出码、耗时，可展开输出；执行中的可以停止，§14.8），仅保存在内存里，最近 200 条。
+  - **多行命令**（2026-12-01 作者：后台跑着东西时，右下角几行文字叠在一行上，重叠、缺字）：命令原文常有换行（多行脚本、heredoc），原来整段塞进一行高的状态栏和列表的一格里。现在这两处只显示第一个非空行，后面还有内容时接“ ⏎…”，再按长度截断，并固定为单行；完整原文在标签栏右端那一段的悬停提示和列表下方的详情里。
   - **跳过开头的 `cd`**（2026-12-25）：AI 的命令近一半以 `cd <很长的路径> &&` 开头，48 个字符里往往只剩路径。这两处略过开头的 `cd …` 和 `set -e` 一类，从真正运行的命令开始显示；原文照旧在悬停提示和详情里。
 - **改文件**：所在目录正显示在文件面板时就地刷新，并短暂高亮该文件，与作者自己改动后的效果一致。
 - **打开标签页、打开文件、切换目录、选择标签页**：与手动操作完全相同，不加任何标识。
 
 ### 14.4 审批
 
-- 红色标记的主机（生产机）：`run_command`、`edit_file`、`write_file` 先在窗口里弹出确认，措辞为“本地程序请求在 生产机 上执行：…”，显示命令或改动片段；选项为“允许”“本次运行期间对此主机都允许”“拒绝”。
-- 其他主机直接执行。设置里的开关与策略：“允许本地终端中的程序通过 carTerm 操作远程主机”（默认开）；确认范围：仅红色标记的主机（默认）/ 全部 / 从不。
+- 红色标记的主机（生产机）：`run_command`、`edit_file`、`write_file` 先在窗口里弹出确认，措辞为“本地程序请求在 生产机 上执行：…”，显示命令或改动片段；选项为“允许”“本次运行期间对这台机器都允许”“拒绝”。
+- 其他主机直接执行。设置里的开关与策略：“允许本机终端里的 agent 操作服务器”（默认开）；确认范围：“仅红色标记的机器需要确认”（默认）、“所有写入与命令都需要确认”、“不需要确认”。
 - 读文件、列主机、打开标签等不需要确认。
 
 ### 14.5 限制
@@ -1405,7 +1513,7 @@ agent（本地标签里的 Claude Code 等）
 检查与实测（本会话经 carTerm 0.7.4 的 MCP 对 debian_NAS 执行只读命令）发现的问题：
 
 1. **`run_command` 不是登录 shell**：说明写着“由用户的登录 shell 执行”，实际是 sshd 以 `$SHELL -c` 执行（非登录、非交互）。实测 `PATH=/usr/local/bin:/usr/bin:/bin:/usr/games`，登录 shell 下多了 `~/.local/bin`；装在 `~/.local/bin`、经 `/etc/profile.d` 加入 PATH 的程序在 agent 那里“找不到命令”。改为命令外面包一层：`exec /bin/sh -c '有 bash 就 exec bash -l -c "$1"，否则 exec sh -l -c "$1"' sh '<命令>'`——读 `/etc/profile`、`~/.profile` 这类登录配置；外层 `exec /bin/sh -c` 让 fish、csh 等登录 shell 的用户也按 sh / bash 语法执行（原来命令直接交给登录 shell，fish 用户的 bash 语法命令会出错）。不加 `-i`：交互配置（`.bashrc` 的交互段）里常有自动进 tmux 之类的东西，不适合后台命令；代价是写在那一段的 conda / nvm 初始化仍然没有，工具说明里写明。
-2. **调用排队、取消无效**：`--mcp` 逐行处理，一个调用没结束下一个就不读，实测两条各睡 3 秒的命令先后执行；agent 被打断（如 Claude Code 里按 Esc）时发来的 `notifications/cancelled` 没有处理，远程命令一直跑到超时（默认 120 秒，最长 600 秒）。改为：`tools/call` 各在自己的线程里执行（app 一侧本来就一请求一线程），回复按完成顺序写出（写 stdout 加锁）；收到 `notifications/cancelled` 时关掉该请求到 app 的 socket 连接，不再回复它（MCP 规定被取消的请求不必回复）。app 一侧在等待处理结果时同时盯着这条连接，对方关闭即取消处理：状态栏的后台命令记为“已取消”。
+2. **调用排队、取消无效**：`--mcp` 逐行处理，一个调用没结束下一个就不读，实测两条各睡 3 秒的命令先后执行；agent 被打断（如 Claude Code 里按 Esc）时发来的 `notifications/cancelled` 没有处理，远程命令一直跑到超时（默认 120 秒，最长 600 秒）。改为：`tools/call` 各在自己的线程里执行（app 一侧本来就一请求一线程），回复按完成顺序写出（写 stdout 加锁）；收到 `notifications/cancelled` 时关掉该请求到 app 的 socket 连接，不再回复它（MCP 规定被取消的请求不必回复）。app 一侧在等待处理结果时同时盯着这条连接，对方关闭即取消处理：后台命令记为“已取消”。
    - **怎么停掉远程命令**（实现中更正）：原以为结束本地 ssh 进程、远程命令就随会话关闭结束——测试服务器上实测不是：经 ControlMaster 时，会话的输入输出描述符交给了 master，本地 ssh 被杀后 master 里的会话照样跑到底（`sleep` 仍在）。此前在 debian_NAS 上看到“超时后没有残留”，结论下早了。现在：本地给 ssh 接一根 app 握着的输入管道（命令本身的输入仍是 `/dev/null`）；远程包装在后台启动命令（有 `setsid` 时放进单独的进程组；没有时记下它的子进程），同时读这根管道（经 3 号描述符：非交互 shell 里后台命令的输入是 `/dev/null`），读到结束就结束整组。取消或超时时 app 先关管道，3 秒后还没结束再结束本地 ssh。没有用 `set -m`：busybox ash、dash 在没有终端时不允许。
 3. **改文件会改掉属主**：`edit_file` / `write_file` 原来一律“同目录临时文件 + 改名”。有两种情况出错：对文件有写权限、对目录没有（组可写的网站配置等）时直接失败；文件属于别人、经组权限去改时，替换后的文件变成当前用户的（服务可能读不了），硬链接也断开。改为：临时文件建不了，或建出来的临时文件属主 / 属组与原文件不同时，改在原文件上直接写入（截断后写），属主、属组、权限、硬链接都不变；只是这时不是原子替换。服务器集成的安装（§7.4 的 rc 文件）走同一个函数，一并受益。
 4. **说明措辞**：主机参数原写“`~/.ssh/config` 里的别名”，在 carTerm 中新建的连接同样可用，改为“`list_hosts` 列出的名字”；`run_command` 的说明写明登录配置与交互配置的区别。
@@ -1525,7 +1633,7 @@ agent（本地标签里的 Claude Code 等）
 - carTerm 写一个 ssh 配置文件 `~/.carterm/ssh_config`（0600，调试版用 `ssh_config-dev`），agent 用 `ssh -F "$HOME/.carterm/ssh_config" pc …`，`scp`、`rsync -e`、`GIT_SSH_COMMAND` 同理；子 agent 用自己的 shell，也能用。不动用户的 `~/.ssh/config`：文件末尾 `Include` 它和 `/etc/ssh/ssh_config`（`-F` 时 ssh 不再自己读这两个）。
 - 每台主机一段，写在 `Include` 之前（ssh 取先读到的值）：有备用地址的写出这次用的地址（§5.12）；在 carTerm 中新建的连接写出它的参数；再写 `ControlPath`（与终端标签的同一个 `~/.carterm/cm/%C`）、`ControlMaster no`、`BatchMode yes`、`ConnectTimeout 10`、`RemoteCommand none`。carTerm 连着时搭上现有连接，不用登录；没连着时照常自己登录，要密码的立即失败，不会在用户的终端里弹出密码提示。
 - **不绕过确认**：§14.4 里要先确认的主机（默认是红色主机；策略为“全部”时是所有主机）只写 `ControlPath none`：不能借用连接，carTerm 知道的地址和参数也不写出来。按别名逐个列出而不用 `Host *`，免得直接写 IP 时搭上红色主机的连接。
-- 什么时候重写：启动、连接就绪、地址改变、主机的颜色或参数改变、策略改变、`list_hosts`。内容没变不写。关掉“允许本地终端中的程序……”时删除。carTerm 退出后文件留着，等同于用户自己的配置。
+- 什么时候重写：启动、连接就绪、地址改变、主机的颜色或参数改变、策略改变、`list_hosts`。内容没变不写。关掉“允许本机终端里的 agent 操作服务器”时删除。carTerm 退出后文件留着，等同于用户自己的配置。
 - 这样跑的命令不出现在后台列表里，和 agent 原来直接用 ssh 时一样。超过服务器允许的会话数（sshd 默认每个连接 10 个）时，ssh 自己另外登录一次（**[实测]** `MaxSessions 1`）。
 - 写在 `run_command`、`list_hosts`、`where_am_i` 和 MCP 的总说明里：只在服务器上做的事用 `run_command`；传文件、把本机的东西送进去、本机与服务器混着做的，用自己的 shell 加这个文件。
 
@@ -1557,7 +1665,7 @@ agent（本地标签里的 Claude Code 等）
 
 ## 15. tmux 集成（控制模式）
 
-2026-11-27 作者：借鉴 iTerm2 的 `tmux -CC`，把 carTerm 和 tmux 无缝衔接起来。本节是方案；协议事实来自实验 S4（`docs/spikes/S4-report.md`，作者服务器的 tmux 3.3a），标 **[S4]**。尚未开始实现。
+2026-11-27 作者：借鉴 iTerm2 的 `tmux -CC`，把 carTerm 和 tmux 无缝衔接起来。本节是方案；协议事实来自实验 S4（`docs/spikes/S4-report.md`，作者服务器的 tmux 3.3a），标 **[S4]**。三步都已实现（§15.8）。
 
 ### 15.1 做什么
 
@@ -1571,7 +1679,7 @@ tmux 的控制模式（`tmux -C`）不画界面，改用一行行文本和客户
 | 关闭 tmux 标签 | 不结束服务器上的任何东西；“结束这个窗口”另给菜单项并确认。~~断开的是整个会话：它的几个标签一起关闭，多于一个标签时先确认~~（作者试用后反馈：关两个标签中的一个，却提示两个都要关，不对）。现行：关闭一个标签只**收起**这个窗口，它继续在会话里运行，别的标签不动；关的是最后一个显示着的标签时才断开会话。收起的窗口用菜单“显示收起的 tmux 窗口（N）”取回，重新接入时也全部显示；显示着的最后一个窗口自己结束了而还有收起的，就把收起的显示出来。断开整个会话用菜单“断开 tmux 会话” |
 | 普通方式 | `tmux attach` 照常可用，按主机选择 |
 
-**呈现**：一个 tmux 窗口是 carTerm 的一个标签（带 tmux 标记和会话名），窗口里的多个窗格在这个标签内部分屏。标签内分屏是新的容器：现有的分屏是“每块有自己的标签栏”的标签组（§13 分屏与标签组），不能用来放窗格。⌘T、⌘D / ⇧⌘D、⌘W 在 tmux 标签里对应 `new-window`、`split-window -h / -v`、`kill-pane`；拖分隔线对应 `resize-pane`。
+**呈现**：一个 tmux 窗口是 carTerm 的一个标签（悬停提示里写着会话名），窗口里的多个窗格在这个标签内部分屏。标签内分屏是新的容器：现有的分屏是“每块有自己的标签栏”的标签组（§13 分屏与标签组），不能用来放窗格。⌘T、⌘D / ⇧⌘D 在 tmux 标签里对应 `new-window`、`split-window -h / -v`；⌘W 只收起标签，`kill-pane` 是菜单“结束 tmux 窗格…”；拖分隔线对应 `resize-pane`。
 
 ### 15.2 通道
 
@@ -1579,7 +1687,7 @@ tmux 的控制模式（`tmux -C`）不画界面，改用一行行文本和客户
 
 - **识别**（`TmuxGateway`，在读线程上、字节交给 libghostty 之前，§4.7）：`-CC` 模式下 tmux 以 `ESC P 1000 p` 开头，以 `%exit` 一行加 `ESC \` 结束，中间全是控制流。开头之前和结束之后的字节照常交给终端；中间的交给 `TmuxChannel`。窗格输出（`%output`）里的控制字符是转义过的，但命令的应答不是：`capture-pane -e` 取回的画面带着原样的颜色序列，所以控制流里会有裸的 ESC，甚至 `ESC \`（OSC 的结尾），只有 `%exit` 之后的 `ESC \` 才算结束。**[作者反馈 2026-11-27]** 最初把控制流里的 ESC 一律当成结束的开头而丢掉，接入已有会话时还原的画面里颜色序列少了 ESC，显示成 `[1m[32m…` 这样的文字；自测的提示符不带颜色，没有测出来，已补上带颜色的一行。没有 `ESC P` 的输出块不复制、直接放行。标记可能被读取边界切开，按字节接着比对。
 - **发送**：命令写进这个终端的伪终端（`-CC` 下 tmux 关掉了回显）。经过伪终端后每行以 CR LF 结尾，解析时去掉 CR。
-- **断开后回到主机的 shell（2026-11-27 作者：关掉 tmux 标签后直接退出了与主机的连接，应当只是 detach、回到主机的 shell）**：carTerm 自己发起的接入（主机设置、会话菜单、重开后接回）原来的命令只有 `tmux -CC …`，tmux 一退出，ssh 的远程命令就结束、连接随之断开；只有手敲的情况断开后还留在 shell 里，两者不一致——同一个会话，重开 carTerm 之前关标签回到 shell，重开之后关标签却断了连接。现在命令是 `tmux -u -CC new-session -A -s <名>; exec "${SHELL:-/bin/sh}" -l`：断开（或会话结束）后在同一个终端里接着起一个登录 shell，网关标签带着这个 shell 回到标签栏，连接还在，再 `exit` 才关闭。服务器上没有 tmux 时，看到的是报错和 shell，而不是标签一闪而逝。重连仍然重新运行这条命令、接回会话。用户自己在“自动执行命令”里写的纯 `tmux -CC …` 不带这一段，行为照旧（tmux 退出即断开）。放回网关标签时不抢焦点：被关的 tmux 标签在最前面，网关才取得焦点；它只是所在标签组显示的那个，就只显示；它在后台，网关就只回到标签栏上。**[实测，`-selfTest tmux`]** 由保存的记录接入（命令带这一段）后关掉 tmux 标签：负责接入的标签回到标签栏、仍然连接、shell 可用；焦点在别的标签时从标签栏关掉 tmux 标签：同样回到 shell，最前面的标签不变。
+- **断开后回到主机的 shell（2026-11-27 作者：关掉 tmux 标签后直接退出了与主机的连接，应当只是 detach、回到主机的 shell）**：carTerm 自己发起的接入（主机设置、会话菜单、重开后接回）原来的命令只有 `tmux -CC …`，tmux 一退出，ssh 的远程命令就结束、连接随之断开；只有手敲的情况断开后还留在 shell 里，两者不一致——同一个会话，重开 carTerm 之前关标签回到 shell，重开之后关标签却断了连接。现在命令是 `tmux -u -CC new-session -A -s <名>; exec "${SHELL:-/bin/sh}" -l`（0.7.7 起两段都经 `/bin/sh -c` 执行，§5.1）：断开（或会话结束）后在同一个终端里接着起一个登录 shell，网关标签带着这个 shell 回到标签栏，连接还在，再 `exit` 才关闭。服务器上没有 tmux 时，看到的是报错和 shell，而不是标签一闪而逝。重连仍然重新运行这条命令、接回会话。用户自己在机器设置的“命令”里写的纯 `tmux -CC …` 不带这一段，行为照旧（tmux 退出即断开）。放回网关标签时不抢焦点：被关的 tmux 标签在最前面，网关才取得焦点；它只是所在标签组显示的那个，就只显示；它在后台，网关就只回到标签栏上。**[实测，`-selfTest tmux`]** 由保存的记录接入（命令带这一段）后关掉 tmux 标签：负责接入的标签回到标签栏、仍然连接、shell 可用；焦点在别的标签时从标签栏关掉 tmux 标签：同样回到 shell，最前面的标签不变。
 - **网关标签不显示**：接管后把它从标签栏取下（保留在内存里），它的位置换成会话的各个窗口标签。控制模式结束时：它的进程也结束了（远程命令就是 tmux 的情况）就一并关闭；进程还在（手敲的情况，回到了 shell）就把它放回标签栏。放回要在关掉会话的标签**之前**做，放在第一个 tmux 标签所在的位置并选中：**[作者反馈 2026-11-27]** 最初先关标签、等 0.5 秒看网关是否退出再放回，中间会先跳到旁边的标签，再跳回来。现在只有“命令就是 tmux、且设置了 shell 结束时关闭标签”的网关才不放回（它马上退出，不该再露面；2 秒后还没退出则放回）。
 - **断线**：网关的 ssh 退出且不是正常结束时，会话的标签留在原地并显示“连接已断开”和重新连接按钮；重连就是让网关重新运行它的命令，再次进入控制模式后按窗口号（`@N`，服务器上不变）接回原来的标签并还原画面（§15.6）。网关的命令本身不进 tmux（手敲的）时没有可重连的东西：关闭会话的标签，把网关标签放回来，由它显示重连条。
 
@@ -1598,7 +1706,7 @@ tmux 的控制模式（`tmux -C`）不画界面，改用一行行文本和客户
 - **[S4]** 一条 `send-keys -H` 带约两万个参数时 tmux 报 `parse error: yacc stack overflow`，两千个正常：每条不超过 1000 字节，大段粘贴分多条。`send-keys -l '<文本>'` 一条 25 万字节可用（104 ms），但要处理引号，不作首选。
 - **[S4]** 一次按键从发出命令到收到 shell 回显，中位数 12.6 ms（最小 10.3，30 次；含 ssh 往返）。
 
-**查询应答**：程序向终端发查询时，tmux 自己会答一部分；`%output` 里也带着这条查询，libghostty 见到会再答一次，多出来的应答会被当成按键输入。**[S4]** 3.3a 自己应答的：DA1（`ESC[?1;2c`）、DA2（`ESC[>84;0;0c`）、DSR 5、光标位置（CPR）、XTVERSION（`tmux 3.3a`）、`CSI 18 t`；不应答的：DA3、DECRQM（含 `?2026`）、kitty 键盘查询 `CSI ? u`、OSC 10 / 11 / 4 颜色查询、XTGETTCAP、DECRQSS、`CSI 14 t`、OSC 52 读取。处理：字节交给 libghostty 之前，把 tmux 会应答的查询滤掉；tmux 不应答的留给 libghostty 应答——Claude Code 启动时查 `?2026`（是否支持同步输出）和 OSC 11（背景色，用于自动主题），在普通 tmux 3.3a 里得不到回答，这里能得到，高频重绘的撕裂（R3）预计因此消失，待第一步实测。哪些会应答随 tmux 版本变化，表按版本维护（3.8 的见 §15.12）；没核实过的版本全部滤掉，行为与普通 tmux 相同。
+**查询应答**：程序向终端发查询时，tmux 自己会答一部分；`%output` 里也带着这条查询，libghostty 见到会再答一次，多出来的应答会被当成按键输入。**[S4]** 3.3a 自己应答的：DA1（`ESC[?1;2c`）、DA2（`ESC[>84;0;0c`）、DSR 5、光标位置（CPR）、XTVERSION（`tmux 3.3a`）、`CSI 18 t`；不应答的：DA3、DECRQM（含 `?2026`）、kitty 键盘查询 `CSI ? u`、OSC 10 / 11 / 4 颜色查询、XTGETTCAP、DECRQSS、`CSI 14 t`、OSC 52 读取。处理：字节交给 libghostty 之前，把 tmux 会应答的查询滤掉；tmux 不应答的留给 libghostty 应答——Claude Code 启动时查 `?2026`（是否支持同步输出）和 OSC 11（背景色，用于自动主题），在普通 tmux 3.3a 里得不到回答，这里能得到，高频重绘的撕裂（R3）预计因此消失（第一步已测到 `?2026` 得到 libghostty 的应答，§15.9）。哪些会应答随 tmux 版本变化，表按版本维护（3.8 的见 §15.12）；没核实过的版本全部滤掉，行为与普通 tmux 相同。
 
 **提示符不随尺寸变化被清掉（2026-11-27 作者反馈：分屏后原来那个标签里的提示符消失）**：shell 用 OSC 133 A 标出提示符时（本地 zsh、装了服务器集成的远程），libghostty 在终端尺寸变化时会把提示符清掉，等 shell 收到 SIGWINCH 后重画。普通终端里两件事同时发生；这里 shell 的重画经 tmux 送来，可能在窗格的终端调整尺寸**之前**就已经到了，随后提示符被清掉，再没有人重画。做法：过滤查询的同一遍里，给窗格输出中的 `OSC 133;A`（和 `133;N`）加上 `redraw=0`（kitty 提示符协议的选项，告诉终端不要清）。**[实测，`-selfTest tmux`]** 带标记的提示符，窗格被分屏变窄后：修正前最后一行是上一条命令，提示符没了；修正后提示符仍在。
 
@@ -1606,7 +1714,7 @@ tmux 的控制模式（`tmux -C`）不画界面，改用一行行文本和客户
 
 tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`校验和,宽x高,x,y{…}` 为左右排列，`[…]` 为上下排列，叶子带窗格号），标签内的分屏视图按它精确到字符格摆放，窗格之间留 tmux 那一格边框的位置画分隔线。用户拖分隔线时发 `resize-pane -x / -y`，再按返回的布局重排。也可以直接 `select-layout <布局串>`，校验和是对布局文本逐字符“循环右移一位再相加”的 16 位值 **[S4：自己算的校验和被接受]**。
 
-**尺寸（第一步的做法）**：用 `refresh-client -C <列>x<行>` 设整个客户端的尺寸，取当前**可见的** tmux 标签各自能容纳的列数、行数的最小值（只有一个标签组时就是它的大小）。tmux 据此调整窗口并发 `%layout-change`；标签按 tmux 给出的窗格大小摆放终端：正好等于可用空间时铺满，否则把终端视图定成恰好那么多格（宽 = 列 × 格宽 + 两侧各 2 pt 留白），靠左上，其余留空。终端的格数必须和窗格一致，否则两边的折行位置不同，画面会错位。
+**尺寸（第一步的做法）**：用 `refresh-client -C <列>x<行>` 设整个客户端的尺寸，取当前**可见的** tmux 标签各自能容纳的列数、行数的最小值（只有一个标签组时就是它的大小）。tmux 据此调整窗口并发 `%layout-change`；标签按 tmux 给出的窗格大小摆放终端：正好等于可用空间时铺满，否则把终端视图定成恰好那么多格（宽 = 列 × 格宽 + 左 2 pt、右 8 pt 留白），靠左上，其余留空。终端的格数必须和窗格一致，否则两边的折行位置不同，画面会错位。
 
 每个标签的可用大小不同（分属不同的标签组）时，更理想的是每个 tmux 窗口有自己的尺寸。**[S4]** 3.3a 上 `resize-window -t @<窗口> -x <列> -y <行>` 可以单独设置，但它同时把该窗口的 `window-size` 置为 `manual`，这个选项在断开之后仍然留在窗口上，作者之后用普通方式 attach 时窗口不再跟随终端大小，所以不用它。`refresh-client -C @1:90x25` 这种按窗口、随客户端消失的写法在 3.3a 上返回成功但不起作用；3.8 上实测有效，3.3 以后的版本已经用上（§15.12）。
 
@@ -1627,25 +1735,25 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 - 内容：`capture-pane -p -e -q -J -t %<窗格> -S -<行数>`（`-e` 带颜色属性，`-J` 把折行接回）。**[S4]** 5 万行历史 4.3 MB、453 ms，2000 行 22 ms：先取最近一屏加若干行，其余按需或后台补。程序在备用屏幕时，`-a` 取到的是被存起来的普通屏幕。
 - 状态：`list-panes -F` **[S4，3.3a 都有]**：`cursor_x/y`、`alternate_on`、`alternate_saved_x/y`、`cursor_flag`、`insert_flag`、`keypad_cursor_flag`、`keypad_flag`、`wrap_flag`、`origin_flag`、`mouse_standard_flag` / `mouse_button_flag` / `mouse_any_flag` / `mouse_sgr_flag` / `mouse_utf8_flag`、`scroll_region_upper/lower`、`pane_tabs`、`history_size`。
 - **还原要等终端的格数与窗格一致**：还原的画面有窗格那么多行，喂给行数更少的终端，顶上的行会被卷进历史。**[实测 2026-11-27]** 新建窗口的标签刚创建、终端还没排版时就还原，提示符那一行被卷走，光标停在空行上；改为窗格先绑定（输出照旧挡住），等终端报告的格数等于窗格大小再取画面，1 秒还没等到就直接取。
-- 取画面的四条命令写在一行里一起发（状态；历史，折行接回；可见屏幕，逐行；备用屏幕时存起来的普通屏幕），应答按顺序各一块，描述的是同一时刻。读线程按流的顺序处理：这条命令发出后、应答到达前的窗格输出已经包含在取到的画面里，丢弃；应答之后的输出照常显示。历史取最近 10,000 行。
+- 取画面的五条命令写在一行里一起发（状态；历史，折行接回；可见屏幕，逐行；备用屏幕时存起来的普通屏幕；程序自己报的状态，tmux 3.9 起才有，§5.9），应答按顺序各一块，描述的是同一时刻。读线程按流的顺序处理：这条命令发出后、应答到达前的窗格输出已经包含在取到的画面里，丢弃；应答之后的输出照常显示。历史取最近 10,000 行。
 - 3.3a 查不到括号粘贴是否打开（`pane_bracket_paste` 为空）。bash、zsh 每次出提示符都会重新打开它，接入后第一个提示符之前按“未打开”处理，粘贴多行时走确认（§4.4）。
 
 ### 15.7 与现有功能
 
-- 目录跟随、前台程序：`refresh-client -B '<名字>:%*:#{pane_current_path} #{pane_current_command}'` 订阅 **[S4：3.3a 可用，`cd` 和程序启停各推一条 `%subscription-changed`]**，不再需要每秒探测（§7.6）；shell 装了集成时 OSC 7 也直接到达。
+- 目录跟随、前台程序：`refresh-client -B '<名字>:%*:#{pane_current_path}<制表符>#{pane_current_command}<制表符>#{pane_pid}'` 订阅 **[S4：3.3a 可用，`cd` 和程序启停各推一条 `%subscription-changed`]**，不再需要每秒探测（§7.6）；shell 装了集成时 OSC 7 也直接到达。
 - 重连：ControlMaster 恢复后重新接入并按 §15.6 还原。启动时恢复标签（§13 恢复窗口和标签）记下“某主机的某个 tmux 会话”，重开后直接接回。
 - tmux 自己的界面（状态栏、前缀键、copy-mode、`choose-tree`、弹出窗口）在控制模式下不显示，由 carTerm 的原生操作代替。
 
 ### 15.8 步骤
 
 1. **（已交付，见 §15.9）** 单窗格可用：通道与协议解析（纯逻辑，单元测试）、网关识别、窗格终端、每个窗口一个标签、输入输出、查询过滤、历史还原、断线重连、目录跟随。窗口里有多个窗格时只显示当前窗格（按它的实际大小，靠左上）。⌘T 在 tmux 标签里是 `new-window`；⌘D 仍是 carTerm 自己的标签组分屏。
-2. **（已交付，待作者验收）** 标签内分屏（§15.10）：按布局串排版、拖动调整、新建和关闭窗格。每个窗口各自的尺寸要等能测 tmux 3.4 以上再做（§15.4）。
+2. **（已交付，待作者验收）** 标签内分屏（§15.10）：按布局串排版、拖动调整、新建和关闭窗格。每个窗口各自的尺寸在 3.3 以后的版本上已做（§15.12）。
 3. **（已交付，待作者验收）** 启动时恢复、通知的整合、切换标签与 tmux 当前窗口的同步（§15.11）。
 
 ### 15.9 第一步的实现与实测（2026-11-27，待作者验收）
 
 - **代码**：`SessionCore` 里是纯逻辑（`TmuxProtocol` 行解析与命令、`TmuxLayout`、`TmuxQueryFilter`、`TmuxRestore`、`TmuxChannel`、`TmuxGateway`、窗格流 `TmuxPaneStream`），有单元测试（用 S4 的实录）；`TerminalEngine` 新增没有进程的终端（`makeDetachedSurface`）、输出分流口（`tapOutput`）和按格数算视图大小；app 里 `TmuxSessionController` 把会话的窗口对应到标签。
-- **入口**：会话设置里的“用 tmux 集成接入，会话名”（取代“自动执行命令”，命令为 `tmux -u -CC new-session -A -s <名>`）；菜单 会话 ▸ tmux 会话…（列出当前标签所在主机的会话，选一个或输入新名字）；在任何标签里手敲 `tmux -CC …`。菜单另有“断开 tmux 会话”“结束 tmux 窗口…”。
+- **入口**：机器设置 ▸ 启动里的“tmux”一栏，填会话名（填了以后“命令”一栏不用，命令为 `tmux -u -CC new-session -A -s <名>`）；菜单 会话 ▸ tmux 会话…（列出当前标签所在主机的会话，选一个或输入新名字）；在任何标签里手敲 `tmux -CC …`。菜单另有“断开 tmux 会话”“结束 tmux 窗口…”。
 - **同一个会话只接一次**：命令相同（同一主机、同一会话）的第二个标签不再进 tmux，开普通 shell，否则两个客户端会把同样的窗口各显示一遍。主机设了 tmux 集成且已接入时，在它上面新开标签（⌘T、“+”、会话列表）是在会话里 `new-window`。
 - **标签的显示**：标题是终端标题，没有则用 tmux 的窗口名；标签的悬停提示里有“tmux：会话名”。标签本身暂时没有 tmux 标记。
 - **[实测，`-selfTest tmux`，debian_NAS 上独立的 `tmux -L carterm-test` 服务器，测后已关闭]**
@@ -1657,7 +1765,7 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
   - 断线（杀掉网关的 ssh）：两个标签留在原地，显示“连接已断开”，状态栏为已断开；点重新连接后恢复，第一个标签的画面与 302 行历史回来，可继续输入。
   - 窗口里的 shell `exit`：该标签关闭，会话还在。两个标签时关闭其中一个：只少这一个标签，仍在接入状态，服务器上会话还是 2 个窗口；“显示收起的 tmux 窗口”后它带着原来的画面回来。关闭最后一个 tmux 标签：断开，服务器上会话仍在（1 个窗口，0 个客户端）。
   - 在普通标签里手敲 `tmux -CC attach`：这个标签让位给 tmux 标签；断开后它回到标签栏，shell 照常可用。
-- **已知不足**：~~窗口有多个窗格时只显示一个~~（第二步已做，§15.10）；不同标签组大小不同时取较小的（另一组四周留空）；切换标签不改变 tmux 的当前窗口；还原的历史只有最近 10,000 行，且屏幕上被折行的长行还原后成为独立的行。
+- **已知不足**：~~窗口有多个窗格时只显示一个~~（第二步已做，§15.10）；~~不同标签组大小不同时取较小的（另一组四周留空）~~（3.3 以后的版本已各自一个尺寸，§15.12）；~~切换标签不改变 tmux 的当前窗口~~（第三步已做，§15.11）；还原的历史只有最近 10,000 行，且屏幕上被折行的长行还原后成为独立的行。
 
 ### 15.10 第二步：标签内分屏（2026-11-27 作者同意开始）
 
@@ -1686,7 +1794,7 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 ### 15.11 第三步：重开后接回、通知、当前窗口（2026-11-27 作者同意开始）
 
 - **重开后谁在前面（2026-11-27 作者：退出重进后，焦点总是落在最后接入 tmux 的那个标签上，应当是退出前所在的标签）**：原因有三处。① 会话接入完成时无条件选中自己的标签，几个会话在启动时陆续接入，最后一个赢。现在看负责接入的那个标签当时的状态：它在前面且有键盘焦点，会话的标签才接过焦点；它只是所在标签组里显示的那个（焦点在别的组），就只显示、不抢焦点；它是后台标签，会话的标签就安静地出现在标签栏上。② 保存时，会话只存一条记录，退出前选中的若是会话的第二、第三个标签，“选中的是哪一个”就丢了（落到第一条上）；现在记在会话的那一条上，接回后 tmux 的当前窗口（§15.11，跟着最后看的标签走）就是那个标签。③ 窗格的终端创建时会自己取得键盘焦点，连带把所在标签变成选中的；现在窗格不自取焦点，由标签决定。顺带：终端的“获得焦点”事件是排队送达的，轮到处理时焦点若已不在这个终端上就不算数——标签之间也是（§15.10 对窗格的规则同样适用），否则刚切走的标签会被这条过期的事件切回来。另：新窗格是先被报告为当前窗格（`%window-pane-changed`）、后有布局的，要等布局到了再设为当前窗格。**[实测]** 存下的记录里，选中的是“debian_NAS tmux:cartermtest”（当时在前面的是会话的第二个标签）；从保存的标签重新接入时，接入的标签在前面则会话的标签在前面，先切到别的标签再等它接入，则前面的标签不变。
-- **重开 carTerm 后接回**：保存的标签（`SavedTab`，§13 恢复窗口和标签）多一个字段 `tmux`，记会话名。接入着的会话只在它**第一个标签**的位置存一条（主机 + 会话名）；恢复时那里开一个命令为 `tmux -u -CC new-session -A -s <名>` 的标签，接入后会话的所有窗口从这个位置排开。手敲 `tmux -CC` 接入的也这样存（恢复出来的网关标签命令就是 tmux，断开后直接关闭，不再回到 shell）。不存的：每个窗口的标签各在哪个标签组（都回到第一个标签所在的组）、收起了哪些窗口（重新接入全部显示）。会话在服务器上已经不存在时，`new-session -A` 会新建一个同名的空会话。
+- **重开 carTerm 后接回**：保存的标签（`SavedTab`，§13 恢复窗口和标签）多一个字段 `tmux`，记会话名。接入着的会话只在它**第一个标签**的位置存一条（主机 + 会话名）；恢复时那里开一个命令为 `tmux -u -CC new-session -A -s <名>` 的标签，接入后会话的所有窗口从这个位置排开。手敲 `tmux -CC` 接入的也这样存（恢复时的命令同样带后面的登录 shell，断开后回到主机的 shell，§15.2）。不存的：每个窗口的标签各在哪个标签组（都回到第一个标签所在的组）、收起了哪些窗口（重新接入全部显示）。会话在服务器上已经不存在时，`new-session -A` 会新建一个同名的空会话。
 - **当前窗口跟着标签走**：选中一个 tmux 标签时发 `select-window -t @<窗口>`，tmux 的当前窗口就是 carTerm 里最后看的那个标签，重新接入时选中的也是它（接入后选中 tmux 报告的当前窗口，§15.9）。只发不收：别的客户端切换窗口（`%session-window-changed`）不让这里的标签跟着跳。同一个会话还挂着别的客户端时，它们看到的当前窗口会跟着这里变，这是 tmux 会话共用当前窗口的语义。
 - **长命令通知**（§13 长命令结束通知）：窗格是与普通标签同一个类的子会话，命令结束标记（OSC 133 D）原样到达，没有标记时靠 tmux 推送的前台程序变化判断，逻辑不变；“不在眼前”按窗格所在的标签算。通知里带的是窗格自己的标识：点通知时选中它所在的标签，并让那个窗格成为当前窗格。
 
@@ -1712,18 +1820,20 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 
 ### 16.1 设置窗口
 
-**文字要短**（2026-12-30 作者：“很多描述太长了，用户不会有耐心看完”）：开关的名字一行说完，不带括号；下面最多一行灰字，只写不说会出错的（会公开什么、会改什么）；指针停留的提示最多一句。其余写进使用手册。连接、触发器、服务器集成这些窗口里的说明也照此办理。
+**文字要短**（2026-12-30 作者：“很多描述太长了，用户不会有耐心看完”）：开关的名字一行说完，不带括号；下面不带说明，只有会在别处留下东西、或者做了收不回来的才留一行灰字（2027-01-01 起，§23.1）；指针停留的提示最多一句。其余写进使用手册。连接、触发器、服务器集成这些窗口里的说明也照此办理。
 
 原来所有设置排成一列（三十来行，矮屏幕上要滚动）。改为工具栏式的标签页（macOS 设置窗口的惯例，`NSTabViewController` 的 toolbar 样式），窗口随所选页的内容改变大小：
 
 | 页 | 内容 |
 |---|---|
-| 通用 | 语言；标签页（ssh 正常退出时关闭、有程序在跑时退出前确认、启动时恢复窗口和标签、启动时打开本地终端）；长命令结束通知；ssh:// 链接是否由 carTerm 打开（§13 与系统配合）；容器（关闭最后一个标签时停止）；设置文件（§16.4） |
+| 通用 | 语言；标签页（ssh 正常退出时关闭、有程序在跑时退出前确认、启动时恢复窗口和标签、启动时打开本地终端）；长命令结束通知；ssh:// 链接是否由 carTerm 打开（§13 与系统配合）；容器（关闭最后一个标签时停止）；设置文件（§16.4）；更新（自动下载，退出时安装，§9.9） |
 | 外观 | 字体、中文字体、字号、连字、配色、光标的形状与闪烁；按内容给输出着色（及全屏程序里也着色）；时间戳与行号；标签栏显示服务器负载 |
+| 配置方案 | 见 §18 |
 | 终端 | Option 键；选中即复制、右键粘贴；粘贴多行文本前确认；双指左右滑动切换标签（及交给开启鼠标的程序）；程序响铃时出不出声；每个终端保留多少历史；不再询问就打开的链接（有才显示，可恢复询问） |
-| 文件 | 下载位置、按后缀设置打开方式、远程文件预览上限；传输（rsync、独立连接）；打开远程文件时的临时编辑器设置 |
+| 文件 | 下载位置、按后缀设置打开方式、远程文件预览上限；传输（rsync、独立连接）；打开远程文件时的临时编辑器设置；在文件列表里显示 git 状态 |
 | 快捷键 | 见 §16.2 |
-| 本地程序 | 允许本地终端里的程序经 carTerm 操作远程主机、确认方式、接入 agent |
+| 本地程序 | 允许本机终端里的 agent 操作服务器、确认方式、接入 agent |
+| 网页访问 | 允许手机和浏览器连接、插着电源时不自动睡眠、carTerm 不开时也能连；地址与二维码；设备（§21、§23.8） |
 
 设置项本身、存储的键和即时生效的方式都不变，只是换了位置。
 
@@ -1732,7 +1842,7 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 
 ### 16.2 快捷键自定义
 
-- **能改的**：菜单里的命令（除了系统惯例的那些：退出、隐藏、剪切 / 拷贝 / 粘贴 / 全选、最小化、缩放、全屏、前置全部窗口），以及只在终端里起作用、没有菜单项的几个：在分屏区域 / tmux 窗格之间移动（四个方向）、调整大小（四个方向）、放大 / 缩小 / 还原字号、清屏。没有默认快捷键的菜单命令（如“tmux 会话…”）也可以指定一个。
+- **能改的**：菜单里的命令（系统惯例的那些，如退出、隐藏、剪切 / 拷贝 / 粘贴 / 全选、最小化，起初不在内，后来也列出、可改，见下面“补全”），以及只在终端里起作用、没有菜单项的几个：在分屏区域 / tmux 窗格之间移动（四个方向）、调整大小（四个方向）、放大 / 缩小 / 还原字号、清屏。没有默认快捷键的菜单命令（如“tmux 会话…”）也可以指定一个。
   - **补全**（2026-11-29 作者：快捷键页里找不到显示/隐藏面板、时间戳这几项，要求把缺的都补上）。逐条对比菜单栏与列表（自检 `-selfTest menuKeys`）后的结论：作者点名的四项其实都在“显示”分组里，但列表 67 行、一屏 14 行，这一组在第三屏，滚动条又是系统的隐藏式，看不出下面还有内容——所以滚动条改为常显，页面加高（一屏约 18 行），分组标题滚动时停在顶部。真正缺的补上：① 原先按“系统惯例”排除的 11 个菜单命令（隐藏、隐藏其他、全部显示、退出、剪切、拷贝、粘贴、全选、进入全屏幕、最小化、缩放、前置全部窗口）现在都列出、可改，它们走菜单，改键后 libghostty 的同键默认绑定照例 `unbind`；② 只在终端里起作用、没有菜单项的 13 个：切换到第 1–8 个标签页（⌘1–⌘8，`goto_tab:N`）、最后一个标签页（⌘9，`last_tab`）、滚动到顶部 / 底部（⌘Home / ⌘End）、向上 / 向下翻一页（⌘PageUp / ⌘PageDown）；③ 去掉混进列表的系统项：“开始听写…”“表情与符号”（系统自己加进“编辑”菜单的，带 fn 键的那几条也是）和“窗口”菜单里随窗口变化的窗口名。仍不在列表里的：文件面板、发送器等面板内部的按键（F2 重命名、空格预览、⌘L 输入路径、⇧⌘F 搜索等），它们只在那个面板有焦点时起作用，由面板自己处理，目前写死。
   - **数字键的两种写法**：⌘1–⌘8 在 libghostty 里各有两条默认绑定，一条按字符（`super+1`）、一条按物理键（`super+digit_1`），只 `unbind` 其中一种，键仍被截走（实测）；数字键的 `unbind` 两种都写，与标点键同理。
   - **[实测 2026-11-29]** `-selfTest menuKeys`：列表 81 条命令（carTerm 6、会话 23、编辑 8、显示 14、窗口 5、终端 25），菜单栏里没列出的只剩系统加的（自动填充三项、听写两项、表情与符号三项、fn F 的全屏、窗口名）；两个标签时在第二个里按 ⌘1 回到第一个；只把“切换到第 1 个标签页”改到 ⌃⌘J 的配置下，⌘1 不再被截走、⌃⌘J 被接住。列表 87 行（含 6 个分组标题），一屏 18 行，滚动条常显。原有的 `-selfTest settingsTabs` 照常通过。
@@ -1741,7 +1851,7 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 - **生效**：
   - 菜单：直接改菜单项的 `keyEquivalent` 和修饰键，立即生效，命令面板里显示的也跟着变。
   - 终端：焦点在终端时按键先到 libghostty，它有绑定就自己处理，没有才落到菜单（`SurfaceView.performKeyEquivalent`）。所以生成的 libghostty 配置（§4.4）里：终端动作——先 `unbind` libghostty 自己给这个动作的默认键，再把选定的键绑到这个动作；被改过的菜单命令——`unbind` 它原来的默认键（否则 libghostty 里同名的默认绑定仍然生效，旧键还管用）和新的键（否则可能被 libghostty 的别的默认绑定截走），交给菜单处理。没改过的菜单命令一般不产生配置：libghostty 的默认绑定做的事和菜单相同（拷贝、粘贴、新标签、分屏、查找、退出等，由 carTerm 接住它发来的动作）。所有 `unbind` 写在绑定之前。
-  - **例外：交给菜单的几个键**（原来三个，后来加了 ⇧⌘T、⌘J；2026-11-28 作者报告：焦点在终端时 ⌘, 打不开设置）。libghostty 的默认绑定里有三个和菜单同键、但动作 carTerm 不接的：⌘, 是 `open_config`（打开它自己的配置文件），⌃⌘F 是 `toggle_fullscreen`，⌥⇧⌘W 是 `close_all_windows`。键被它截走，动作又没人处理，按了没有反应。生成的配置总是 `unbind` 这三个键，按键落到菜单的“设置…”“进入全屏幕”“全部关闭”。不选择在引擎里接住这三个动作，是因为那样会在菜单之外再写一份同样的逻辑；落到菜单就和其余菜单命令一样，跟着快捷键设置走。某个键被用户绑给终端动作时，以用户的绑定为准。
+  - **例外：交给菜单的几个键**（原来三个，后来加了 ⇧⌘T、⌘J；2026-11-28 作者报告：焦点在终端时 ⌘, 打不开设置）。libghostty 的默认绑定里有三个和菜单同键、但动作 carTerm 不接的：⌘, 是 `open_config`（打开它自己的配置文件），⌃⌘F 是 `toggle_fullscreen`，⌥⇧⌘W 是 `close_all_windows`。键被它截走，动作又没人处理，按了没有反应。生成的配置总是 `unbind` 这五个键，按键落到菜单的“设置…”“进入全屏幕”“关闭窗口并结束程序”“重新打开关闭的标签页”“快速选取”。不选择在引擎里接住这三个动作，是因为那样会在菜单之外再写一份同样的逻辑；落到菜单就和其余菜单命令一样，跟着快捷键设置走。某个键被用户绑给终端动作时，以用户的绑定为准。
   - **标点键的两种写法**：`keybind` 里按键名写（`super+comma`）绑的是那个物理键，按字符写（`super+,`）绑的是这个字符；libghostty 自己给标点键的默认绑定都是按字符的，而 `unbind` 只去掉写法相同的那一条。carTerm 原先一律按键名写，所以对标点键的 `unbind` 落空：⌘, 照样被截走；把“上一个区域”（⌘[）、“均分分屏”（⌃⌘=）、切换标签（⇧⌘[ / ⇧⌘]）这类命令改到别的键后，终端里旧键仍然有效。现在标点键的 `unbind` 两种写法都写，绑定仍按键名（物理键，实测能接住）。`=` 写成字符是 `super+==unbind`，libghostty 能正确解析（实测）。
   - **[实测 2026-11-28]** 自检 `-selfTest menuKeys` 在本地终端有焦点时，对菜单里每个带快捷键的命令查询 libghostty 是否有绑定（`ghostty_surface_key_is_binding`）：修改前 26 个被截走，逐个对照 carTerm 处理的 libghostty 动作，只有上面三个落空。只按键名 `unbind` 后，⌃⌘F、⌥⇧⌘W 落到菜单，⌘, 仍被截走；再对 ⌘, ⌘[ ⇧⌘] ⌃⌘= 分别试两种写法，只有按字符写的 `unbind` 生效，按键名写的绑定都能接住按键。两种写法都写之后：⌘, 落到菜单，经窗口、菜单的顺序按 ⌘, 打开了设置窗口；其余 23 个仍由 libghostty 处理，与菜单相同；只把“上一个区域”改到 ⌃⌘J 生成的配置下，⌘[ 不再被截走。⌘= 与 ⌘- 两种写法都去不掉，因为 carTerm 自己的“放大 / 缩小字号”按键名绑在这两个键上，符合预期。
 - **冲突**：一个组合键只能给一个命令。录入时如果已被别的命令占用，询问是否改给新的（原来那个变成没有快捷键）。必须带 ⌘ 或 ⌃（功能键除外），否则会挡住正常打字。被系统或其他软件登记为全局热键的组合键，按下时到不了 carTerm，看起来就是快捷键失灵：2026-12-24 实测 QQ 运行时占用 ⌃⌘S、⌃⌘F 等，退出 QQ 后恢复。以独占方式登记的可以查出来（用同样的方式登记一次会失败），但查不到是谁；设置页目前不提示。
@@ -1775,7 +1885,7 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 - **换台 Mac**：文件在那里就会用上，不用先去设置里打开；关掉开关后文件留在原处，不再读写。
 - **写错了**：语法错误说明第几行、少了什么（没解决的 git 冲突直接说是冲突），整个文件先不读也不写，用原来的设置；值不对、名字不认识的只跳过那一项。设置窗口和标签栏右端都会说，“编辑”打开出错的文件并跳到那一行。改好以后，出错期间在 app 里改的也会写进去。
 - **即时生效**：监视这两个文件、它们真正所在的目录（文件可以是指向仓库的符号链接，写的时候保留链接）和 `~/.config/carterm`，用 kqueue（`DispatchSource`），平时没有开销；文件变动后等 0.2 秒，避开写到一半和 git 先删后写。文件被拿走（切到没有它的分支）时什么也不做，下次在 app 里改设置时再写。
-- **不放进文件的**：**本地程序能不能经 carTerm 操作服务器、要不要先问（`agentEnabled`、`agentConfirm`，§14.4）**——放进去的话，一个程序改一行文件就给自己放行了，所以只能在每台 Mac 的设置窗口里改，文件里写了会说明不能这样改。主机的颜色在 `hosts.json` 里，而红色决定要不要先问：改这个文件的程序本来也能直接运行 `ssh`，所以没有再设防。语言、自动更新、窗口与面板的大小、最近目录、命令面板的使用记录也不在里面，它们属于每台 Mac。
+- **不放进文件的**：**本地程序能不能经 carTerm 操作服务器、要不要先问（`agentEnabled`、`agentConfirm`，§14.4），哪些链接不再询问就打开（`openedSchemes`）**——放进去的话，一个程序改一行文件就给自己放行了，所以只能在每台 Mac 的设置窗口里改，文件里写了会说明不能这样改。主机的颜色在 `hosts.json` 里，而红色决定要不要先问：改这个文件的程序本来也能直接运行 `ssh`，所以没有再设防。语言、自动更新、窗口与面板的大小、最近目录、命令面板的使用记录也不在里面，它们属于每台 Mac。
 - **代码**：`SessionCore/JSONText.swift`（读、排版、逐项改）、`SettingsText.swift`（`SettingsValues` 与两个文件互换、`SettingsSync` 合并与读写）、`App/Sources/SettingsFiles.swift`（开关、监视、生效）。设置仍存在 UserDefaults 里（`SettingsStore` 不变），文件坏了或没有时 app 照常启动。
 - **[实测 2026-12-23]** 单元测试 18 项，其中一项对 4000 组随机的文件和改动核对结果。自检 `-selfTest settingsFiles`（演示模式，文件在演示用的家目录里）：在 app 里改，12 毫秒后在文件里；直接写文件、整个替换、替换符号链接指向的文件，约 0.23 秒后生效，配色立刻切换；符号链接和注释都保留；少一个逗号时报出第 3 行，“编辑”打开那个文件；带 `-selfTestPhase launch` 时文件先放好再启动，配色、字号、快捷键、连接、收藏都在第一个窗口出现前生效，这台 Mac 自己的快捷命令补进了文件。
 
@@ -1799,7 +1909,7 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 `Trigger`（SessionCore，Codable）：`id`、名称、正则、忽略大小写、**不等换行**、启用，以及四种动作各自的设置（每种动作一条规则里至多一次）。全部规则存 `triggers.v1`（SettingsStore），上限 50 条。
 
 - **正则**：ICU（`NSRegularExpression`），保存时编译，写错的当场提示、不能保存。匹配对象是一行去掉转义序列后的文字。
-- **作用范围：属于 Profile，与 iTerm2 相同**（2026-11-29 作者：范围怎么定，照 iTerm2 的习惯来）。iTerm2 的触发器存在每个 Profile 里，没有全局规则表，也不按主机设范围：用哪个 Profile 的会话就用哪张表（本机 iTerm2 的设置文件结构可见：每个 profile 一个 `Triggers` 数组，条目字段含 `regex`、`action`、`parameter`、`partial`、`disabled`）。carTerm 还没有 Profile（“配置方案”，排在触发器之后做），现在只有一张规则表，对所有终端生效，相当于默认方案的触发器；做方案时每个方案各有一张表，编辑入口随之搬进方案那一页。所以规则本身不带范围字段。
+- **作用范围：属于 Profile，与 iTerm2 相同**（2026-11-29 作者：范围怎么定，照 iTerm2 的习惯来）。iTerm2 的触发器存在每个 Profile 里，没有全局规则表，也不按主机设范围：用哪个 Profile 的会话就用哪张表（本机 iTerm2 的设置文件结构可见：每个 profile 一个 `Triggers` 数组，条目字段含 `regex`、`action`、`parameter`、`partial`、`disabled`）。carTerm 写这一节时还没有 Profile，只有一张规则表，对所有终端生效；“配置方案”做好以后（§18），它成为默认方案的触发器，每个方案各有一张表，编辑入口在方案那一页。所以规则本身不带范围字段。
 - **不等换行**：默认在一行结束（收到换行）时匹配一次。`Password:`、`继续？[y/N]` 这类提示后面没有换行，勾选后在输出停顿 150 ms 时对未结束的那一行也匹配；同一行内容对同一条规则只触发一次，这一行之后补上换行时不再重复触发。
 - **全屏程序里不匹配**：备用屏幕（vim、htop、直接运行的 tmux）里的“行”是屏幕重绘，不是输出，一律跳过。tmux 集成（§15）的窗格各有自己的输出流，照常匹配。
 - **随附的例子**：三条默认关闭的规则，打开即可用，也用来说明写法：`(?i)\b(error|fatal|panic)\b` 标记标签；`\[sudo\] password for|Password:` 不等换行、发通知；`(?i)build (succeeded|failed)` 发通知。
@@ -1853,10 +1963,10 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 
 ### 18.1 模型
 
-- **方案的内容**（第一版）：名称；配色、字体、字号，每项可以“同默认方案”；触发器表（§17）。iTerm2 的 Profile 还管启动命令、工作目录、按键、窗口等几十项：carTerm 里启动命令、tmux 接入、端口转发、颜色标记是“这台主机的事”，仍在会话设置（按主机）里，不搬进方案。
+- **方案的内容**（第一版）：名称；配色、字体、字号，每项可以“同默认方案”；触发器表（§17）。iTerm2 的 Profile 还管启动命令、工作目录、按键、窗口等几十项：carTerm 里启动命令、tmux 接入、端口转发、颜色标记是“这台主机的事”，仍在机器设置（按主机）里，不搬进方案。
 - **默认方案**：总是存在、不能删。它的外观就是“外观”页的配色、字体、字号（现有的全局设置，不搬家），它的触发器就是现有的那张表（`triggers.v1`）。整个 app 的界面配色（面板、标签栏）跟默认方案的配色走，与现在相同。
 - **其他方案**存 `profiles.v1`（`Profile`：`id`、名称、`themeID?`、`fontFamily?`、`fontSize?`、`triggers`）。新建时外观三项都是“同默认方案”，触发器从默认方案复制一份（iTerm2 新建 Profile 也是从默认复制）。上限 20 个。
-- **哪个终端用哪个方案：按主机指定**，存 `HostSettings.profile`（方案的 id；“本机”用本机那个键）。没指定、或指定的方案已被删除，用默认方案。这相当于 iTerm2 的“自动切换 Profile（按主机名）”，但 carTerm 连接时就知道主机，不需要 shell 集成。同一台主机的所有标签、它的 tmux 窗格、编辑器标签用同一个方案。第一版不做“给单个标签临时换方案”。
+- **哪个终端用哪个方案：按主机指定**，存 `HostSettings.profile`（方案的 id；“本机”用本机那个键）。没指定、或指定的方案已被删除，用默认方案。机器设置里给这台机器单独选的配色、字体优先于方案（§23.11）。这相当于 iTerm2 的“自动切换 Profile（按主机名）”，但 carTerm 连接时就知道主机，不需要 shell 集成。同一台主机的所有标签、它的 tmux 窗格、编辑器标签用同一个方案。第一版不做“给单个标签临时换方案”。
 
 ### 18.2 方案作用到一个终端的哪些地方
 
@@ -1868,7 +1978,7 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 
 ### 18.3 界面
 
-- **设置窗口新增一页“配置方案”**，排在“外观”之后。左边是方案列表（默认方案在最上，＋、−），右边是所选方案：名称；配色、字体、字号（各有“同默认方案”一项）；“触发器…”按钮（打开 §17.4 的表单，编辑这个方案的表）；“用于这些主机”——主机列表加复选框（本机、`~/.ssh/config` 与 carTerm 中的连接、容器），勾选即把那台主机指给这个方案（一台主机只能属于一个方案，勾选会从别的方案移走）。选中默认方案时，外观三项不可改并注明“在‘外观’页设置”，主机列表注明“没有指定方案的主机都用默认方案”。
+- **设置窗口新增一页“配置方案”**，排在“外观”之后。左边是方案列表（默认方案在最上，＋、−），右边是所选方案：名称；配色、字体、字号（各有“同默认方案”一项）；“触发器…”按钮（打开 §17.4 的表单，编辑这个方案的表）；“用于”——主机列表加复选框（本机、`~/.ssh/config` 与 carTerm 中的连接、容器），勾选即把那台主机指给这个方案（一台主机只能属于一个方案，勾选会从别的方案移走）。选中默认方案时，外观三项不可改并注明“默认方案在‘外观’页设置”，主机列表注明“没有指定方案的机器都用默认方案”。
 - “终端”页的“触发器…”按钮移到这一页（§17.4 当初就是这么约定的）。
 - 改动即时生效：已打开的终端立刻换配色、字体，触发器换成新方案的表。
 
@@ -1891,12 +2001,12 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 
 ## 19. Git 面板（2026-11-30 作者：左侧和文件目录树放在一起，精简、开销小；第一步只读、第二步操作（§19.8）均已验收，2026-11-30 随 0.7.0 发布）
 
-在文件面板里看当前目录所在仓库的状态和提交历史，以后加几个最常用的操作。不引入 git 库：调用主机上的 `git`，解析它的输出。
+在文件面板里看当前目录所在仓库的状态和提交历史，做几个最常用的操作（§19.8）。不引入 git 库：调用主机上的 `git`，解析它的输出。
 
 ### 19.1 范围
 
 - **第一步（只读，本节的设计）**：当前分支与领先 / 落后；改动的文件；提交历史，带分支线，不同的线不同颜色；点文件看差异、点提交看内容。
-- **第二步（以后）**：暂存 / 取消暂存、提交；切换与新建分支；拉取、推送、获取。本地操作在后台直接执行；要联网、可能要口令或出现冲突的（拉取、推送、获取），把命令填进终端由作者回车。
+- **第二步（已做，§19.8）**：暂存 / 取消暂存、提交；切换与新建分支；拉取、推送、获取。本地操作在后台直接执行；要联网、可能要口令或出现冲突的（拉取、推送、获取），在终端标签里直接执行。
 - **不做**：冲突处理、变基、cherry-pick、stash 管理、子模块、blame、内嵌的差异查看器、提交搜索。
 
 ### 19.2 跟着文件面板的目录走
@@ -1905,7 +2015,7 @@ tmux 按字符格排布局，以它为准：`%layout-change` 给出布局串（`
 
 - 面板目录变化时执行一次 `git rev-parse --show-toplevel --absolute-git-dir --show-prefix`：得到仓库根目录、git 目录、当前目录相对根目录的前缀（面板里的路径经它换算成仓库内的相对路径；git 给的根目录是解析过符号链接的，不能直接拿面板的路径去比）（工作树、子模块里 `.git` 是个文件，所以取绝对的 git 目录）。不在仓库里就显示“这里不是 git 仓库”，别的什么都不执行。
 - 在同一个仓库里换目录（根目录没变）不重新读取，改动列表仍是整个仓库的（路径相对仓库根）。
-- 主机上没有 git（退出码 127）：显示“这台主机上没有 git”，这条连接不再尝试。
+- 主机上没有 git（退出码 127）：显示“这台主机上没有 git”，到退出 carTerm 为止不再尝试。
 
 ### 19.3 界面
 
@@ -1954,7 +2064,7 @@ Git 视图的内容：
 
 ### 19.4 分支线与颜色
 
-- 历史取 `git log --date-order -n 200 --format=<哈希、父提交、引用名、作者、时间戳、说明，以 NUL 分隔>`，范围默认是 `HEAD`、它的上游和本地各分支（`--branches`）；面板上一个开关可以把远端分支也画出来（`--remotes`）。标签只作为名字显示，不作为起点。
+- 历史取 `git log --date-order -n <条数> --format=<哈希、父提交、引用名、作者、时间戳、说明，以 NUL 分隔>`，范围默认是 `HEAD`、它的上游和本地各分支（`--branches`）；面板上一个开关可以把远端分支也画出来（`--remotes`）。标签只作为名字显示，不作为起点。
 - **不解析 `--graph` 的字符画**，由 carTerm 按父提交关系排线（纯逻辑，单元测试），画成圆点加连线。
 - **颜色**：按线取色，一条线从头到尾一个颜色，循环使用主题的蓝、绿、洋红、青、橙、黄（与触发器高亮同一组名字，深浅色主题各有色值）；当前分支所在的线固定用主题强调色。提交下面的分支名用它所在那条线的颜色。
 
@@ -1980,15 +2090,15 @@ Git 视图的内容：
 - **按需执行**：提交历史只在 Git 视图显示时读取。状态（`git status`）在目录树显示着仓库里的目录时也读（§19.3a 的标记要用），关掉那项设置后同样只在 Git 视图里读。面板隐藏、窗口不可见、app 不在前台时都不执行。
 - **不为刷新而轮询 git**。文件面板已有每 2 秒一次的检查（§6.4 自动刷新：对当前目录等 `stat`，只在面板可见、窗口可见、app 在前台时）。Git 面板显示时，这次检查多 `stat` 四个文件：git 目录下的 `HEAD`、`index`、`logs/HEAD`、`FETCH_HEAD`。修改时间变了才重新执行 git：`index` 变（暂存、提交、切换分支）重读改动；`HEAD`、`logs/HEAD`、`FETCH_HEAD` 变（提交、切换、拉取）重读历史。`stat` 走已有的 SFTP 通道（本机是 `lstat`），不起进程。
 - **工作区里文件内容的改动**不会动 git 目录，靠另外几个时机重读改动列表：文件面板自己发现目录有变化时、编辑器标签保存后（面板已能发现）、切回 app 时、点刷新时。
-- **一次刷新是两条命令**，各有 5 秒超时：`git status --porcelain=v2 --branch -z`（改动、分支、领先落后）与上面的 `git log`。超时的仓库（很大、或在慢的网络盘上）显示“仓库较大，点刷新重试”，不再自动刷新。
+- **一次刷新是两条命令**，各有 5 秒超时：`git status --porcelain=v2 --branch -z`（改动、分支、领先落后）与上面的 `git log`。超时的仓库（很大、或在慢的网络盘上）显示“仓库较大，读取超时。点刷新重试。”，不再自动刷新。
 - **从不自己联网**：不自动 `fetch`。领先 / 落后的数字是相对本地记录的上游位置，与终端里 `git status` 说的一致。
 - **不抢锁**：所有命令带 `--no-optional-locks`，后台的 `status` 不会去写 `index`，不会让作者同时在终端里敲的 git 命令报“index.lock 已存在”。
 - 本机的 git 路径在第一次用时经登录 shell 查一次（`command -v git`，作者可能用 Homebrew 的），之后直接执行，不每次起登录 shell。远程经已有连接执行，容器经 `docker exec`（与 §5.11 相同）。
-- 实现后实测并记录：本机与 debian_NAS 上一次刷新的耗时；一个大仓库上的表现。
+- 本机的耗时见 §19.7；远程主机和大仓库上还没有测。
 
 ### 19.6 安全
 
-- 文件面板可以浏览到任何目录，包括来历不明的仓库。仓库自己的配置（`.git/config`）能让 `git status` 执行程序（`core.fsmonitor`）。Git 面板是自动执行的，所以后台的命令一律带 `-c core.fsmonitor=false`，并且不用分页器（`--no-pager`）、不提示输入（`GIT_TERMINAL_PROMPT=0`）；只执行 `rev-parse`、`status`、`log` 三种只读命令。代价：依赖 fsmonitor 加速的大仓库在面板里会慢一些。
+- 文件面板可以浏览到任何目录，包括来历不明的仓库。仓库自己的配置（`.git/config`）能让 `git status` 执行程序（`core.fsmonitor`）。Git 面板是自动执行的，所以后台的命令一律带 `-c core.fsmonitor=false`，并且不用分页器（`--no-pager`）、不提示输入（`GIT_TERMINAL_PROMPT=0`）；自动执行的只有 `rev-parse`、`status`、`log` 三种只读命令；点开提交详情、分支菜单时另有 `show`、`for-each-ref`，改动仓库的命令只在用户操作时执行（§19.8）。代价：依赖 fsmonitor 加速的大仓库在面板里会慢一些。
 - 点文件、点提交打开的 `git diff` / `git show` 在终端标签里按作者自己的配置执行，等同于作者自己敲这条命令。
 - 路径、哈希作为参数传给 git，前面加 `--`，不拼进 shell 代码。
 - MCP（§14）不暴露 Git 面板。
@@ -2062,8 +2172,8 @@ carTerm 换成新版、切换语言重启或意外退出时，标签里的程序
 | 情形 | 程序 |
 |---|---|
 | 安装更新并重启、切换语言后重启、收到 `SIGTERM`（`make install`） | 留下，屏幕与历史原样接回 |
-| 崩溃、被强制结束 | 留下，屏幕按最近的输出还原（§20.5） |
-| 正常退出（⌘Q）、注销、关机 | 照旧：先询问，然后结束。打开“退出时可以让正在运行的程序留在后台”后，⌘Q 可以留下（§23.8） |
+| 崩溃、被强制结束 | 留下；程序在后台里时，屏幕按后台保管的整幅画面还原（§23.8），否则按最近的输出还原（§20.5） |
+| 正常退出（⌘Q）、注销、关机 | ⌘Q：有程序在跑时先问，默认“留着”，程序留在后台（§23.11）；注销、关机：照旧先询问，然后结束 |
 | 关窗口 | carTerm 还在，不经过保管进程：窗口收到后台，程序留下（§13“关窗口，程序留在后台”） |
 | tmux 集成的标签 | 照旧：程序在 tmux 服务端，重开后重新接入（§15.11） |
 
@@ -2071,8 +2181,8 @@ carTerm 换成新版、切换语言重启或意外退出时，标签里的程序
 
 `carterm-keeper`：随 app 附带的小程序（C），carTerm 启动时一并启动，自成会话。它只拿着每个终端主端描述符的副本，平时睡眠，不读不写。carTerm 不在时主端因此仍然开着，程序收不到 `SIGHUP`。
 
-- 程序仍由 carTerm 自己启动（§4.7 不变）：启动路径、授权归属都不动。
-- 没有 carTerm 读取时，输出写满内核缓冲后程序等着，重开后继续。
+- 做这一步时程序由 carTerm 自己启动；现在平时由后台启动（§23.8），后台起不来时才由 carTerm 自己启动（§4.7）。两种都由保管进程拿着副本。
+- 没有 carTerm 读取时，输出写满内核缓冲后程序等着，重开后继续；程序在后台里时由后台接着读，不用等（§23.8）。
 - 通信是固定 24 字节的消息，描述符用 `SCM_RIGHTS` 附带：保管、放下、全部取回、结束。消息格式不再改变，新旧版本才能互相交接。
 - 一次只服务一个 carTerm；它断开后等下一个来取。什么都不拿着、也没有 carTerm 连着时自己退出。
 - 保管进程被结束时，carTerm 立即再起一个，重新交一遍。起不来时一切照旧，只是没有这层保护。
@@ -2099,7 +2209,7 @@ libghostty 的 `write_screen_file`（vt 格式）给出主屏与历史；全屏�
 ### 20.5 意外退出
 
 - `state.json` 在窗口、标签、程序变化后 1 秒内写好（只是标题、目录变了的，最多 10 秒写一次），所以意外退出后也知道每个标签是什么。断电、死机后重开，程序已经不在，标签按 §13“恢复窗口和标签”重新打开。
-- 每个终端最近的输出（256 KB）同时写进一块共享内存，保管进程也拿着它。重开后重新放一遍，恢复屏幕和近期的历史；放的时候不响铃、不发通知、不碰剪贴板。全屏程序不放旧输出，恢复它的模式后让它重画：把窗口改矮一行，等它画完再改回来（`less` 正在重画时再收到一次尺寸变化，会丢掉下一个按键）。
+- 每个终端最近的输出（256 KB）同时写进一块共享内存，保管进程也拿着它。程序在后台里时，重开后用后台给的整幅画面（§23.8）；不在后台里的，重开后把这些输出重新放一遍，恢复屏幕和近期的历史；放的时候不响铃、不发通知、不碰剪贴板。全屏程序不放旧输出，恢复它的模式后让它重画：把窗口改矮一行，等它画完再改回来（`less` 正在重画时再收到一次尺寸变化，会丢掉下一个按键）。
 - 如果是某段输出让 carTerm 崩溃的，重放会再崩一次：接回前先记下“正在接回”，10 秒后才算成功。第二次不放内容，只接回程序；第三次先问你是结束这些程序还是再试一次。
 
 ### 20.6 一起带过去的
@@ -2137,14 +2247,14 @@ iPhone / iPad 的网页（从主屏幕图标打开，没有浏览器的栏）
    │  HTTPS + WebSocket，只在自己的 Tailscale 网络里
 Tailscale Serve（在这台 Mac 上，带证书）
    │  http://127.0.0.1:<端口>
-carTerm 里的网页服务（WebRemote 模块 + WebAccess）
+后台 carterm-service 里的网页服务（§23.8“第 3 步”；原来在 carTerm 里）
    │
 已有的标签页 ── 本机程序 / ssh ── 服务器
 ```
 
-- 手机只和这台 Mac 说话，不碰 SSH，也不存任何服务器的密码或密钥。
+- 手机只和后台说话（起初只有这台 Mac 的，0.20.0 起直连网络里的每个后台，§23.14），不碰 SSH，也不存任何服务器的密码或密钥。
 - **WebRemote**（`CarTermKit` 的新模块，不依赖 AppKit）：HTTP、WebSocket、配对、设备名单、限流，全部有单元测试。用系统的 Network 框架监听 `127.0.0.1`，哈希用系统的 CryptoKit。（0.14.0 之后这一层搬进了 `carterm-service`，用 Rust 重写，§23.8“第 3 步”；`WebRemote` 里剩下消息、对话记录和与后台的连接。）
-- **WebAccess**（app 里）：标签页列表、把终端接到连接上、运行 Tailscale、设置页。
+- **WebAccess**（app 里）：标签页列表、把终端接到连接上、设置页（Tailscale 由后台运行，§23.8“第 3 步”）。
 - **网页**：app 包里的几个静态文件，没有 npm 构建。终端序列由 xterm.js 的无界面版解析（`@xterm/headless` 6.0.0 与 `@xterm/addon-unicode11` 0.9.0，MIT，共约 180 KB，版本固定，原样放进仓库），画面由网页自己画成普通文字行：滚动用系统自带的（惯性、回弹、长按选择文字都是原生的），xterm.js 自带的触屏滚动不好用（xterm.js issue 5377）。
 
 ### 21.3 画面怎么过去
@@ -2216,7 +2326,7 @@ carTerm 里的网页服务（WebRemote 模块 + WebAccess）
 ### 21.5 谁能连
 
 - **默认关闭**。打开后只监听 `127.0.0.1`，局域网里的其他设备连不上。
-- **经 Tailscale Serve 才能从手机访问**。carTerm 运行 `tailscale serve --https=<端口> <本机端口>` 的前台形式：它活着，转发就在；carTerm 退出、崩溃或关掉开关，它随之结束，不在 Tailscale 里留下设置，也不动已有的 serve 设置（443 被占用时改用 8443、10443）。不用 `funnel`，不对公网开放。
+- **经 Tailscale Serve 才能从手机访问**。carTerm 运行 `tailscale serve --https=<端口> <本机端口>` 的前台形式：它活着，转发就在；运行它的后台（§23.8“第 3 步”起；原来是 carTerm）退出、崩溃或关掉开关，它随之结束，不在 Tailscale 里留下设置，也不动已有的 serve 设置（443 被占用时改用 8443、10443）。不用 `funnel`，不对公网开放。
   - **转发掉了要自己发现、自己恢复**（2026-12-29，作者切了一次 Wi‑Fi，手机上一直是“连不上 Mac”）。切网络时 Tailscale 会撤掉转发，它的命令过十几秒才退出。0.14.2 及以前的后台没有发现：它为了有序退出屏蔽了 `SIGTERM`，启动的程序继承了这个屏蔽，守在命令旁边的 shell 结束不掉，一直占着输出管道，后台以为转发还在。现在：
     - 后台改用信号处理函数，不再屏蔽信号，启动的程序都能正常结束；守在旁边的 shell 也不再占着输出管道。
     - 命令一退出，1 秒后重来；Tailscale 没有连上时仍是每 10 秒试一次。
@@ -2234,18 +2344,18 @@ carTerm 里的网页服务（WebRemote 模块 + WebAccess）
 
 ### 21.6 消息
 
-`GET /` 与静态文件、`GET /api/session`（配对了没有）、`POST /api/pair`、`GET /api/picture/<名字>`（§21.10）、`GET /ws`。
+`GET /` 与静态文件、`GET /api/session`（配对了没有）、`POST /api/pair`、`GET /api/picture/<名字>`（§21.10）、`GET /ws`。后来加的：`GET /line`（§23.13），`POST /api/greet`、`/api/pass`、`/api/join` 和 `GET /themes.js`（§23.14）。
 
 WebSocket 里，文字消息是 JSON，二进制消息是终端的字节。
 
 | 方向 | 消息 | 含义 |
 |---|---|---|
-| 手机 → Mac | `open {stream, tab, lines}` | 看这个标签，要多少行历史；同一时刻只看一个 |
+| 手机 → Mac | `open {stream, tab, lines}` | 看这个标签，要多少行历史；带 `beside` 时不结束正在看的，可以同时看几个（§22.7） |
 | | `close` | 不看了（回到列表、网页到了后台） |
 | | `ack {stream, bytes}` | 已画完的字节数 |
 | | `ping {n}` | 每 5 秒一次，用来量延迟，也让 Mac 知道手机还在；20 秒没有消息就当它走了 |
 | Mac → 手机 | `tabs {mac, tabs, colors}` | 标签页列表与状态，变了才发 |
-| | `screen {stream, cols, rows, more, colors?}` | 下一个二进制消息是一张新画面；`more`：上面还有更早的历史；`colors`：这个标签自己的配色（和整体不同时才有） |
+| | `screen {stream, cols, rows, more}` | 下一个二进制消息是一张新画面；`more`：上面还有更早的历史 |
 | | `gone {stream}` | 这个标签关闭了 |
 | | `pong {n}` | |
 | | 二进制：`[种类][stream][字节…]` | 种类：0 接着流，1 新画面，2 压缩过的新画面 |
@@ -2291,7 +2401,7 @@ WebSocket 里，文字消息是 JSON，二进制消息是终端的字节。
 
 **管理**：
 
-- 列表右上角“+”新建本机标签页；列表下方是主机（`~/.ssh/config` 与 carTerm 里存的连接，不含容器），点一下就在 Mac 上开一个标签页去连接。新标签页都放在后台，不改变 Mac 上正在看的内容。经 tmux 集成的主机，改为打开它的第一个窗口。
+- 列表右上角“+”新建本机标签页；列表下方是主机（`~/.ssh/config` 与 carTerm 里存的连接，不含容器），点一下就开一个标签页去连接。新标签页不属于 Mac 的哪个窗口（§22.5），不改变 Mac 上正在看的内容。经 tmux 集成的主机，改为打开它的第一个窗口。
 - **排序**（2026-12-29 作者定的做法）：标签页一行的左端有三条横线，按住它上下拖就换位置，拖到列表边上时列表自己滚。只在所在的一组里换，只改这台设备上的顺序，Mac 上的不动。顺序存在浏览器里，之后新开的排在最后。
 - **长按标签页**（电脑上点右键）出现菜单，和 Mac 上标签页的右键菜单相同，只是没有“关闭其他”“关闭右侧”：改名、复制标签页（同一台主机、同一个目录，开成设备上的标签页，§22.5）、重新连接（断开时）、断开 tmux 会话（开着 tmux 时；服务器上的要在这次连接里打开看过才知道）、关闭。手指按着时列表不刷新，长按和拖动才不会被打断。
 - 标签页的 ⋯ 里是同样几项，加上长行和字号。关闭走 Mac 上同一套，10 秒内可在 Mac 上用 ⇧⌘T 撤回；里面有程序在跑时先问一次。
@@ -2299,9 +2409,9 @@ WebSocket 里，文字消息是 JSON，二进制消息是终端的字节。
 
 **只能看的**：红色主机的标签页，以及最前面正在 `ssh` 到红色主机的本机标签页（与 §14.7 的判断相同）：不能打字、关闭、重新连接，列表里的红色主机不能点。由 Mac 判断，网页只是不显示这些键。在别的服务器上再 `ssh` 到红色主机，认不出来。
 
-**不让 Mac 睡着**：有手机连着时，声明用户发起的活动（`ProcessInfo.beginActivity`），Mac 不因空闲睡眠，carTerm 在后台也不被降速；手机锁屏或离开就取消。屏幕照常熄灭。
+**不让 Mac 睡着**：有手机连着时，后台声明不因空闲睡眠（`stay_awake`，§23.8“第 3 步”），carTerm 另声明用户发起的活动（`ProcessInfo.beginActivity`），在后台不被降速；手机锁屏或离开就取消。屏幕照常熄灭。
 
-**插着电源时不让 Mac 自动睡眠**（2026-12-27 作者同意，默认关）：上一条只管手机连着的时候；手机放下一阵子，Mac 闲置睡着，就再也连不上了。设置 ▸ 网页访问里可以打开：网页访问开着、Mac 接着电源时，一直声明 `idleSystemSleepDisabled`；拔掉电源立即取消，插上再恢复（`IOPSNotificationCreateRunLoopSource`）。屏幕照常熄灭，合上盖子、手动睡眠照旧会睡。系统自己有一种只在接电源时生效的声明（`PreventSystemSleep`，`caffeinate -s` 用它），头文件写明已弃用，不用。
+**插着电源时不让 Mac 自动睡眠**（2026-12-27 作者同意，默认关）：上一条只管手机连着的时候；手机放下一阵子，Mac 闲置睡着，就再也连不上了。设置 ▸ 网页访问里可以打开：网页访问开着、Mac 接着电源时，后台一直声明不因空闲睡眠（`kIOPMAssertionTypePreventUserIdleSystemSleep`）；每 20 秒看一次接没接电源，拔掉就取消，插上再恢复。屏幕照常熄灭，合上盖子、手动睡眠照旧会睡。系统自己有一种只在接电源时生效的声明（`PreventSystemSleep`，`caffeinate -s` 用它），头文件写明已弃用，不用。
 
 **点网址在手机上打开**（2026-12-27 作者同意）：终端里的 `http`、`https` 地址带细下划线，点一下在手机的浏览器里打开，长按是 iOS 自己的菜单（预览、拷贝链接）。找法与 Mac 上相同（`TerminalLink`、`ScreenPicks`）：被终端折行的接起来；程序自己在行末切断的（Claude Code 的登录链接）看得出是切断的也接起来。程序给一段文字带上的链接（OSC 8）也能点，文字写的是另一个网站时先问，两个地址都写出来。`localhost`、`127.0.0.1` 这类地址原来不能点，因为在手机上指的是手机自己；现在点它，看到的是标签页所在的那台机器上的（§22.12）。从主屏幕图标打开时，网址开在 iOS 内置的浏览器页里，点 × 回到终端；长按普通文字可以选中复制 **[iOS 26.5 模拟器实测]**。
 
@@ -2311,7 +2421,7 @@ WebSocket 里，文字消息是 JSON，二进制消息是终端的字节。
 - `spellcheck=false` 时直引号、`--`、`...` 不会被换成弯引号、破折号和省略号。
 - 粘贴时 iOS 自己会先冒出一个“粘贴”按钮，再点一下才给剪贴板内容，网页去不掉。键盘上方那条带箭头和 ✓ 的横条也是 iOS 的，去不掉，占约 56 点；iPhone 竖着拿、键盘弹出时还看得见约 20 行。
 
-一条消息的上限从 64 KB 提到 1 MB，好容得下粘贴的长文字。
+一条消息的上限从 64 KB 提到 1 MB，好容得下粘贴的长文字（有了文件以后是 4 MB，§22.11）。
 
 消息（接 §21.6）：
 
@@ -2473,7 +2583,7 @@ tmux 自己占着整个屏幕，滚出去的行只在 tmux 里，所以 shell、
 - 网络慢、画面比 tmux 的回答晚到 0.9 秒时也不缺不重。iPhone 17 Pro 模拟器的 Safari 里带惯性地滑，1000 → 3000 → 5000 行接上时眼前那一行没有移动。
 - 没有验证：真实的 Linux 服务器（那里的 awk 是 mawk、gawk 或 busybox 的，进程从 `/proc` 找）；真机；agent-deck。
 
-## 22. 网页前端：Mac 作服务器，其他设备用浏览器（2026-12-28 作者同意方案；做到 2b：电脑布局，§22.8）
+## 22. 网页前端：Mac 作服务器，其他设备用浏览器（2026-12-28 作者同意方案；电脑布局、文件、Git 和端口已做，§22.8；0.20.0 起网页同时连各台机器的后台，§23.14）
 
 作者要的是：这台 Mac 上的 carTerm 当服务器，其他设备（Windows、Linux、iPad、手机）用一套浏览器前端接上来，外观和用法比较统一。§21 的手机网页已经是这个结构，这里把它从“看一个终端”扩展到日常在电脑上使用。其他设备上不装任何东西，用它自己的浏览器。
 
@@ -2495,7 +2605,7 @@ tmux 自己占着整个屏幕，滚出去的行只在 tmux 里，所以 shell、
 Mac 上的 carTerm：终端、SSH、文件、Git、端口转发
 ```
 
-前端继续用普通的静态文件，不引入框架，没有 npm 构建。终端和状态走 WebSocket，文件的上传下载走 HTTP。配色由 Mac 发过去，各设备一致。配对、来源检查、只监听本机，都照 §21.5。
+前端继续用普通的静态文件，不引入框架，没有 npm 构建。终端和状态走 WebSocket，文件的上传下载走 HTTP。配色归各台设备自己（0.21.0 起，§23.14）。配对、来源检查、只监听本机，都照 §21.5。
 
 ### 22.3 三种布局
 
@@ -2503,9 +2613,9 @@ Mac 上的 carTerm：终端、SSH、文件、Git、端口转发
 
 | | 电脑 | 平板 | 手机 |
 |---|---|---|---|
-| 标签页 | 顶上一行 | 顶上一行，或左侧列表 | 单独一页列表 |
-| 分屏 | 随意分 | 最多左右两块 | 不分 |
-| 文件、Git | 左侧面板，聚焦模式下盖在终端上 | 从左侧滑出 | 单独一页 |
+| 标签页 | 顶上一行 | 左侧列表 | 单独一页列表 |
+| 分屏 | 随意分 | 现在不分（要不要分未定，§22.8） | 不分 |
+| 文件、Git | 左侧面板，占位置，不盖住终端（§22.11） | 左侧，和标签页列表同一处 | 单独一页 |
 | 输入 | 键盘鼠标直接打（§21.12） | 直接打，或用底部按键 | 底部按键加输入框 |
 | 长行 | 程序按窗口排版 | 程序按屏幕排版，或在网页里折行 | 在网页里折行（§21.4） |
 
@@ -2531,7 +2641,7 @@ Mac 上的 carTerm：终端、SSH、文件、Git、端口转发
 - **大小**：设备报出自己放得下的列数、行数，Mac 直接按像素给终端，不经过视图换算，不依赖屏幕。打开、转屏、改字号时重新报。屏幕键盘弹出时不改大小，画面移到光标或底部，免得程序每次都重排。几台设备看同一个时，用最后打开它或在它里面打字的那台的。终端和这里一样宽时，网页照终端的行原样显示，不再按词重折。
 - **滑动**：普通 shell 里在设备上翻自己的历史，和现在一样。全屏程序（vim、less、htop）里滑动就是转滚轮，松手后有惯性；电脑上用滚轮或触控板。Claude Code 在哪边开的都一样，按 §21.13 整页重画，滑动是在设备上翻这一页。
 - **点一下**：程序接管了鼠标时，就在那一格点一下。网址和图片路径仍由网页打开。长按、拖动是选中文字。
-- **在 Mac 上**：窗口菜单里“设备上开的标签页”列出它们，点一个就拿到最前面的窗口里，从此是 Mac 的标签页。点它的通知也一样。它们在等你时，⌘U 和标签栏右端照常会说。正在设备上看着的，不在 Mac 上弹通知。
+- **在 Mac 上**：窗口菜单的“还在运行”里列出它们（§23.11），点一个就拿到最前面的窗口里，从此是 Mac 的标签页。点它的通知也一样。它们在等你时，⌘U 和标签栏右端照常会说。正在设备上看着的，不在 Mac 上弹通知。
 - **更新 carTerm 时**程序不断，和别的标签页一样接回（§20）；正常退出时结束，退出前的确认把它们算在内，下次启动不重开。
 - **例外**：主机设置里的启动命令是 `tmux -CC` 的，它的窗口要由 Mac 的窗口管理，仍开在 Mac 的窗口里；在这种标签页里手动进了 `tmux -CC`，也移到 Mac 的窗口里。经终端传文件（§6.6）要在 Mac 上选文件，这里不提供。
 
@@ -2553,21 +2663,21 @@ Mac 上的 carTerm：终端、SSH、文件、Git、端口转发
 ### 22.6 快捷键、文件、红色主机
 
 - 快捷键：Ctrl 加字母留给终端里的程序，carTerm 自己的用 Ctrl+Shift，例如搜索是 Ctrl+Shift+F。
-- 文件：浏览器和服务器之间的传输都经 Mac 中转。文本文件可以在网页里简单编辑（纯文本，不带语法高亮），见 §22.11。设置仍在 Mac 上改。
+- 文件：浏览器和服务器之间的传输都经 Mac 中转。文本文件可以在网页里简单编辑（纯文本，不带语法高亮），见 §22.11。机器和设置也能在网页上改（0.17.0 起，§23.12）。
 - 红色主机（§14.4）在各处都只能看，文件和 Git 也一样，由 Mac 判断。
 
 ### 22.7 Mac 这边要改的
 
 - 标签页可以没有窗口（§22.5），终端的大小可以由别处给（§22.4）。
 - 一台设备同时看几个终端。`open` 带 `beside: true` 时不结束正在看的，`close` 带 `stream` 时只关那一个；编号不马上重复使用（旧内容可能还在路上）。**[实测，S7]** 看 8 个与看 1 个，打字的回显一样快：除网络往返外约 15 毫秒。
-- 终端的输出也压缩（2026-12-28 作者要求，已完成，`Packing.swift`）。原来只压缩整张画面。用 WebSocket 自带的压缩（RFC 7692 permessage-deflate），Mac 用系统的 zlib 压，浏览器在网页看到消息之前自己解开，网页代码不用改；手机网页同样受益。
-  - 每条消息接着这条连接上之前的内容压，重复的部分只传一次。浏览器发来的每条单独压（`client_no_context_takeover`），Mac 不必为它留前文，解开后超过 1 MB 就断开。
+- 终端的输出也压缩（2026-12-28 作者要求，已完成；现在在后台的 `http.rs`、`sys.rs` 里）。原来只压缩整张画面。用 WebSocket 自带的压缩（RFC 7692 permessage-deflate），Mac 用系统的 zlib 压，浏览器在网页看到消息之前自己解开，网页代码不用改；手机网页同样受益。
+  - 每条消息接着这条连接上之前的内容压，重复的部分只传一次。浏览器发来的每条单独压（`client_no_context_takeover`），Mac 不必为它留前文，解开后超过 4 MB 就断开。
   - 不到 32 字节的（单个按键的回显）和已经压过的画面照原样发。流量控制（§21.3）仍按压缩前的字节算。
   - 浏览器没有提出压缩时照旧直传。日志里写着每台设备连上时有没有压缩。
   - **[实测]** 7 个像 Claude Code 那样工作的终端从 104 KB/s 降到 2.5 KB/s；在往返 80 毫秒、100 KB/s 的网络上，回显从 195 毫秒回到 96 毫秒，与只看一个时相同；carTerm 的 CPU 没有增加。真实内容压缩后剩：编译日志 11%，`ls -laR` 19%，源码 25%，`git log -p` 26%。压缩速度 43–129 MB/s。Chrome、Mac 上的 Safari 内核、iPadOS 26.5 模拟器里的 Safari 都会用上，1158 行内容与 Mac 逐行相同。
   - **没有验证的**：Firefox、真实的 Tailscale Serve。后者即使去掉了协商用的那个头，也只是退回直传。
 - 行号、时间和命令标记作为数据发给网页（`LineStamps` 本来就和界面分开）。鼠标、搜索的消息。
-- 之后是文件（`FileBackend`）、Git（`SessionCore/Git.swift`）、端口转发（`PortForwards`）的接口。
+- 文件（`PageFiles`，§22.11）、Git（`GitPage`）和端口（后台的 `doors.rs`，§22.12）的接口后来都做了。
 
 ### 22.8 分步
 
@@ -2577,8 +2687,8 @@ Mac 上的 carTerm：终端、SSH、文件、Git、端口转发
 | 1：设备自己的终端（2026-12-28 作者同意，已随 0.11.0 发布，作者 2026-12-29 验收） | 设备上开的标签页按设备的大小运行，滑动和点击到程序（§22.5）；Mac 上的 Claude Code 整页重画（§21.13）。手机、平板、电脑一起做 |
 | 2a：看和管理（2026-12-29 作者同意，随 0.11.1 发布，待验收） | Mac 上按行列画的程序保持原排版、两指放大（§21.4）；标签页拖动排序、长按菜单（§21.9）。三种布局一起做 |
 | 2b：电脑布局（2026-12-29 作者看过效果图后同意，重点是装成应用后的样子；随 0.12.0 发布，待验收） | 标签页横排在顶上，分屏、搜索、行号和时间列、快捷键（§22.10）。平板要不要分屏，等电脑上用顺了再定 |
-| 3：文件 | 三种布局一起做：浏览、上传下载、简单编辑。2026-12-29 改为等后台有了文件功能再做（§23.9 第 5 步），免得写两遍 |
-| 4：Git、端口转发、快捷命令 | 三种布局一起做。同上 |
+| 3：文件（第一版随 0.15.0 发布，待验收，§22.11） | 三种布局一起做：浏览、简单编辑；上传下载留给第二版 |
+| 4：Git、端口（随 0.18.1、0.18.2 发布，待验收，§22.12）；快捷命令未做 | 三种布局一起做 |
 
 每一步单独发版，作者用过再做下一步。
 
@@ -2586,7 +2696,7 @@ Mac 上的 carTerm：终端、SSH、文件、Git、端口转发
 
 ### 22.9 做不到和 Mac 一样的
 
-- Mac 要开着、没睡着、carTerm 在运行；多经过一段网络，按键的回显会慢这一段的往返时间。
+- Mac 要开着、没睡着（carTerm 可以不开，§23.8“第 3 步”；别的机器有自己的后台，§23.14）；多经过一段网络，按键的回显会慢这一段的往返时间。
 - 普通浏览器标签页里，Ctrl+W、Ctrl+T、Ctrl+N 归浏览器；装成应用后能不能收到要在真的 Windows、Linux 上试。
 - 端口转发打开的 `localhost` 是 Mac 上的，不是眼前这台设备的。要在眼前这台设备上看，用左侧列表的“端口”（§22.12）。
 - 不能调用这台设备上的编辑器，没有全局快捷键。
@@ -2773,9 +2883,9 @@ Mac 上的 carTerm：终端、SSH、文件、Git、端口转发
 
 后台另外会说 `doors`：现在开着哪些（`host`、`to`、`url`），和 Tailscale 现在送出去的端口号（`served`），连上时和有变化时各说一次。标签页（`tabs`）里多一项 `host`，写明在哪台机器上，点里面的 `localhost` 才知道指的是谁；就在说话的这台机器上的不写。carTerm 开着时，列表和“能不能去那台机器”由它回答，门仍然是后台的：它把转发的命令交给后台（`door`），后台开好以后直接回答网页。
 
-## 23. 后台服务与前端分离（2026-12-29 作者同意方案；第 0 到 4b 步已完成，§23.9；界面按 §23.11 改；正在做独立的 Linux 发行版，§23.12）
+## 23. 后台服务与前端分离（2026-12-29 作者同意方案；第 0 到 4e 步已完成，§23.9；Linux、Windows 各有自己的后台，§23.12、§23.13；现在是每台机器一个后台、连成一片，§23.14）
 
-carTerm 拆成一个后台服务和几个前端：程序、连接和数据在后台，Mac 原生窗口和网页各自画界面。后台用 Rust 写（与 Haskell 各写一遍比过，`docs/spikes/S8-report.md`）。在 `service` 分支上做。
+carTerm 拆成一个后台服务和几个前端：程序、连接和数据在后台，Mac 原生窗口和网页各自画界面。后台用 Rust 写（与 Haskell 各写一遍比过，`docs/spikes/S8-report.md`）。在 `service` 分支上做的，已并入 `master`。
 
 ### 23.1 先是一个普通的 Mac 终端
 
@@ -2784,7 +2894,7 @@ carTerm 拆成一个后台服务和几个前端：程序、连接和数据在后
 - **不打扰，也不藏着**。没有向导和提示；后台在哪台机器上，在机器列表里照实标出来（2026-12-30 作者改，原来是“界面上不出现后台”，§23.11）。
 - **设置项不带说明**（作者 2026-12-30 提过要短，2027-01-01 再提：设置旁边总有一句画蛇添足的说明，要减少）。一项设置就是它的名字，名字说不清的先改名字。只有会在别处留下东西、或者做了收不回来的，才留一句，写会发生什么。用法和缘由写在手册里。
 - **不注册成系统的后台项目**。注册时 macOS 会弹“已添加后台项目”的通知，还会列进系统设置。后台由 carTerm 自己启动，做法和现在的保管进程一样（§20.2）；没有程序、也没有前端连着时自己退出。用户主动打开“carTerm 不开时也能连”以后才注册，默认关。
-- **退出**。没有程序在跑（都停在提示符）时，⌘Q 直接退出，什么也不留下。有程序在跑时问一次：“留在后台”（默认）、“全部结束”、“取消”。留下的，下次打开时原样回来。注销和关机照旧结束。
+- **退出**。没有程序在跑（都停在提示符）时，⌘Q 直接退出，什么也不留下。有程序在跑时问一次：“留着”（默认）、“全部结束”、“取消”。留下的，下次打开时原样回来。注销和关机照旧结束。
 - **关标签、关窗口、新建、分屏、拷贝**的行为都不变。
 - **不多要权限**。系统弹出的授权请求不能比现在多，名字仍是 carTerm。
 - **后台坏了也能用**。起不来或出错时，carTerm 照旧自己启动程序，只在日志里记下，不弹窗拦人。
@@ -2800,7 +2910,7 @@ Mac 原生窗口        网页（Windows、Linux、iPad、手机）
      └────────── 同一套消息 ──────────┘
                     │
              后台服务（Rust）
-   这台 Mac 上一个，每台 Linux 服务器上也可以有一个
+   这台 Mac 上一个，每台 Linux、Windows 机器上也可以有一个
 ```
 
 | 归后台 | 留在前端 |
@@ -2820,7 +2930,7 @@ Mac 端继续用 AppKit 和 libghostty 画。SSH 仍用系统的 `/usr/bin/ssh` 
 
 - 后台保留每个终端最近的输出。前端断开再来，报上自己看到哪里，只补后面的。
 - 读得慢的前端不拖累别人，积压过多就跳到最近的画面。只用在经网络的前端上；同一台 Mac 上的 carTerm 读得慢时让程序等着，和现在一样，内容一个字不少。
-- 前台是哪个程序、是不是在等密码：同一台 Mac 上，carTerm 用后台交给它的描述符自己查，不用消息（§23.8“第 2 步”）；经网络的前端到第 4 步再加。
+- 前台是哪个程序、是不是在等密码：同一台 Mac 上，carTerm 用后台交给它的描述符自己查，不用消息（§23.8“第 2 步”）；经网络的前端从标签页列表里得知（`secret`，§21.9；`whole`，§21.4）。
 - 内容可以在一个字中间断开：网页自己先解成文字再交给 xterm（2026-12-29 起，`screen.js`；直接给字节，xterm 会丢掉第二个字节是 `0x80` 的字，如“ 。 者）。
 - 打招呼时带版本号。不认识的字段忽略，后台至少认得前一个版本的前端：服务器上的后台可能比 Mac 上的旧。
 - 套接字只有本用户能打开（0600）。红色主机（§14.4）能不能写，由后台判断。
@@ -2847,7 +2957,7 @@ Mac 端继续用 AppKit 和 libghostty 画。SSH 仍用系统的 `/usr/bin/ssh` 
 ### 23.6 启动、更新、出错
 
 - **启动**：第一次要开终端时由 carTerm 启动，自成会话。每个用户一个。
-- **更新 carTerm**：程序都在后台，不受影响，不再需要 §20.3 的交接。
+- **更新 carTerm**：程序都在后台，不受影响；屏幕、时间和标签页仍走 §20.3 的交接（§23.8“第 2 步”）。
 - **更新后台自己**：原地换成新程序（`exec`），进程号不变，手里的描述符和子进程都还是自己的，状态写进一块内存带过去。
 - **后台崩溃**：程序不断。carTerm 开着时，它手里有每个终端描述符的副本，接着自己读写；carTerm 不在时，保管进程（§20.2）拿着同样的描述符，下次打开按 §20 接回，只是少了那段时间里的输出。保管进程的消息格式不变。
 - **权限**：由谁启动程序，决定系统把权限算在谁头上。**[已核实 2026-12-29，S9]** 后台放在 app 包里、由 app 启动时，算在 app 头上；app 退出后、后台原地换成新程序后、app 换成新版后都不变，不会多出授权请求。真的给过权限之后读文件、连本地网络，第 2 步用 carTerm 再确认一次。
@@ -2862,17 +2972,17 @@ Mac 上的 carTerm ──ssh──┐
 手机、网页 ──Tailscale──┘
 ```
 
-**放上去**
+**部署**（到一台机器上的后台，0.20.0 起另见 §23.14）
 
-- 在一台主机的连接设置里打开“断线后程序继续运行”，默认关。第一次先问，同意后把程序放到服务器的 `~/.carterm/bin/`（x86-64 或 ARM，约 6 MB），经现有的连接传，不用管理员权限。~~app 里带着两种的压缩包，共约 5 MB~~（0.17.0 起单独发布，见下一条）。
+- 在机器的设置 ▸ 启动里打开“断线后程序继续运行”，默认关（0.16 起收进了“后台”，0.20.0 按机器重新放出来，§23.14）。第一次先问，同意后把程序放到服务器的 `~/.carterm/bin/`（x86-64 或 ARM，约 8 MB），经现有的连接传，不用管理员权限。~~app 里带着两种的压缩包，共约 5 MB~~（0.17.0 起单独发布，见下一条）。
 - **给服务器用的程序单独发布，用到时才下载**（2026-12-30 作者：“没有做安装包的拆分，导致现在的程序体积十分之大”）。0.16.0 把两种都放在 app 里：dmg 12.1 → 17.5 MB，从上一版更新 0.8 → 6.3 MB，而多数人用不到。
   - 两个压缩包是 GitHub 发布页上单独的文件（`carterm-service-linux-x86_64.gz`、`…-aarch64.gz`）。app 里只有一张清单（`Resources/servers/list`）：后台的编号、每个文件的大小和 SHA-256、本版本的下载地址。清单在 app 的签名之内，所以下载来的只要和清单对得上就可信，不另加签名。
   - 往服务器上放之前，Mac 只下载那台要的那一个（约 2.5 MB），核对后留在 `~/Library/Caches/…/servers/`，旧版本的删掉。断了接着下，自己重试 5 次；还不行就说明原因，可以再试，也可以自己用浏览器下载再选那个文件（Safari 会自动解压，解压过的也认）。
-  - 用户点“放过去”时，下载超过 0.4 秒才出现进度，可以取消。carTerm 更新以后换新版：在后台下载，不挡任何操作，没下完时服务器上的旧后台照常用；下不来就在“后台”标记里写明，下次连上再试。
+  - 用户点“部署”时，下载超过 0.4 秒才出现进度，可以取消。carTerm 更新以后换新版：在后台下载，不挡任何操作，没下完时服务器上的旧后台照常用；下不来就在“后台”标记里写明，下次连上再试。
   - 本机构建（没有更新地址，§9.9）没有发布页可下，两个程序照旧放在 app 里，不联网也能用。
   - 发布时 `Scripts/dist/server-files.sh` 核对清单与要上传的文件一致、app 里没有夹带，不一致就不发。
   - **[实测 2026-12-30]** 按发布的方式打包：dmg 17.5 → 12.5 MB，app 28.8 → 23.8 MB，从 0.16.0 更新 0.56 MB（ad-hoc 签名，正式签名后略有出入）。自检 `-selfTest download`（本机的假服务器：慢、下到一半断两次、404、内容不对、一直不应答；手动选解压过的文件）和 `-selfTest newer`（debian_NAS 的临时文件夹：服务器上是旧版，新版下不来、正在下、换上去，里面的程序一直在跑，输出不缺）通过；换机器的全套（`-selfTest hub`）改为先下载，通过。从真实的发布页下载一个 6.3 MB 的文件 0.6 秒。
-- 关掉开关时问是否一并删除（`carterm-service remove`：先结束它保管的程序，再按文件名逐个删，文件夹空了才去掉）。
+- 关掉开关时不问，等上面没有这台 Mac 的东西在跑时自己删除（`carterm-service leave`，别的 Mac 也在用的不删；整个删除是 `remove`：先结束它保管的程序，再按文件名逐个删，文件夹空了才去掉）。
 - 新版 carTerm 连上时，后台原地换成新版，程序不断；那边已经是更新的版本（另一台 Mac 放的）就不动。放上去的文件先在那台机器上运行一次 `--build`，跑得起来才换进去。
 - 程序放在 `~/.carterm/bin/`，每台机器自己的东西（套接字、日志、设置）在 `~/.carterm/<机器名>/`：几台服务器可能共用一个家目录。
 - 不是 Linux、不是这两种处理器、家目录不许运行程序、systemd 设成了退出登录就结束所有程序（`KillUserProcesses=yes`）而又没有自己的用户服务可用：照实说原因，标签页照常用，只是断线后不保留。
@@ -2887,10 +2997,10 @@ Mac 上的 carTerm ──ssh──┐
 - 同一个终端同时只在一处显示：在另一台 Mac 上打开，这边显示“这个终端已在别处接着用”（ssh 退出状态 253），不自动重连，关掉这个标签页也不会结束那边的程序；点“重新连接”就接回来。
 - 连着的一方超过 15 秒收不下数据（网断了但还没发现），后台先断开它，程序不会被堵住。
 - 只读地看文件的标签页不经过后台：它不会在下次打开时恢复。
-- 设备上在这台服务器开的标签页不会自己冒到 Mac 上；这台主机的右键菜单“还在服务器上运行的”里列着，点了才打开。
+- 设备上在这台服务器开的标签页不会自己冒到 Mac 上；这台机器的菜单和“窗口”菜单的“还在运行”里列着，点了才打开。
 - 终端里的环境是第一次打开时的。`SSH_AUTH_SOCK` 重连后会换，后台给它一个固定的位置，每次接上时指到新的。
 
-**手机和网页上**
+**手机和网页上**（当时的样子；下面那个开关后来并进了“后台”（§23.11），0.20.0 起标签页合成一个列表，设备用自己的一对钥匙，§23.14）
 
 - 仍是同一个网页应用，左上角多一个选择：在哪台机器上。每台机器各有自己的标签页列表，不合并。选了 debian_NAS，网页就直接和它说话，不经过 Mac；Mac 关着，网页从设备上的缓存打开（`sw.js` 已经这样做），照样能连。
 - 不用再配对一次：和 Mac 配对过的设备都能进。Mac 给每台设备、每台服务器各算一把钥匙，经 ssh 只把钥匙的哈希交给那台后台，钥匙本身由 Mac 的网页告诉那台设备（消息 `machines`，和标签页列表走同一条连接），设备记住，以后不再需要 Mac。在 Mac 上移除一台设备，下次连上服务器时那边也移除。
@@ -2898,7 +3008,7 @@ Mac 上的 carTerm ──ssh──┐
 - 要那台服务器上有 Tailscale，并由管理员执行一次 `sudo tailscale set --operator=$USER`；没有的，照旧经 Mac 连。开关写在连接设置里：“手机和网页直接连这台服务器”，与上一个分开，默认关；只打开这一个也行，那时 Mac 上的标签页照旧直接用 ssh 的 shell。
 - 服务器重启后，打开了这个开关的才自己启动：在用户的 crontab 里加一行 `@reboot`，先说明，关掉就去掉。重启前的程序不会回来。（§23.12 起有 systemd 用户服务的机器经它启动，没有的才写 crontab。）
 
-**网页怎么直接连（2026-12-30 定）**
+**网页怎么直接连（2026-12-30 定；0.16.0 起每个后台自己也发网页文件，0.20.0 起钥匙和通行证见 §23.14）**
 
 - 网页始终是 Mac 发给设备的那一份（同一个来源、同一个主屏幕图标），只是 WebSocket 和 `/api/…` 改到服务器的 `https://….ts.net`。服务器的后台不发网页文件，别的地址一律 404。
 - 跨来源时浏览器不带 cookie，所以钥匙由网页自己带：WebSocket 放在子协议里（`carterm, <钥匙>`，回答 `carterm`），其余放在 `Authorization` 里；图片先取下来再显示（`blob:`）。别的网页没有钥匙，浏览器也不会替它带上，所以后台不挑来源；`Host` 照旧核对，防 DNS 重绑定。Mac 的网页只多允许连 `*.ts.net`（CSP）。
@@ -2913,7 +3023,7 @@ Mac 上的 carTerm ──ssh──┐
 - 服务器上不带图片库：PNG、JPEG、GIF、WebP 原样发给设备（最大 20 MB），不先缩小；PDF、HEIC 见 §23.13 第 1 步。
 - 没保存的草稿放在 `~/.carterm/<机器名>/drafts/`，30 天后删，与 Mac 上的草稿分开。
 - 网页上的标签页就是后台保管的终端：ssh 会话开的都列出来，不用 app 逐个告诉它。有 ssh 会话显示着的终端按 Mac 的大小，设备只看、不改；设备上开的按设备的大小，被 Mac 打开后改按 Mac 的，Mac 走了再按设备的。
-- 名字、配色、着色规则、界面文字仍由 app 交给它，写在 `~/.carterm/<机器名>/service.json`，格式与 Mac 上的相同。
+- 名字、配色、着色规则、界面文字原来由 app 交给它，§23.12 起由后台自己算出，写在 `~/.carterm/<机器名>/service.json`，格式与 Mac 上的相同。
 - Linux 版多两个静态链接的库：fancy-regex（着色，MIT）和 zlib（压缩，与 macOS 自带的是同一个，zlib 许可证）。Mac 版不变。
 - 与 Mac 上不同：Linux 上不管睡眠；日志写在 `~/.carterm/<机器名>/service.log`。
 - 几台设备同时变动时，`service.json` 排队写，否则几个线程会争同一个临时文件。原地更新后，新版收走旧版留下的子进程（`tailscale` 那一行），不留僵尸进程。
@@ -2952,11 +3062,11 @@ Mac 上的 carTerm ──ssh──┐
 
 **第 2 步：终端进后台（2026-12-29 作者同意范围）**
 
-`carterm-service`：Rust 写的后台，源码在 `Service/`，放在 app 包的 `Contents/Helpers/`，套接字 `~/.carterm/service`（0600；Debug 版、演示模式用各自的）。设置 ▸ 通用里的开关“退出时可以让正在运行的程序留在后台”，默认关；关着时不启动后台，和以前完全一样。
+`carterm-service`：Rust 写的后台，源码在 `Service/`，放在 app 包的 `Contents/Helpers/`，套接字 `~/.carterm/service`（0600；Debug 版、演示模式用各自的）。原来有一个默认关的开关（设置 ▸ 通用里的“退出时可以让正在运行的程序留在后台”），0.16.0 去掉，终端一律经后台启动（§23.11）。
 
 - **谁做什么**。每个终端一条连接。程序由后台启动，输出由后台读，经连接交给 carTerm；改大小也经连接（后台里的终端内核要同时改）。后台把终端主端描述符的一个副本交给 carTerm，**打字、前台是哪个程序、是不是在等密码，都直接用它**，不绕后台：少走一道，主线程也不会等后台。
 - **着色、触发器、时间、tmux、经终端传文件**都不动，仍在 carTerm 里、排在收到字节之后。触发器用的是 macOS 自带的正则，搬进 Rust 后用户写的规则可能失效；第 3 步网页需要时再搬。
-- **⌘Q**。有程序在跑时问“留在后台”（默认）、“全部结束”、“取消”；关了“关闭前确认”的直接留下。留下时走 §20.3 的交接：屏幕、时间、标签写给下一次运行，并告诉后台“我看到第几个字节”。由 carTerm 自己启动的程序（开关打开之前的、后台出错之后的）这时把描述符交给后台。注销、关机不留。不是标签的一律像平时退出那样结束：tmux 集成的连接（会话在 tmux 服务端，开着连接会一直限制窗口的大小）、刚关掉还能撤回的标签。
+- **⌘Q**。有程序在跑时问“留着”（默认）、“全部结束”、“取消”；关了“关闭前确认”的直接留下。留下时走 §20.3 的交接：屏幕、时间、标签写给下一次运行，并告诉后台“我看到第几个字节”。由 carTerm 自己启动的程序（开关打开之前的、后台出错之后的）这时把描述符交给后台。注销、关机不留。不是标签的一律像平时退出那样结束：tmux 集成的连接（会话在 tmux 服务端，开着连接会一直限制窗口的大小）、刚关掉还能撤回的标签。
 - **离开期间**。后台接着读，从“看到第几个字节”起原样留着，最多 8 MB；同时喂给终端内核，由它回答程序的提问（颜色、字格大小用离开时的）；每秒最多记一次“写到第几行”，给时间列用。
 - **回来**。先放离开时的屏幕，再放这段时间的输出：照常着色，但不响铃、不发通知、不碰剪贴板、不再回答提问，时间是当时的。超过 8 MB，或者 carTerm 是崩溃的（没有交接），就改用内核里的整幅画面，历史不丢，时间不明。只有最后 1 MB 着色：着色比终端读字节慢得多，几 MB 全部着色要好几秒。离开期间结束了的程序，标签回来后与平时一样处理（§13“exit 后自动关闭标签”）。
 - **整幅画面里补三样**，终端内核导出的内容里没有：标题；shell 停在提示符时，提示符各行的标记（改变宽度时终端靠它清掉旧提示符，§4.4）；程序设过的光标形状。单元测试在 Rust 里（`Service/build.sh test`）：在任意位置截断，“画面＋其余输出”与一次写完的结果逐项相同。
@@ -2964,7 +3074,7 @@ Mac 上的 carTerm ──ssh──┐
 - **出错**。后台起不来、不答话（2 秒）、版本不认识，都改由 carTerm 自己启动程序，只记日志。后台内部出错一律整个退出，不留半好半坏的状态：接回去的路只有上面那一条。
 - **没有程序、也没有连接时**，后台自己退出。
 - **[实测 2026-12-29]** 直连与经后台对比（同一个优化过的构建，各两遍）：打字回显都是 1.7–1.8 ms；20 万行输出 0.18–0.23 秒与 0.21–0.25 秒；像 agent 那样重画时 app 的 CPU 8.1–8.9% 与 7.2–7.5%，在误差之内。后台平时占 6–12 MB（含一个 5 万行历史的终端，两秒没有输出就压缩），刷屏的瞬间到 80 MB。
-- **构建**。`make service`：终端内核按固定的提交取源码、用 Zig 编译一次后留着，再用 cargo 编译后台。没有 Rust 或 Zig 时照样能构建 carTerm，只是没有这个开关；打包发布时必须有。
+- **构建**。`make service`：终端内核按固定的提交取源码、用 Zig 编译一次后留着，再用 cargo 编译后台。没有 Rust 或 Zig 时照样能构建 carTerm，只是退出时留不下程序，也没有网页访问；打包发布时必须有。
 
 **第 3 步：网页由后台提供（2026-12-29 作者同意开始）**
 
@@ -2982,7 +3092,7 @@ Mac 上的 carTerm ──ssh──┐
 - **断网重连只补漏掉的**。连接断了以后，后台把这台设备的位置留 3 分钟，没确认收到的消息也留着（最多 2 MB）；设备带着编号和“收到第几条”回来，从那里接着发，网页不重画。超过时间、换了后台、留不下的，照旧重新取画面。两种模式用同一套。
 - **⌘Q 时**开着这个开关、又没有程序在跑，也照样把标签留下（不问），手机上看到的和退出前一样；选“全部结束”的，网页上只剩主机和“新开终端”。
 - **登录时启动**。打开开关时 carTerm 在 `~/Library/LaunchAgents` 里写一个 `dev.carterm.CarTerm.web.plist`（macOS 会通知“已添加后台项目”），关掉就删；每次启动核对一遍，app 换了位置就改写。Debug 版和演示模式不写。用户在系统设置的登录项里关掉它时，设置页照实说（`SMAppService.statusForLegacyPlist`）。不用 `SMAppService` 登记：0.14.1 用的是它，在作者的 Mac 上被拒（Operation not permitted）**[实测，2026-12-29]**。macOS 按应用标识只留一条后台项目记录，那一条从 2026-11-23 起记的是 Debug 版和它当时的 cdhash，签名与安装的这份对不上；删掉 Debug 版再登记，记录也不更新。自己放文件不经过这条记录；代价是直接把 app 扔进废纸篓时文件会留下，指向不存在的程序，登录时什么也不发生。**[实测，2026-12-29，作者的 Mac 真的重启]** 登录后约半分钟 macOS 运行这个文件，2 秒后网页经 Tailscale 就绪，端口不变；24 秒后打开 carTerm，它直接接上这个后台；其中程序的授权记在 carTerm 名下，读“文稿”不再询问。**`ProcessType` 必须是 `Interactive`**（与 app 相同，不限速）：那次用的是 `Background`，macOS 的限速由后台传给了标签页里的一切，优先级 4（正常 31 以上），同样的计算 0.07 秒变 0.46 秒，睡 10 毫秒变 80 毫秒，进程自己用 `taskpolicy -B` 也摆脱不了。macOS 登录时运行一次 `CarTerm --at-login`：按 `service.json` 启动后台（换上这次登录的 `SSH_AUTH_SOCK`）就退出，不出现 carTerm 的图标。由 carTerm 自己的程序去启动，是为了让权限仍算在 carTerm 头上（S9）。carTerm 与它同时启动时，用 `~/.carterm` 目录上的锁排队，只会有一个后台。开关打开时，后台在没有终端也没有连接时也不退出。
-- **打开这个开关，会一起打开“退出时可以让正在运行的程序留在后台”**，否则 carTerm 退出后网页上什么也没有；之后可以单独关掉。
+- 打开这个开关原来会一起打开“退出时可以让正在运行的程序留在后台”；那个开关 0.16.0 已去掉（§23.11），现在只打开它自己。
 - **哈希**：握手和配对要的 SHA-1、SHA-256 用 macOS 自带的 CommonCrypto（在系统库里），压缩用系统的 zlib，不引入库。Linux 上哈希自己写，zlib 静态链接（§23.7）。
 - **出错**：网页部分出错与终端一样，后台整个退出，由 carTerm 重新启动它；carTerm 自己的程序不受影响。
 - **占用 [实测，2026-12-29]**：开着开关、carTerm 已退出、四个终端：内存 21 MB；有设备在看而没有输出时 10 秒用 0.02 秒 CPU，没有设备时是 0。35.8 MB 的文本 0.67 秒过完，200 万行的 `seq` 1.8 秒；五万行历史时内存 48–56 MB。
@@ -2997,8 +3107,8 @@ Mac 上的 carTerm ──ssh──┐
 | 3 网页由后台提供（已完成 2026-12-29，待作者验收，§23.8；`docs/milestones/M10-report.md`） | 网页服务、配对、压缩 | 打开开关后，carTerm 不开也能从网页连 |
 | 4 Linux 版（已完成 2026-12-30，待作者验收，§23.7；`docs/spikes/S10-report.md`、`docs/milestones/M12-report.md`） | §23.7，两件事一次做完 | 服务器上断线不丢；Mac 关着，网页也能连服务器 |
 | 4b 后台在一台机器上（已完成，随 0.16.0 于 2026-12-30 定版，待作者验收，§23.11；`docs/milestones/M13-report.md`） | 机器列表、统一的设置、后台可以换地方；与第 4 步一起发布 | 一处看清会话在哪；想让它们不随 Mac 关机断开，就把后台放到常开的机器上 |
-| 4c 配置归后台、4d Linux 发行版、4e WSL2（2026-12-30 作者定方向，还没开始，§23.12） | 机器列表和设置由后台保管；一条命令在 Linux 上装好，不需要 Mac | 没有 Mac 也能用；在哪里改机器，别处都跟着变 |
-| 5 其余功能 | 文件、Git、端口转发、AI 接口，依次搬 | 网页上陆续有文件和 Git（原 §22.8 的第 3、4 步） |
+| 4c 配置归后台、4d Linux 发行版（随 0.17.0 发布，§23.12）、4e WSL2（随 0.18.0 发布，§23.13），待作者验收 | 机器列表和设置由后台保管；一条命令在 Linux 上装好，不需要 Mac | 没有 Mac 也能用；在哪里改机器，别处都跟着变 |
+| 5 其余功能（文件、Git、端口已随 0.15.0、0.18.1、0.18.2 发布，待作者验收；AI 接口未做） | 文件、Git、端口转发、AI 接口，依次搬 | 网页上陆续有文件和 Git（原 §22.8 的第 3、4 步） |
 
 2026-12-29 作者定：第 5 步里的**文件提前，排在第 4 步（Linux 版）之前**。作者的期望：文件不必存到手机上，在网页里临时看、临时改，改完存回电脑。范围和样子见 §22.11，作者已同意。第一版 2026-12-30 完成，待作者验收（`docs/milestones/M11-report.md`）。
 
@@ -3015,7 +3125,7 @@ Mac 上的 carTerm ──ssh──┐
 - **Mac**：打开就接着用；查目录、解析 Git、传文件不占用界面；§20 里“更新后接回”的那套代码可以删掉。
 - **网页**：断网重连只补漏掉的，不整页重画；更早的内容由后台给，按设备的宽度折行；三种布局共用一套底层，重点仍是装成应用的电脑版（§22.10）。
 
-### 23.11 后台在一台机器上（2026-12-30 作者定；以后改成每台一个、连成一片，见 §23.14）
+### 23.11 后台在一台机器上（2026-12-30 作者定；0.20.0 起改成每台一个、连成一片，“只有一个”“换到别的机器”“停止…”和网页由哪台提供，都以 §23.14 为准）
 
 作者：“mac 并不特殊，说到底它也只是服务器的一种”；“后台所在的那台机器确实要特殊一点……大方承认我们的后台服务部署在了某台机器上，关了这台机器所有会话就掉了”。取代 §23.7 里给用户看的那两个开关；§23.7 的机制（放程序、断线接回、原地更新、网页直连）照用。
 
@@ -3031,7 +3141,7 @@ Mac 上的 carTerm ──ssh──┐
 - 右侧“会话”面板改叫**机器**。每行：记号、名字、地址、上面的会话数。这台 Mac 是普通的一行，也能标颜色、有设置。后台所在的那一行有“后台”标记，点它看：管着几个会话、开了多久、换到别的机器、停止。
 - **点标签上的记号**弹出这台机器的菜单：新标签页、文件、设置、还在运行的、换一台机器。聚焦模式里不用开面板。“后台的窗口”“设备上开的标签页”“还在服务器上运行的”并进“还在运行”。标签栏不动，机器和标签页不合成一个列表。
 - **机器的设置**只有一个窗口，三页：连接（地址、备用地址、用户、密码、密钥、跳板机、代理；这台 Mac 没有这一页）、外观（颜色、配色、字体）、启动（命令、tmux、语言）。取代“编辑连接”和“会话设置”。来自 `~/.ssh/config` 的，地址这几项只显示，改要到那个文件里。
-- **⌘Q**：有程序在跑时问一次，“留着”（默认）、“全部结束”、“取消”；没有就直接退出。“退出时可以让正在运行的程序留在后台”“断线后程序继续运行”“手机和网页直接连这台服务器”三个开关都去掉。后台不在这台 Mac 时，它保管的会话不算在内，也不问。
+- **⌘Q**：有程序在跑时问一次，“留着”（默认）、“全部结束”、“取消”；没有就直接退出。“退出时可以让正在运行的程序留在后台”“断线后程序继续运行”“手机和网页直接连这台服务器”三个开关都去掉（中间那个 0.20.0 又按机器放了出来，§23.14）。后台不在这台 Mac 时，它保管的会话不算在内，也不问。
 - **手机和网页**：最上面写着后台在哪台机器、通不通；连不上时说明会话可能已经断开。“主机”一节改叫“机器”，和 Mac 上是同一份。
 
 **后台放到服务器上时**
@@ -3046,7 +3156,7 @@ Mac 上的 carTerm ──ssh──┐
 **第 1 块怎么实现的（2026-12-30）**
 
 - 前文各节里的“会话面板”“编辑连接”“会话设置”，现在是机器面板和机器的设置（`MachineSettings.swift`）；面板、菜单、设置都按 `Machines` 的键认机器，这台 Mac 的键是 `SettingsStore.localBookmarksKey`，设置文件里写作 `this Mac`。
-- `Hub`：后台在哪台机器。记在这台 Mac 上（`serviceOn`），**不进设置文件**：别人给的文件不能往服务器上放程序。
+- `Hub`：后台在哪台机器。记在这台 Mac 上（原来是 `serviceOn`；0.20.0 起记几台，`linkedServices`），**不进设置文件**：别人给的文件不能往服务器上放程序。
 - 会话数 = 在这台机器上的标签页（各窗口、收起的窗口、设备上开的），加上服务器替它留着、这里没有标签页的。“还在运行”只列没有窗口显示着的，右边写跑了多久。
 - 记号的菜单只在**最前面的标签**上弹出；后面的标签，点记号就是切过去。按着记号照样能拖动标签。
 - 弹出的菜单在这版 macOS 上不画图片，记号用 ●■◆▲ 四个字符加颜色。
@@ -3088,7 +3198,7 @@ Mac 上的 carTerm ──ssh──┐
 2. 后台换地方：放上去、生成密钥、从那里登录别的机器、网页由它提供、连不上时的说明。
 3. Mac 关着时，手机上看别的机器的文件。
 
-### 23.12 独立的 Linux 发行版（2026-12-30 作者定方向；除 WSL2 外已实现，见 [M14 报告](milestones/M14-report.md)）
+### 23.12 独立的 Linux 发行版（2026-12-30 作者定方向；已实现，WSL2 在 §23.13，见 [M14 报告](milestones/M14-report.md)）
 
 作者：“后面我们肯定是要进一步做成多平台的……至少最近得有 Linux 发行版才对，也就是直接安装时就把后台给放在 Linux 上的那种”。作者确认了两点：**Linux 发行版就是后台加网页，不做原生窗口**；**机器列表和设置以后归后台所有，在哪里改，别处都跟着变**。
 
@@ -3106,18 +3216,18 @@ Mac 上的 carTerm ──ssh──┐
 | 归后台，各处一致 | 归每台设备自己 |
 |---|---|
 | 有哪些机器：名字、地址、备用地址、用户、端口、跳板机 | 标签页的顺序、分屏、工作区、窗口和面板的大小 |
-| 每台机器的颜色、配色、字体、启动时做什么 | 字号、快捷键、界面语言 |
-| 网页默认的配色 | Mac 到那台机器怎么走：私钥文件、代理、钥匙串里的密码、端口转发 |
+| 每台机器的颜色、启动时做什么（配色、字体 0.21.0 起归各台设备，§23.14） | 字号、快捷键、界面语言 |
+| ~~网页默认的配色~~（0.21.0 起归各台设备，§23.14） | Mac 到那台机器怎么走：私钥文件、代理、钥匙串里的密码、端口转发 |
 | 收藏的目录 | 这台 Mac 自己的设置（颜色、启动命令） |
 | 配对过的设备 | AI 能不能操作服务器、要不要先问（§14.4） |
 
-触发器、快捷命令、配置方案第一版仍只在 Mac 上；机器用了配置方案的，交给后台的是算好的配色和字体，和现在一样。
+触发器、快捷命令、配置方案第一版仍只在 Mac 上；机器用了配置方案的，原来交给后台算好的配色和字体，0.21.0 起不交（§23.14）。
 
 - **存在哪里**：后台那台机器的 `~/.config/carterm/`，格式就是 §16.4 的 `hosts.json` 和 `settings.json`，可以手改，也可以放进 git。Rust 里照 §16.4 的规矩再写一份（只动改了的那一行，保留注释和不认识的项），例子由 Swift 的测试生成，和 `links.json`、`said.json` 一样。
-- **两边都改了**：内容带一个版本号。改的时候说明是在哪一版上改的，后台那边已经更新了就退回，由改的那一方按项合并后再交（§16.4 的三方合并）。Mac 记着上次一致时的内容，没连上时照常能改，连上后再合。
+- **两边都改了**（机器列表 0.21.0 起改按 §23.14“机器列表怎么同步”）：内容带一个版本号。改的时候说明是在哪一版上改的，后台那边已经更新了就退回，由改的那一方按项合并后再交（§16.4 的三方合并）。Mac 记着上次一致时的内容，没连上时照常能改，连上后再合。
 - **后台在这台 Mac 上时**：设置仍由 app 保管，和现在一样，不搬家；app 不能等后台起来了才知道自己长什么样。网页上改机器要 carTerm 开着。
 - **`~/.ssh/config` 里的机器**：谁的文件，谁只读地列出来，地址这几项到那个文件里改。Mac 把自己的交给后台，后台那台机器自己的也列出来。
-- **同名**：名字、地址、用户、端口都一样的算同一台；名字一样而地址不同的，后台原有的保留名字，后来的在后台写成“名字@哪台 Mac”；后台原有的那台到了 Mac 上写成“名字@哪台后台”。
+- **同名**（0.21.0 起让出名字的写成“名字@新建它的那个后台”，§23.14）：名字、地址、用户、端口都一样的算同一台；名字一样而地址不同的，后台原有的保留名字，后来的在后台写成“名字@哪台 Mac”；后台原有的那台到了 Mac 上写成“名字@哪台后台”。
 - **后台说的，Mac 不全信**：能进后台的人不应该因此能在 Mac 上执行东西。自定义代理命令、这台 Mac 自己的启动命令、AI 的权限从不接受后台来的；红色机器在网页上只能看，后台说某台机器不再是红色时，Mac 先问。
 
 **后台怎么登录别的机器**
@@ -3144,7 +3254,7 @@ Mac 上的 carTerm ──ssh──┐
 - **别的设备**：Tailscale，和现在一样。没有 Tailscale 的电脑可以用 `ssh -L` 转发到自己的 `localhost`。
 - 不开放局域网里不加密的 `http://`：终端的内容和密码会明着走，浏览器也不让这样的网页装成应用。
 
-**Mac 怎么接上来**
+**Mac 怎么接上来**（0.20.0 起“换到别的机器…”是“添加后台…”，“停止…”和“不再用它…”合成“移除…”，合并前的预览去掉，§23.14）
 
 - “后台”标记 → **换到别的机器…**：选的那台已经装了后台时，面板改为“接到 X 上的后台？”（`HubJoin`）：写明那边有几个会话、另有几台 Mac 在用，再列出“从那边加进来”和“从这台 Mac 交过去”的机器，点“接上去”才合并。没装的照旧“放过去”。只看不接时，那边什么都不记。
 - 接上去之后，那边用自己的密钥本来就能登录的机器直接算“能登录”，会话由它保管；其余的照旧由这台 Mac 连，要交给它在“能登录的机器…”里勾。红色主机不自动算进去。
@@ -3170,9 +3280,9 @@ Mac 上的 carTerm ──ssh──┐
 - **配对过的设备**：列出、移除、显示配对另一台要用的数字。
 - **后台**：在哪台机器上、几个会话、版本。在 Linux 上还有检查更新、停止并移除（先写明会结束几个会话，机器列表和设置留着）；在 Mac 上这两件事在 Mac 上做。
 
-消息（都带 `n`，答复里是同一个 `n`；做不成时有 `why`）：`machine`（一台机器在 `hosts.json` 里的那一项，外加哪些能改）、`keep`（`name`、`was`、`set`：改了的项，`null` 是去掉）、`drop`、`settings`、`set`（`what`：`theme`、`part`、`code`、`login`、`check`、`update`、`stop`）。
+消息（都带 `n`，答复里是同一个 `n`；做不成时有 `why`）：`machine`（一台机器在 `hosts.json` 里的那一项，外加哪些能改）、`keep`（`name`、`was`、`set`：改了的项，`null` 是去掉）、`drop`、`settings`、`set`（`what`：`part`、`code`、`login`、`check`、`update`、`stop`）。
 
-Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
+Git、端口后来已做（§22.12），AI 接口还没有，照旧是第 5 步。
 
 **Windows**
 
@@ -3180,24 +3290,24 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 **做法（2026-12-30 定）**
 
-- **后台自己算出一切**：读 `~/.config/carterm/` 的两个文件和自己的 `~/.ssh/config`，得出机器列表、配色、怎么登录。Mac 不再写好整套交过去，只交三样：自己这一行（地址和标记，`page on`）、机器列表、自己认识的主机公钥（后两样是 `settings put`）。文件的修改时间变了就重新读，手改也立刻生效。
-- **自带的东西**：七套配色、标记的颜色、着色规则、几段在别的机器上运行的脚本，由 app 导出成 `Service/src/kit.json`（`make service-kit`，22 KB）编进后台；`make dist` 发现它旧了就停下。
+- **后台自己算出一切**：读 `~/.config/carterm/` 的两个文件和自己的 `~/.ssh/config`，得出机器列表、配色、怎么登录。Mac 不再写好整套交过去，只交三样：自己这一行（地址和标记，`page on`）、自己认识的主机公钥（`settings put`）、机器列表（0.21.0 起经 `link machines`，§23.14）。文件的修改时间变了就重新读，手改也立刻生效。
+- **自带的东西**：七套配色、标记的颜色、着色规则、几段在别的机器上运行的脚本，由 app 导出成 `Service/src/kit.json`（`make service-kit`，现在 37 KB）编进后台；`make dist` 发现它旧了就停下。
 - **版本号**是文件内容的哈希，不另存。改的时候带上自己看过的那一版，对不上就退回。
-- **Mac 怎么合并**（`SharedMachines`）：`carterm-service settings` 取来两个文件、那台机器 `~/.ssh/config` 里的机器（只有地址）和公钥；和上次一致时的内容三方合并，两边各写自己变了的那几项。连上后台、Mac 上改了机器、切回 carTerm（最多半分钟一次）时各做一次。后台说某台不再是红色、或改了连上后运行的命令，先列出来问：“也改”或“都改回去”；没人回答就两边都不动。
-- **Mac 交出去的**：名字、地址、用户、端口、跳板机、颜色、配色、字体、启动时做什么。私钥文件、代理、端口转发、配置方案不交。Mac 的 `~/.ssh/config` 里的机器带一项 `from`，写着地址归谁的文件管。
-- **默认配色只从 Mac 到后台**：后台还没有时，或 Mac 上换了时写过去；网页上改的不会改变 Mac 的样子。
+- **Mac 怎么合并**（到 0.20.0 为止；0.21.0 起各个后台自己同步，见 §23.14“机器列表怎么同步”）：`carterm-service settings` 取来两个文件、那台机器 `~/.ssh/config` 里的机器（只有地址）和公钥；和上次一致时的内容三方合并，两边各写自己变了的那几项。连上后台、Mac 上改了机器、切回 carTerm（最多半分钟一次）时各做一次。后台说某台不再是红色、或改了连上后运行的命令，先列出来问：“也改”或“都改回去”；没人回答就两边都不动。
+- **Mac 交出去的**：名字、地址、备用地址、用户、端口、跳板机、颜色、启动时做什么、收藏的目录（配色、字体 0.21.0 起不交）。私钥文件、代理、端口转发、配置方案不交。Mac 的 `~/.ssh/config` 里的机器带一项 `from`，写着地址归谁的文件管。
+- **默认配色只从 Mac 到后台**（0.21.0 起去掉，配色归各台设备，§23.14）：后台还没有时，或 Mac 上换了时写过去；网页上改的不会改变 Mac 的样子。
 - **登录试的地址**：后台自己按 `alternates` 逐个试，Mac 不用再说用哪一个。
-- **`hosts.json` 里**：和 Mac 用同一种格式。后台用 `hostName`、`user`、`port`、`identityFile`、`proxyJump`、`alternates`、`color`、`theme`、`tmuxSession`、`remoteCommand`、`remoteLang`，其余的留着不动。带 `proxy` 的只在 Mac 上能用。名字和这台机器相同的那一项是它自己。`settings.json` 里多一项 `name`：这台机器叫什么，默认是主机名。
+- **`hosts.json` 里**：和 Mac 用同一种格式。后台用 `hostName`、`user`、`port`、`identityFile`、`proxyJump`、`alternates`、`color`、`tmuxSession`、`remoteCommand`、`remoteLang`，0.20.0 起还有 `keepsPrograms`，0.21.0 起有 `keeper`、`serviceId`，其余的留着不动。带 `proxy` 的只在 Mac 上能用。名字和这台机器相同的那一项是它自己。`settings.json` 里多一项 `name`：这台机器叫什么，默认是主机名。
 - **ssh 配置**：由后台写在 `~/.carterm/<主机名>/ssh/config`，每台机器一段，末尾 `Include ~/.ssh/config`；先用 carTerm 的密钥，再用用户默认位置的密钥。`known_hosts` 同时认用户自己的，新认下的只写进 carTerm 那份。
 - **文字**：后台只说代号（在等许可、出错、已断开……），由网页翻成设备的语言。`carterm` 主题深浅两套颜色都给，网页按设备的外观选，新开标签页时说明是哪一种，程序问起背景色时照这个答。
 - **端口**：默认 7788，被占了往后找，定下来就记住：装成应用的网页认地址。`localhost` 后面是哪个端口都接受，`ssh -L` 转到别的端口也能用。
 - **`carterm` 命令**：`~/.local/bin/carterm` 指向 `~/.carterm/bin/carterm-service`，按被叫的名字行事。第一次运行就是设置：说明会放什么、怎样自己启动，然后给出地址、二维码和数字。说中文还是英文看 `LANG`。
 - **用户服务**：`~/.config/systemd/user/carterm.service`，`Type=forking`，`ExecStart=… again`，出错退出后两秒重新启动；`OOMPolicy=continue`，否则一个程序因内存不够被系统结束，所有终端会一起结束。
 - **终端的环境**：从安装时的登录环境里只取 `HOME`、`USER`、`SHELL`、`LANG`、`XDG_RUNTIME_DIR` 等几项，`PATH` 用系统默认的，其余由登录 shell 自己设，和 sshd 给的一样；安装时终端里碰巧有的变量不会带进以后的每个标签。
-- **发布的文件**：`carterm-linux-<架构>.tar.gz`（程序、网页、字体）两个，`carterm-linux.txt` 写版本和两个包的 SHA-256，`carterm-linux.txt.sig` 是它的签名，`install.sh` 里直接写着版本和 SHA-256。
+- **发布的文件**：`carterm-linux-<架构>.tar.gz`（程序、网页、字体）两个，`carterm-linux.txt` 写版本和各个包（0.19.0 起连 Windows 的）的 SHA-256，`carterm-linux.txt.sig` 是它的签名，`install.sh` 里直接写着版本和 SHA-256。
 - **二维码**自己画（约 150 行，只要字节模式、版本 1–6、纠错级 L），用 macOS 自带的识别读回来核对过。
 
-**先做实验（S11），再动手**（2026-12-30：前三项已完成，都可行，见 [S11 报告](spikes/S11-report.md)；第 4 项等一台 Windows）
+**先做实验（S11），再动手**（2026-12-30：四项都已完成，都可行，见 [S11 报告](spikes/S11-report.md)）
 
 1. 没有管理员权限时 `enable-linger` 能不能用；退出登录、重启以后服务和程序各怎么样；`KillUserProcesses=yes` 的机器能不能因此支持。
 2. `ssh-keygen -Y verify` 在各发行版上有没有。
@@ -3334,15 +3444,15 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - “标签页可以不仅仅属于开启它的后台……除了后台这台机器上本身的终端，其他 ssh 连出去或者用其他方式连出去的页面，也应该可以在这台后台机器关机后，被还剩下的后台所使用……移除或者关闭其中一台后台机器时，应当可以选择是否在原后台上保留可以继续维持的标签页”。
 - “为什么还要通过后台之一转接另一个后台？我们的前端后端机器不都位于同一个 tailscale 网络里吗？感觉直连就好”，“按照直连改”。第一稿里一个后台替另一个转接、设备只接一个入口，都去掉了。
 
-**用词**（作者 2027-01-01：“拿走”这种词太俗，别人理解起来很怪，换专业的词）。界面和本章一律用：**添加**后台、**移除**后台或设备（原来写“拿走”）、标签页**迁移**到另一个后台（原来写“交出”“交给”）、由另一个后台**接管**（原来写“接手”）、被移除的后台**重新加入**（原来写“加回来”）；后台**部署**到一台机器上（原来写“放上去”）、这台 Mac **接入**一台已经有后台的机器（原来写“接上去”）、**通过网址添加**（原来写“用网址接上别的电脑”）、网页上把 Mac 的标签页从窗口里**移出**（原来写“拿掉”）、命令行和网页上**停止并移除**后台（原来写“停止并删掉”）。“保管”照旧。0.20.0 的界面和两份里程碑报告里还是旧词，界面随下一版改；§23.11 到 §23.13 里引的界面文字是当时的，没有逐处改。
+**用词**（作者 2027-01-01：“拿走”这种词太俗，别人理解起来很怪，换专业的词）。界面和本章一律用：**添加**后台、**移除**后台或设备（原来写“拿走”）、标签页**迁移**到另一个后台（原来写“交出”“交给”）、由另一个后台**接管**（原来写“接手”）、被移除的后台**重新加入**（原来写“加回来”）；后台**部署**到一台机器上（原来写“放上去”）、这台 Mac **接入**一台已经有后台的机器（原来写“接上去”）、**通过网址添加**（原来写“用网址接上别的电脑”）、网页上把 Mac 的标签页从窗口里**移出**（原来写“拿掉”）、命令行和网页上**停止并移除**后台（原来写“停止并删掉”）。“保管”照旧。0.20.0 的界面和两份里程碑报告里还是旧词，界面 0.21.0 已改；§23.11 到 §23.13 里引的界面文字是当时的，没有逐处改。
 
-到时取代 §23.11 的“后台只有一个”。模型、热插拔、互信认证、标签页由谁保管，作者都已同意；四张静态图（机器列表、标签栏里一台掉线、移除与关机前的那张表、手机）作者看过后同意，“断线后程序继续运行”按机器重新放出来也同意（“可以，开关也放出来，开始做实验吧”）。实验 S13 同日做完（`docs/spikes/S13-report.md`），五项都可行；名单的规则按实验改简单了（见“名单怎么保持一致”），它的一处后果（被移除的后台还能把别的成员移除）作者同日定了：“可以，就用现在的规则”。
+0.20.0 起取代 §23.11 的“后台只有一个”。模型、热插拔、互信认证、标签页由谁保管，作者都已同意；四张静态图（机器列表、标签栏里一台掉线、移除与关机前的那张表、手机）作者看过后同意，“断线后程序继续运行”按机器重新放出来也同意（“可以，开关也放出来，开始做实验吧”）。实验 S13 同日做完（`docs/spikes/S13-report.md`），五项都可行；名单的规则按实验改简单了（见“名单怎么保持一致”），它的一处后果（被移除的后台还能把别的成员移除）作者同日定了：“可以，就用现在的规则”。
 
 **模型**
 
 - **后台区**：每台装了 carTerm 的机器上有一个后台，合在一起对外是一个整体。各台地位相同，“换到别的机器”取消。
 - **成员只有一种身份**：各个后台，加上配对过的设备（手机、平板、别的电脑上的浏览器）。在网络里，就能看到并操作全部标签页。
-- **都在同一个 tailnet 里，一律直连**：屏幕同时直连每个在线的后台，标签页合成一个列表。网页连各台的 `https://….ts.net`（§23.7“网页怎么直接连”已有，现在一次连一台）；Mac 窗口接本机的后台，别的后台经 ssh 或网址连（§23.13）。没有入口，终端内容不经过第三台。
+- **都在同一个 tailnet 里，一律直连**：屏幕同时直连每个在线的后台，标签页合成一个列表。网页连各台的 `https://….ts.net`（做法出自 §23.7“网页怎么直接连”，0.20.0 起同时连各台）；Mac 窗口接本机的后台，别的后台经 ssh 或网址连（§23.13）。没有入口，终端内容不经过第三台。
 - **后台之间也直连**，只用来对齐名单、机器列表、设置和交接标签页。谁有 TLS 谁去连：Mac 和 Windows 用系统的；Linux 上的后台不带 TLS（§2），它主动去连时用系统里现成的 `openssl s_client` 当管子，连对方的 `https://….ts.net`：被连的一方什么都不用加，不多开端口；能 ssh 登录对方的也可以走 ssh；机器上没有 `openssl` 时照实说。这只在两头都是 Linux 时用得上。**[实测 S13]** tailnet 里的普通端口、ssh、`openssl s_client`、`tailscale nc` 四种在真实的 tailnet 上都通，来回一次都是网络本身的 4 到 5 毫秒，吞吐 25 MB/s 上下；`openssl s_client` 对证书的四种错法都拒绝。线接通后两个方向都能用。
 - **当成员的条件**：在 tailnet 里；是后台的，还要开得了 Tailscale 的 serve（浏览器只能连 `https://`；要 tailnet 打开 HTTPS 证书，Linux 上要管理员执行一次 `sudo tailscale set --operator=$USER`，§23.7）。做不到的机器当普通的 ssh 机器。
 - **不想让它看到全部的机器**（租来的、多人共用的服务器）不加进网络，照旧是普通的 ssh 机器，它的标签页由后台区里的一个后台保管。
@@ -3361,7 +3471,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 两件事分开：程序在哪台机器上运行，定了就不变；标签页由哪个后台保管，可以换。
 
 - **有后台的机器**：它上面的终端由它自己保管。它关机，这些程序就结束，和所有终端一样。
-- **普通的 ssh 机器**：标签页由一个能登录它的后台保管，那个后台开着到它的 ssh，留着画面和历史。新标签页默认归打开它的那一台：在 Mac 窗口里开，归这台 Mac；在网页上开，归这个网页来自的那个后台（它不在线时，归第一个能登录那台机器的后台）。机器的设置里可以指定一台常开的。
+- **普通的 ssh 机器**：标签页由一个能登录它的后台保管，那个后台开着到它的 ssh，留着画面和历史。新标签页默认归打开它的那一台：在 Mac 窗口里开，归这台 Mac；在网页上开，归这个网页来自的那个后台（它不在线时，归第一个能登录那台机器的后台）。在机器面板里右键 ▸ “标签页由谁保管”可以指定一台常开的。
 - **换手**：把一个标签页迁移到另一个后台保管。新的后台自己登录那台机器，用它自己的钥匙（§23.11“能登录的机器”那一套，逐台由用户同意后加公钥），或者在终端里输密码；从它那里够不着的照实说，不能迁移。迁移以后程序还在不在，看程序挂在哪里：
   - **挂在那台机器自己身上**，换手不丢东西，程序接着跑，画面和历史由那边给。两种情况：标签页开在 tmux 里（§15，或机器设置里的“接入 tmux 会话”）；那台机器打开了“断线后程序继续运行”（§23.7 的机制，同意后放一个小程序上去，由它拿着终端；0.16 起收进了“后台”，这里按机器重新放出来，默认关，在机器设置的“启动”里，一行说明：会在那台机器上放一个小程序（约 8 MB），由它拿着终端；同意时写的是约 6 MB，程序现在在 x86-64 上是 7.8 MB）。那个小程序就是 `carterm-service`，只保管它自己机器上的终端：没有钥匙和名单，不开端口，不连别人，只在成员登录过来时应答，所以它不算成员，看不到别的机器。**[实测 S13]** 两种都接着跑，接管的后台 0.5 到 0.8 秒显示出来，原来的后台突然死掉以后也一样能接。接入 tmux 用不带 `-d` 的 `attach-session`，原来的后台随后关掉自己的那个：带 `-d` 会把用户在别的终端里接着的客户端一起踢掉。
   - **直接挂在 ssh 上**（默认）：ssh 一断，那边的程序就结束。连接的密钥和那一头的终端都在原来那个 ssh 进程里，搬不到另一台机器上。换手就是新的后台重新登录，回到原来的目录；标签页的位置和名字不变，原来的画面和历史由原后台传过去（接回时用的同一种格式，§23.7），接在上面，中间一行灰字说明。**[实测 S13]** 后台留的 5 万行历史，画面最大约 5 MB（压缩后 0.3 MB），生成 0.15 秒，收下 0.02 秒；Mac 上的后台生成的，Linux 上的后台收得下。
@@ -3371,7 +3481,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
   - **移除一个后台，或者关它之前**：一张表，把它保管的标签页分成三类：它自己的终端、迁移后程序接着跑的、迁移后要重新登录的。后两类选迁移到哪个后台，或者不保留。移除时多一个选择：保留在它上面（它恢复独立运行，这些标签页照旧在它那里用）。
   - 没来得及（断电、直接关机）：它的标签页变灰。程序挂在对面的，在别的后台上“接管”；直接挂在 ssh 上的已经随连接结束，可以“在另一台上重新打开”：回到最后知道的目录，原来的画面在关掉的那台手里，拿不到。
 - **两边说法不一样时**：每个标签页记着由谁保管、换过几次手，次数大的算数，一样大比后台的编号。原来的后台回来发现已经迁移走了，就释放。
-- **符号 = 保管它的后台**（界面上叫记号，§23.11）。那台机器自己保管的（它有后台，或者打开了“断线后程序继续运行”）是它自己的符号；其余是保管它的那个后台的符号，文字照旧写那台机器的名字。换手以后符号跟着变。
+- **符号 = 保管它的后台**（界面上叫记号，§23.11）。那台机器有后台、自己保管的，是它自己的符号；其余（打开了“断线后程序继续运行”的也在内）是保管它的那个后台的符号，文字照旧写那台机器的名字。换手以后符号跟着变。
 
 **互信认证**
 
@@ -3380,15 +3490,15 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - **每条连线先互相验明身份**：双方各出一道随机题，对方用私钥签名作答，签的内容里带着双方的编号；验不过就断开。同一台电脑上抢了端口的别的用户，拿到的只有题目和一次性的签名。
 - 设备验过一次以后，那个后台发给它一张只在这个后台有效的通行证，之后的请求带通行证，不用每次签名；设备被移除时作废。
 - **加入**：在任意一个成员上显示六位数字，新成员输入；5 分钟内有效，最多错 5 次（和现在一样）。能用 ssh 登录过去的机器直接加，不用数字。
-- **移除**：在任意成员上做，对整个网络生效。移除时列出它带进来的成员，默认都留下（退役一台机器是常事，经它配对的手机不必重来）；机器是丢了的，把不认识的取消勾选。正在操作的这一台如果也是它带进来的，总是留下。
+- **移除**：在任意成员上做，对整个网络生效。移除时它带进来的后台一律留下，签名的这一台也在其中；它带进来的设备列出来，默认同时移除，取消勾选就留下（原来定的是默认都留下，见“还要和作者定的”）。
 - **不加加密库**（§2）：后台用系统自带的 OpenSSH 签名和验签（`ssh-keygen -Y sign`、`-Y verify`；更新包的签名已经这样核对，§23.12；Windows 版随带），设备用浏览器自带的。密钥用两边都认的一种（ECDSA P-256），和登录别的机器用的那把分开。
 - 传输的加密照旧由 Tailscale 或 ssh 负责，后台只听本机地址。
-- **为什么换成公钥**：手机配对一次，每个后台都能自己认出它，以后加进来的后台也不用设备再交什么；名单的每条改动，各台都能自己验出是谁做的。现在的做法（设备带一个密码来，后台只存它的 SHA-256；Mac 给每台设备、每台服务器各算一把钥匙，§23.7）要有一台来发钥匙，没有主次以后就没有这一台。
+- **为什么换成公钥**：手机配对一次，每个后台都能自己认出它，以后加进来的后台也不用设备再交什么；名单的每条改动，各台都能自己验出是谁做的。原来的做法（设备带一个密码来，后台只存它的 SHA-256；Mac 给每台设备、每台服务器各算一把钥匙，§23.7）要有一台来发钥匙，没有主次以后就没有这一台。
 - **边界**：成员之间完全互信。任何一个成员落到别人手里，在把它移除之前，对方能看到并操作全部标签页（手机丢了，在任意成员上移除它，同时在 Tailscale 里删掉）。OpenSSH 早于 8.1 的机器没有 `-Y`，当不了成员，照旧当普通的 ssh 机器；有需要时可以像 Windows 版那样随带一个。同一个浏览器换一个地址打开，算另一个成员（浏览器按地址分开存钥匙）。装到主屏幕的和 Safari 里的各有一把钥匙，各配对一次（iOS 把两边的存储分开，现在也是这样）。Safari 标签页里的钥匙，连续 7 天用了 Safari 却没打开过这个页面就会被删掉（WebKit 的规则，现在存的密码也一样），要重新配对；装到主屏幕的不受影响。**[实测 S13]** Chrome、iPhone 和 iPad 的 Safari、装到主屏幕的页面里，钥匙都导不出来、关掉再开还在；浏览器和 `ssh-keygen` 互相验签都通过，后台每次签名或验签 4 到 5 毫秒，只在连上时做一次。
 
 **名单怎么保持一致**（没有负责协调的那一台，所以规则要让各台自己算出同一个结果。S13 之后改成下面这样：原来写的是每条改动带序号、被移除的后台从第 n+1 条起作废，两台同时互相移除时那样算不出唯一的结果）
 
-- 名单是一堆签过名的记录，三种：建网（第一台）、加入（谁准许谁加入，是后台还是设备）、移除（移除谁，附一张清单：它带进来的成员里哪些留下）。每条由做这件事的后台签名。设备不签记录，请它接着的后台代办。没有序号，也不记各台见过第几条。
+- 名单是一堆签过名的记录，决定谁是成员的有三种（另有“自述”，见“第 2 步怎么做”）：建网（第一台）、加入（谁准许谁加入，是后台还是设备）、移除（移除谁，附一张清单：它带进来的成员里哪些留下）。每条由做这件事的后台签名。设备不签记录，请它接着的后台代办。没有序号，也不记各台见过第几条。
 - 各台把收到的记录并在一起，用同一套规则算出谁是成员：
   1. **移除一定算数，而且是永久的**，针对那把钥匙；之后的任何记录都不能让它失效。再加进来要重新配对，换一把钥匙。
   2. **加入的记录，在签它的后台还是成员时算数**；那个后台被移除以后，只对“移除”那条记录里写明留下的成员算数（有几条记录都移除它时，要每一条都写了留下）。
@@ -3407,12 +3517,12 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 - 每个后台一份，按项同步：每一项记着改过几次，次数大的算数，一样大比后台的编号；删除也是一次改动。不看各台的钟。
 - 不同步的照旧（§23.11、§23.12）：这台 Mac 的私钥、代理命令、钥匙串里的密码、AI 权限、本机的启动命令；布局、字号、快捷键归各个屏幕。
-- **配色归各台设备**（作者 2027-01-01 定，第 3 步做）：每台设备用自己的设置，默认跟随那台设备的浅色、深色模式，在哪台设备上换只换那一台。后台不再存“网页的配色”，Mac 不再把自己的配色写给别的后台（§23.12 原来的做法），网页里“跟随 Mac”那一项去掉。按机器指定的配色也只记在指定它的那台设备上；机器的颜色记号（红色是生产机）是机器自己的一项，照旧同步。
-- 每个后台的符号由它自己记着，加入时避开已有的（现在由名字算出来，两台可能碰巧相同）。
+- **配色归各台设备**（作者 2027-01-01 定，第 3 步已做）：每台设备用自己的设置，默认跟随那台设备的浅色、深色模式，在哪台设备上换只换那一台。后台不再存“网页的配色”，Mac 不再把自己的配色写给别的后台（§23.12 原来的做法），网页里“跟随 Mac”那一项去掉。按机器指定的配色也只记在指定它的那台设备上；机器的颜色记号（红色是生产机）是机器自己的一项，照旧同步。
+- 每个后台的符号由它自己记着，加入时避开已有的（0.20.0 由名字算出来，两台可能碰巧相同；0.21.0 起照这一条做）。
 
 **第 3 步的范围**（2027-01-01 说给作者听过；作者同日看过静态图后说开始，已做完，定版 0.21.0，报告 `docs/milestones/M22-report.md`）
 
-1. 机器列表由各个后台自己同步（上面的规则）。现在是 Mac 上的 carTerm 每次连上时和每个后台两两对一遍（`SharedMachines`），Mac 关着时后台之间对不上；做完以后这一套删掉。没开网页的后台没有线，它那一份照旧由 Mac 连上时带过去。两个后台第一次连上时，同名但地址不同的两台都留下。别处改了启动命令、去掉了红色，Mac 上照旧问一次。“由谁保管”也进这份列表。
+1. 机器列表由各个后台自己同步（上面的规则）。原来是 Mac 上的 carTerm 每次连上时和每个后台两两对一遍（`SharedMachines` 的三方合并），Mac 关着时后台之间对不上；这一套已经删掉。没开网页的后台没有线，它那一份照旧由 Mac 连上时带过去。两个后台第一次连上时，同名但地址不同的两台都留下。别处改了启动命令、去掉了红色，Mac 上照旧问一次。“由谁保管”也进这份列表。
 2. 配色归各台设备（上面）。
 3. 每个后台的符号自己记着。
 4. 没有 Mac 也能加后台、移除后台：在网页上做。
@@ -3442,7 +3552,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
   - **Mac 上照旧问一次的**：别处改了启动命令或 tmux 会话、去掉了红色，问“别处改了这些，这台 Mac 也改？”，按钮是“也改”和“都改回去”。选“都改回去”时这台 Mac 的留着，并且改回别处。没有窗口可问时两边都先不动，下次再问。
   - **不再同步的**：配色和字体（下一条）。
   - **删掉的**：Mac 上和每个后台两两合并的那一套（`SharedMachines` 的三方合并、每个后台一份“上次一致时的样子”和名字对照）、添加后台的面板里“从那边加进来、从这台 Mac 交过去”的预览。升级时各台从自己现有的 `hosts.json` 起步；原来经 Mac 对过的机器名字和地址都一样，合成一项，不多出副本。
-  - **由谁保管**是机器的一项（`keeper`，那个后台的编号；没有就是“打开它的那一台”）。Mac 的菜单里是“打开它的那一台”、这台 Mac 和各个后台。网页上在一台机器上新开标签页时，它指定了保管者、保管者在线，就开在保管者那里。后台（和 Mac）告诉网页机器列表时每台带上 `keeper`；网页看保管者那条线通着、保管者自己的列表里也有这台机器（且不是只读），就把 `new` 发给保管者，否则发给网页来自的那个后台。机器设置里的“连接”同样。
+  - **由谁保管**是机器的一项（`keeper`，那个后台的编号；没有就是“打开它的那一台”）。Mac 的菜单里是“打开它的那一台”和这台 Mac 用着的各个后台（没有单列这台 Mac：别处指定由它保管的，这里也是“打开它的那一台”）。网页上在一台机器上新开标签页时，它指定了保管者、保管者在线，就开在保管者那里。后台（和 Mac）告诉网页机器列表时每台带上 `keeper`；网页看保管者那条线通着、保管者自己的列表里也有这台机器（且不是只读），就把 `new` 发给保管者，否则发给网页来自的那个后台。机器设置里的“连接”同样。
   - **网页上别的机器 `~/.ssh/config` 里的机器**（带 `from` 的）：设置里地址只显示不能改，下面一句“地址在 X 的 ~/.ssh/config 里。”，没有名称一栏，也没有“从列表删除…”；颜色、备用地址、启动那几项照常能改。后台收到对它的地址改动不理会，改名则拒绝。Mac 上这样的机器在 carTerm 里是普通的一项，网页经 Mac 改它时同样只显示地址。
   - **上面运行着后台的机器**（带 `serviceId`，是名单里某个后台的编号）：网页的机器列表里只占一行，就是那个后台的那一行，不再另列一台同名的机器。长按或右键这一行，“设置…”改的是网页来自的那个后台记的这台机器；没有“从列表删除…”，要它离开就移除那个后台。那个后台不在线时，这一行仍然能点：由网页来自的那个后台经 ssh 连过去，标签页归后者保管。
 - **配色归各台设备**
@@ -3484,11 +3594,11 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 1. **每个后台有固定的编号**：一个 UUID，第一次用到时生成，存在它自己的文件夹里，换网址、改名字、更新都不变（文件夹按主机名分，改了主机名算新的一台）；Mac 的就是 `webID`。打招呼（`hello`）、`/api/session`、`probe` 里都报。别处记的是编号；网址、ssh 只是到它那里的路，会变，也可以有几条。
 2. **标签页的编号本来就各处唯一**（UUID）。在哪个后台上是它自己的一项，不从“后台现在在哪台”推算。
 3. **一条线，一套话**：§23.3 的消息可以走在任何一条双向的字节流上：本机的套接字、网页端口上的 `/line`，以后还有 `ssh … carterm-service line`。开终端、接终端、文件、脚本、端口、在不在，全在消息里，不靠 ssh，不传描述符（传描述符只是同一台机器上的捷径）。所以线怎么走可以换。原来打算加一条 `to <编号>`，让一个后台把线原样转给另一个；2026-12-31 定为不做（都在 tailnet 里，一律直连），哪天真有够不着的成员再加，别的不用改。
-4. **在不在由一条常开的线来说**（`watch`）：清单变了推过来，线断了就是掉线。不轮询。写在 Rust 里，现在由 app 起一个进程用它，以后后台自己用同一段。
+4. **在不在由一条常开的线来说**（`watch`）：清单变了推过来，线断了就是掉线。不轮询。写在 Rust 里，由 app 起一个进程用它；后台之间用的是碰头的那条线（`mesh.rs`，见“第 2 步怎么做”）。
 5. **配对认编号**：来配对的先报自己的编号，同一编号以前的钥匙作废，设备列表里不会多出一行。两个后台互相接上，也是六位数字、配对一次。
 6. **版本**：各台更新有先后是常态。消息只增不改；对面不认识就回 `failed`，问的一方退回旧做法，或说明该更新哪一台。
 
-**要做的**：屏幕同时连几个后台，标签页合成一个列表；后台之间自己维持直连的线；钥匙、名单和它的规则；设备配对一次各台都认；换手；机器列表和设置的同步；界面（机器列表、符号、变灰、移除和迁移标签页的那张表）。开销：每多一个后台，每个屏幕和每个别的后台各多一条空闲连接；后台还是现在这个程序。
+**要做的**（三步里都已做完）：屏幕同时连几个后台，标签页合成一个列表；后台之间自己维持直连的线；钥匙、名单和它的规则；设备配对一次各台都认；换手；机器列表和设置的同步；界面（机器列表、符号、变灰、移除和迁移标签页的那张表）。开销：每多一个后台，每个屏幕和每个别的后台各多一条空闲连接；后台还是现在这个程序。
 
 **分三步，每步能单独试**
 
@@ -3502,7 +3612,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 - **这台 Mac 记着它用的后台**（`Hub`，照旧不进设置文件）：原来只记一台（`serviceOn`），改成几台，按加入的先后。通过网址添加的电脑本来就各自保管自己的标签页，都算在内。升级时原来那一台和它“能登录的机器”原样带过来。
 - **“换到别的机器…”改成“添加后台…”**：选一台 ssh 机器，就是原来的“放过去”或“接上去”（现在叫部署、接入），面板不变，文字改成加；或者“通过网址添加…”。加进来的各自保管它上面的标签页；已经开着的标签页不动，它们下次重新连接时才归新的保管者。“停止…”“这台 Mac 不再用它…”只对那一台。
-- **普通机器由谁保管**：每台记一项，默认没有，就是打开它的这台 Mac。可选的是这台 Mac 用着的后台；还不能登录那台机器的，选它时先问一次要不要加公钥（§23.11“能登录的机器”那一套，现在按后台分开记）。添加后台时勾选的机器，没有指定过的就由它保管，和以前“放过去”以后一样。菜单里是“打开它的那一台”和各个后台；效果图里单列的“这台 Mac”这一步和“打开它的那一台”是一回事（这项设置只记在这台 Mac 上），没有单列，第 3 步设置同步以后再分开。
+- **普通机器由谁保管**：每台记一项，默认没有，就是打开它的这台 Mac。可选的是这台 Mac 用着的后台；还不能登录那台机器的，选它时先问一次要不要加公钥（§23.11“能登录的机器”那一套，现在按后台分开记）。添加后台时勾选的机器，没有指定过的就由它保管，和以前“放过去”以后一样。菜单里是“打开它的那一台”和各个后台；效果图里单列的“这台 Mac”这一步和“打开它的那一台”是一回事（这项设置只记在这台 Mac 上），没有单列；第 3 步设置同步以后也没有分开。
 - **手机和网页这一步不变**：网页仍由一台提供，就是原来那台；原来在这台 Mac 上的，第一台加进来的后台接过去，和以前“放过去”一样。第 2 步改成各台都提供。
 - **记号**：只有这台 Mac 一个后台时，记号照旧是机器自己的（§13 主机记号），界面没有任何变化（§23.1）。接上了别的后台以后，标签上的记号是保管它的后台的；光看记号认不出机器时（普通机器的标签页），标题前面写机器的名字。
 - **机器面板**：接上别的后台以后分两组。“后台”：记号、名字、延迟、会话数，点记号看它保管着什么（点一行其余的地方照旧是选中、双击开标签页）。“机器”：小圆点、名字、地址；指定了后台的，右边是那个后台的记号，点它换；没指定的右边不画东西，右键菜单里有“标签页由谁保管”。
@@ -3519,7 +3629,7 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 - **服务器上的后台叫什么**：名字取自它自己的设置，没有设置时是主机名；自述要用时，从它给网页准备的那份资料里读。启动时这份资料先照它自己的文件填好，再换上去（`Web::serve`）。**[实测 2027-01-01]** 原来是先换上一份空的、读完文件再填。第 3 步起读文件时还要核对机器列表，这段时间变长，另一个线程正好在中间自述，报出去的名字就是空的（Mac 作服务器时；Linux 上是主机名），整个网络里这一台都没有名字，等它下一次自述（约 10 秒后）才改回来。本机两个试验后台，重启 8 次出现 3 次；0.20.0 的程序重启 8 次没有出现。改成先填再换以后，重启 16 次没有出现。
 - **加一个后台**：在 Mac 上点“添加后台…”（第 1 步的那个面板）。能 ssh 登录的直接加；用网址接的，照旧输那台电脑上显示的六位数字。两边各说一遍自己的名单，已经有别的后台的那一边准许另一边加入；被加的那台如果自己有过名单（单独装的 Linux、Windows 上配对过的浏览器），它换成这边的名单，它带进来的设备原来的签名照旧有效，那些设备不用再配对。两边都已经和别的后台连在一起时不能直接加，界面上写“它已经和别的后台连在一起。先在那边把它移除，再添加到这里。”升级到这一版时，这台 Mac 已经在用的后台自动加进名单；以后每次连上它都核对一次，已经是一片的只把两边的记录互相带一遍（见下面“后台之间的线”）。第 2 步时这一步在网页上没有，没有 Mac 的网络里两个后台只能用命令行连（`carterm-service link admit`、`link join`）；第 3 步起网页上也能加（见“第 3 步怎么做”里的“网页上添加、移除后台”）。
 - **设备配对一次**：六位数字照旧，网页多交一把公钥；显示数字的那个后台签一条“加入”。以后这个设备去连别的后台时，拿着这条记录，双方各出一道随机题、互相验签名（题目里带着双方的钥匙），通过以后那个后台发给它一张只在自己这里有效的通行证，之后和现在一样用。以前配对过、没有钥匙的设备，更新后的网页第一次打开时自动补一把，不用重新配对。
-- **移除**：签一条“移除”。各个后台收到以后作废它的通行证、断开它的连接。移除设备在哪里都行（Mac 的机器面板和设置、网页的设备列表）。移除后台这一步只在 Mac 上有：后台气泡里的“移除…”，就是图 3 的表，取代第 1 步的“停止…”和“这台 Mac 不再用它…”。表里先选它保管的标签页去哪里，再列出它带进来的设备；“同时移除”照同意的图默认勾着，不勾就留下。
+- **移除**：签一条“移除”。各个后台收到以后作废它的通行证、断开它的连接。移除设备在哪里都行（Mac 的机器面板和设置、网页的设备列表）。移除后台当时只在 Mac 上有（第 3 步起网页上也有）：后台气泡里的“移除…”，就是图 3 的表，取代第 1 步的“停止…”和“这台 Mac 不再用它…”。表里先选它保管的标签页去哪里，再列出它带进来的设备；“同时移除”照同意的图默认勾着，不勾就留下。
   - 被移除的不会自己回来：它的后台以后不再自动获准加入（`admit` 回答 `taken out`），哪台 Mac 连到它，界面上都写“它已被移除，现在独立运行。”，旁边一个“重新加入”，用户点了才重新加入（`admit` 带 `again`）。在添加后台的面板里再加它一次，也算用户说了。
   - 一台机器上的后台整个清掉以后（上面没有这台 Mac 的东西在跑、也没有别人在用），它的钥匙随即从名单里移除，它带进来的设备留下。同一台机器重新装过再加进来（编号一样、钥匙不同）时，旧钥匙先移除，名单里不会有两行。
 - **网页同时连几个后台**：网页从哪台打开，就先连哪台，从它那里拿到名单，再直连其余有网址的后台。每个后台只报它自己保管的标签页，网页合成一个列表；最上面一行是各个后台的记号。每条线各有自己的时限和重试；一台连不上，只有它的标签页排到下面、变灰，写着从几点起不在线。新标签页开在这个网页来自的那个后台上；它不在线时，开在第一个在线的后台上。连不上的后台，网页隔一会儿再试，间隔逐步拉长：它来自的那个最长 8 秒，别的最长 30 秒。后台之间的线一断一通，后台马上把“谁在线”连同名单再告诉它的网页一次，网页立刻去连回来的那一台，不等自己的下一次重试 **[实测 2027-01-01]**：别的后台回来以后，网页 0.5 秒接上（没有这一句时等了 25 秒）。机器列表里别的后台那一行，和它的标签页用同一条规则才写“不在线”（8 秒没有回音），刚打开网页、线还没接上的那一瞬间不算。
@@ -3550,9 +3660,9 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 
 - 系统关机、合上盖子时要不要自动迁移标签页。先只做 carTerm 里主动的那几处。
 - 移除后台时“经它加入的设备”默认同时移除（照图 3 画的）还是默认留下（方案原来写的）。现在照图。
-- 没有 Mac 的网络里怎么加后台、移除后台：网页上没有入口，只有命令行。打算放进第 3 步。
+- 没有 Mac 的网络里怎么加后台、移除后台：已在第 3 步做好，在网页上（见“网页上添加、移除后台”）。
 
-## 13. 确认记录与未决项
+## 13. 确认记录与未做的
 
 **已确认（2026-11-23）**
 
@@ -3567,9 +3677,9 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 | 服务器 tmux | ~~继续使用系统 tmux 3.3a；S3 编译的 3.8 已删除~~。2026-11-27 作者决定把日用的 tmux 升级到 3.8：§15.12 编译的那份由作者 `sudo install` 到 `/usr/local/bin/tmux`（非交互的 ssh 命令 PATH 里没有 `~/.local/bin`，carTerm 接入 tmux 走的正是这条路，所以要放在 `/usr/local/bin`），并重启了 tmux 服务器。系统的 `/usr/bin/tmux`（3.3a）还在；换回去：`sudo rm /usr/local/bin/tmux` 后 `tmux kill-server`。**[实测]** 之后不指定路径的 `-selfTest tmux` 用的是 3.8，全套通过 |
 | 服务器配置 | **默认零安装**（2026-11-23 作者定）：carTerm 不在服务器上写任何东西即可使用全部基本功能，目录跟随靠只读查询实现（§7.6）。“服务器集成”是用户主动开启的增强：把钩子放到 `~/.config/carterm/`，在 rc 文件与 `~/.tmux.conf` 末尾追加带标记的一段（改前备份、可一键移除），换来即时跟随与命令边界。carTerm 不提示、不催促安装 |
 | 多标签 | ~~macOS 原生窗口标签~~ → 窗口内自绘标签栏（2026-11-23 作者改定）；关闭最后一个标签时窗口保留，显示“新建会话”页 |
-| 布局与风格 | 参照 WindTerm 的布局与操作习惯（不复用其图标、名称等资产）：左侧文件面板（含上传、下载按钮），中间标签栏 + 终端（原有的状态栏已并入标签栏，见“窗口顶上一行”），右侧会话（主机）面板；紧凑扁平的配色由终端主题推导，不用系统毛玻璃与圆角样式 |
+| 布局与风格 | 参照 WindTerm 的布局与操作习惯（不复用其图标、名称等资产）：左侧文件面板（含上传、下载按钮），中间标签栏 + 终端（原有的状态栏已并入标签栏，见“窗口顶上一行”），右侧“机器”面板（0.16.0 前叫会话面板，§23.11）；紧凑扁平的配色由终端主题推导，不用系统毛玻璃与圆角样式 |
 | 鼠标与键盘 | 终端：选中即复制（`copy-on-select = clipboard`）、右键粘贴（`right-click-action = paste`），均可在设置中关闭。面板：方向键、回车打开、⌫ 上级、⌦ 删除、F2 重命名、F5 刷新；会话面板直接打字即过滤 |
-| 底部面板 | 窗口下部可折叠、可拖动高度的停靠区（`⌃⌘B`）。2026-11-25 起位于终端与会话面板之下、从文件面板右边缘一直延伸到窗口右边。~~状态栏在它下面、同宽~~：~~2026-11-27 起状态栏是整个窗口最底下一行、与窗口同宽~~（2026-12-24 起没有状态栏，见“窗口顶上一行”）；文件面板占满窗口左侧整个高度（作者：先要求仿 WindTerm 通栏，随后改为左端对齐文件面板右边缘，布局更顺眼）。结构：外层分割为“文件面板 | 右侧”，右侧为“终端 | 会话面板”的内层分割、底部面板。最大化底部面板时只保留顶上一行（红绿灯、面板开关、标签栏右端的那些文字），最大化文件面板时右侧整体隐藏。面板的“拖到底即收起”只认用户对分隔线的鼠标操作：布局过程中面板会短暂被压到 0 宽，曾被误存为“已收起”。标签页：标签页：传输（全部主机的传输任务，从文件面板移来）、本地 Shell（libghostty 不带命令即运行本机登录 shell）、发送器（发往当前标签页 / 本窗口 / 所有窗口，可逐行回车；左侧为快捷命令列表）。命令大纲与历史依赖 shell 钩子，随 M3 |
+| 底部面板 | 窗口下部可折叠、可拖动高度的停靠区（`⌃⌘B`）。2026-11-25 起位于终端与会话面板之下、从文件面板右边缘一直延伸到窗口右边。~~状态栏在它下面、同宽~~：~~2026-11-27 起状态栏是整个窗口最底下一行、与窗口同宽~~（2026-12-24 起没有状态栏，见“窗口顶上一行”）；文件面板占满窗口左侧整个高度（作者：先要求仿 WindTerm 通栏，随后改为左端对齐文件面板右边缘，布局更顺眼）。结构：外层分割为“文件面板 \| 右侧”，右侧为“终端 \| 会话面板”的内层分割、底部面板。最大化底部面板时只保留顶上一行（红绿灯、面板开关、标签栏右端的那些文字），最大化文件面板时右侧整体隐藏。面板的“拖到底即收起”只认用户对分隔线的鼠标操作：布局过程中面板会短暂被压到 0 宽，曾被误存为“已收起”。标签页：标签页：传输（全部主机的传输任务，从文件面板移来）、本地 Shell（libghostty 不带命令即运行本机登录 shell）、发送器（发往当前标签页 / 本窗口 / 所有窗口，可逐行回车；左侧为快捷命令列表）。命令大纲与历史依赖 shell 钩子，随 M3 |
 | 许可证（M5） | 2026-11-24 作者定：由 MIT 改为 Apache License 2.0；版权人 Africar Li <lafricar@gmail.com>（原为 git 用户名 Africar-Lee）。2026-11-25 作者定：改为 GPL-3.0-or-later（首次公开推送之前，Apache 2.0 版本从未发布） |
 | AI 远程开发（M6） | 2026-11-24 作者定：agent 只在本机运行，经 carTerm 的连接做远程开发（远程执行命令 + 读改文件的做法 A，不靠在终端里打字读屏幕）；agent 也能操作 carTerm 本身（打开标签页、打开文件给作者看等）。设计见 §14 |
 | 主题配色（M5） | 2026-11-24 作者定：默认整体配色深色为黑、黄、洋红，浅色为白、棕黄、洋红。色值取自 Tailwind CSS v3 默认调色板（专业、有完整明暗阶梯），逐项用 WCAG 对比度公式核对。新主题“carTerm（跟随系统外观）”为默认值，随 macOS 深浅色自动切换；也可单独选“carTerm 深色”“carTerm 浅色”。旧版默认值 `default` 一次性迁移为 `carterm`。界面颜色（面板、标题栏、分隔线、选中行、强调色）由主题直接给出，不再由终端背景推导：黄色（浅色为棕黄）用于当前标签下划线、亮起的开关按钮和进度；洋红用于列表选中行、终端选区、底部面板分页的下划线和后台提醒圆点（黄色标主导航，洋红标次级导航与选中）。色值见 §4.4“主题”。**整个 app 跟随主题**（2026-11-27 作者发现设置窗口总是浅色）：原先只有主窗口按主题设置外观，设置窗口、各种弹窗和菜单跟随系统，系统为浅色时选“carTerm 深色”，设置仍是浅色。现在外观设在整个 app 上（`NSApp.appearance`）：选定具体主题时按其深浅设置；“跟随系统外观”时清空，交给系统。自动主题靠 app 的有效外观判断深浅，所以每次应用主题都先设好（或清空）app 外观再判断，否则从深色切回自动会一直停在深色 |
@@ -3629,14 +3739,24 @@ Git、端口转发、AI 接口第一版没有，照旧是第 5 步。
 | 主题 | 内置少量配色，生成为 ghostty 配置中的颜色项，不依赖 ghostty 主题资源文件 |
 | 远端 LANG | 默认 `C.UTF-8`，会话设置可改；app 启动时清除继承的 `LC_*` |
 | libghostty 来源（M4） | 继续使用 libghostty-spm 预编译包（tag `2.2.2026112201`，校验和已记录），暂不自建（2026-11-23 作者定）；R9 接受 |
-| 远程仓库与 CI（M4） | ~~暂不推送远程，不做 GitHub Actions~~ → 推送 `v*` tag 时由 GitHub Actions 构建 dmg 并发布到该 tag 的 Release（2026-11-24 作者定，§9.5）。推送仍由作者自己操作 |
-| 分发形式（M4） | dmg（拖入“应用程序”），ad-hoc 签名；Homebrew tap 暂不做（2026-11-24） |
+| 远程仓库与 CI（M4） | ~~暂不推送远程，不做 GitHub Actions~~ → ~~推送 `v*` tag 时由 GitHub Actions 构建 dmg 并发布到该 tag 的 Release~~（2026-11-24 作者定）→ 推送 tag 时 GitHub 只编译 Linux 和 Windows 的程序，作者在本机编译 Mac 的并一起发布（2026-12-30 作者定，§9.5）。推送仍由作者自己操作 |
+| 分发形式（M4） | dmg（拖入“应用程序”），自签名证书（2026-12-22 前为 ad-hoc，§9.5）；Homebrew tap 暂不做（2026-11-24） |
 | 第一档功能（M4） | 终端内搜索（每个终端各自一份，参考 WindTerm）、多行粘贴确认、主机颜色标记、快捷命令、文件面板的隐藏文件开关 / 修改权限 / 收藏目录（2026-11-24 作者定） |
-| 图标 | 现为 Icon Composer 文档 `App/Resources/AppIcon.icon`，见本行末尾“白底、Icon Composer”；以下按时间记录各版。最初：`Scripts/dev/make-icon.swift` 以代码绘制，`make icon` 生成 `App/Resources/Assets.xcassets/AppIcon.appiconset`。图案（2026-11-25 作者）：黑底（主题背景 zinc-950）上一个黄色（主题强调色 yellow-400）的命令行提示符 `>_`，不加窗口、侧栏、传输角标等其他元素。**改版**（2026-11-29 作者：符号放在正中不好看，不如系统终端的图标；从五个候选里选了“洋红光标”）：原图的问题是符号占了半个图标、笔画又粗又圆，像一张贴纸，纯黑平面也没有层次。新图案：石墨色边框（zinc-600 → zinc-800）里嵌一块近黑的屏幕，左上有一点玻璃反光；提示符缩小、变细，放在屏幕左上角，像屏幕上的第一行；`>` 仍是黄色（yellow-400），下划线换成方块光标，用主题的第二强调色洋红（fuchsia-400，与标签高亮、tmux 分隔线同色），两者各带一点同色辉光。仍然不加窗口、侧栏、输出行等其他元素（加两行输出的候选在小尺寸下糊成一团）。16 与 32 像素的两张另画：符号放大、去掉辉光、边框减薄，否则缩小后看不清。**配色收敛**（2026-11-29 作者：对照别的终端，黄加洋红显得杂）：系统终端是黑底白字，iTerm2 是黑底加一种绿色，图标里都只有一个彩色；原方案两个高饱和色色相离得远，光标方块面积还比 `>` 大，洋红反而盖过主色黄色，各带一圈辉光又多一层颜色。改为只留黄色一个彩色：`>` 仍是 yellow-400，光标换成中性的浅灰（zinc-200），辉光减弱（不透明度 0.5 → 0.3）。试过的另外三种：全黄（`>` 与光标连成一块，光标不像光标）、暗黄光标（在黑底上发绿显脏）、去辉光加深边框（在深色 Dock 上与背景分不开）。**回到 `>_`、去掉边框**（2026-11-29 作者：方块光标不如下划线，浅灰太亮眼，还是系统终端和 iTerm2 的图标好看）：对照这两个图标，它们都是一块深色底直接放符号，没有边框，笔画细，符号像字体里的字；带边框的方案多一圈灰、多一层色调，符号的地方也被挤小。定稿：去掉边框和内嵌屏幕，整块近黑的底（上浅下深，带一点左上的反光和发丝边）；左上角 `>_`，`>` 为 yellow-400、笔画比原先细，下划线又宽又薄、压在基线以下一半（等宽字体里的位置），用较深的灰（`#6b6b73`）；只给 `>` 留极淡的辉光。16 与 32 像素那两张符号更大更粗，下划线用浅一档的灰（`#8b8b93`），否则缩小后下划线看不见。**白底、Icon Composer**（2026-11-29 作者：深色那版和系统终端还是太像；要浅色、拟物，像这一版系统里 Apple Music 的白底黑标；笔画不要那么细）：图标改为 Icon Composer 文档 `App/Resources/AppIcon.icon`（`icon.json` 加两个 SVG 图层），不再用代码画 PNG，`Scripts/dev/make-icon.swift` 与 `AppIcon.appiconset` 删除；`make icon-preview` 用 Xcode 自带的 `ictool` 把各种系统图标风格画到 `build/icon/` 供查看。图案：白底，左上角 `>_`，`>` 近黑（zinc-900），下划线黄色（yellow-500，白底上比 yellow-400 清楚），笔画比上一版粗约七成；玻璃边缘、图层的厚度与投影由系统渲染。作者选定只用浅色这一种：`icon.json` 里浅色与深色两种外观写成同样的值。不写深色时系统会自动生成一张深色版，近黑的 `>` 落在黑底上看不见（实测）；“着色”风格下 `>` 另指定为白色，否则着色深色那张同样看不清；“透明”风格由系统生成，清楚。**[实测 2026-11-29，macOS 27.2、Xcode 27.2]** ① 底板亮度按系统的实际渲染校准：用 `NSWorkspace.icon(forFile:)` 取构建出的 app 与 Apple Music 的图标，在五处取样，填充为 `1.000 → 0.961` 的上下渐变时五处颜色与 Apple Music 完全相同（`#f9f9fa` 到 `#f2f2f3`）；`ictool` 的导出图铺满画布、取样位置不同，不能直接拿来比。② 构建产物里 `Assets.car` 有浅色、深色、着色三组图层，另有 Xcode 自动生成的给 macOS 26 以前用的位图（16–1024）和 `AppIcon.icns`；删掉 `appiconset` 后这些仍然生成。③ SVG 里的描边在分层渲染里正常，但在自动生成的旧系统位图里被填成实心三角，所以 `>` 写成实心轮廓（由描边路径算出）。④ XcodeGen 2.48 需要把 `AppIcon.icon` 单独列为 `type: file` 的资源，并从 `App/Resources` 的目录项里排除，否则会把里面的文件逐个当资源。未验证：没有 macOS 15 的机器，旧系统上的显示只看过生成的位图本身。**深色外观另配**（2026-11-29 作者看过白底那张后定）：不支持图标外观切换的系统用白底那张；支持的系统，浅色用白底那张，深色用深色底那张——近黑的底（上浅下深），`>` 为 yellow-400，下划线为灰色（`#6b6b73`），构图、笔画粗细与白底那张相同。也就是 `icon.json` 里深色外观不再和浅色写成一样，而是各有一组填充与图层颜色；Xcode 给旧系统生成的位图取自默认（浅色）外观，所以旧系统上就是白底那张（实测：生成的位图是白底）。用哪一张由系统“外观”设置里的图标风格决定，不由 carTerm 决定。**[实测 2026-11-29]** `ictool` 的 Default 与 Dark 两种导出分别是白底和深色底那张；着色、透明四种仍清楚。`NSWorkspace.icon(forFile:)` 不随绘制时的 `NSAppearance` 变（在 `darkAqua` 下取到的仍是系统当前风格那张），所以深色那张在本机只用 `ictool` 看过，没有在 Dock 里切换图标风格实看 |
+| 图标 | 现为 Icon Composer 文档 `App/Resources/AppIcon.icon`，见本行末尾“白底、Icon Composer”；以下按时间记录各版。最初：`Scripts/dev/make-icon.swift`（现已删去）以代码绘制，`make icon` 生成 `App/Resources/Assets.xcassets/AppIcon.appiconset`。图案（2026-11-25 作者）：黑底（主题背景 zinc-950）上一个黄色（主题强调色 yellow-400）的命令行提示符 `>_`，不加窗口、侧栏、传输角标等其他元素。**改版**（2026-11-29 作者：符号放在正中不好看，不如系统终端的图标；从五个候选里选了“洋红光标”）：原图的问题是符号占了半个图标、笔画又粗又圆，像一张贴纸，纯黑平面也没有层次。新图案：石墨色边框（zinc-600 → zinc-800）里嵌一块近黑的屏幕，左上有一点玻璃反光；提示符缩小、变细，放在屏幕左上角，像屏幕上的第一行；`>` 仍是黄色（yellow-400），下划线换成方块光标，用主题的第二强调色洋红（fuchsia-400，与标签高亮、tmux 分隔线同色），两者各带一点同色辉光。仍然不加窗口、侧栏、输出行等其他元素（加两行输出的候选在小尺寸下糊成一团）。16 与 32 像素的两张另画：符号放大、去掉辉光、边框减薄，否则缩小后看不清。**配色收敛**（2026-11-29 作者：对照别的终端，黄加洋红显得杂）：系统终端是黑底白字，iTerm2 是黑底加一种绿色，图标里都只有一个彩色；原方案两个高饱和色色相离得远，光标方块面积还比 `>` 大，洋红反而盖过主色黄色，各带一圈辉光又多一层颜色。改为只留黄色一个彩色：`>` 仍是 yellow-400，光标换成中性的浅灰（zinc-200），辉光减弱（不透明度 0.5 → 0.3）。试过的另外三种：全黄（`>` 与光标连成一块，光标不像光标）、暗黄光标（在黑底上发绿显脏）、去辉光加深边框（在深色 Dock 上与背景分不开）。**回到 `>_`、去掉边框**（2026-11-29 作者：方块光标不如下划线，浅灰太亮眼，还是系统终端和 iTerm2 的图标好看）：对照这两个图标，它们都是一块深色底直接放符号，没有边框，笔画细，符号像字体里的字；带边框的方案多一圈灰、多一层色调，符号的地方也被挤小。定稿：去掉边框和内嵌屏幕，整块近黑的底（上浅下深，带一点左上的反光和发丝边）；左上角 `>_`，`>` 为 yellow-400、笔画比原先细，下划线又宽又薄、压在基线以下一半（等宽字体里的位置），用较深的灰（`#6b6b73`）；只给 `>` 留极淡的辉光。16 与 32 像素那两张符号更大更粗，下划线用浅一档的灰（`#8b8b93`），否则缩小后下划线看不见。**白底、Icon Composer**（2026-11-29 作者：深色那版和系统终端还是太像；要浅色、拟物，像这一版系统里 Apple Music 的白底黑标；笔画不要那么细）：图标改为 Icon Composer 文档 `App/Resources/AppIcon.icon`（`icon.json` 加两个 SVG 图层），不再用代码画 PNG，`Scripts/dev/make-icon.swift` 与 `AppIcon.appiconset` 删除；`make icon-preview` 用 Xcode 自带的 `ictool` 把各种系统图标风格画到 `build/icon/` 供查看。图案：白底，左上角 `>_`，`>` 近黑（zinc-900），下划线黄色（yellow-500，白底上比 yellow-400 清楚），笔画比上一版粗约七成；玻璃边缘、图层的厚度与投影由系统渲染。作者选定只用浅色这一种：`icon.json` 里浅色与深色两种外观写成同样的值。不写深色时系统会自动生成一张深色版，近黑的 `>` 落在黑底上看不见（实测）；“着色”风格下 `>` 另指定为白色，否则着色深色那张同样看不清；“透明”风格由系统生成，清楚。**[实测 2026-11-29，macOS 27.2、Xcode 27.2]** ① 底板亮度按系统的实际渲染校准：用 `NSWorkspace.icon(forFile:)` 取构建出的 app 与 Apple Music 的图标，在五处取样，填充为 `1.000 → 0.961` 的上下渐变时五处颜色与 Apple Music 完全相同（`#f9f9fa` 到 `#f2f2f3`）；`ictool` 的导出图铺满画布、取样位置不同，不能直接拿来比。② 构建产物里 `Assets.car` 有浅色、深色、着色三组图层，另有 Xcode 自动生成的给 macOS 26 以前用的位图（16–1024）和 `AppIcon.icns`；删掉 `appiconset` 后这些仍然生成。③ SVG 里的描边在分层渲染里正常，但在自动生成的旧系统位图里被填成实心三角，所以 `>` 写成实心轮廓（由描边路径算出）。④ XcodeGen 2.48 需要把 `AppIcon.icon` 单独列为 `type: file` 的资源，并从 `App/Resources` 的目录项里排除，否则会把里面的文件逐个当资源。未验证：没有 macOS 15 的机器，旧系统上的显示只看过生成的位图本身。**深色外观另配**（2026-11-29 作者看过白底那张后定）：不支持图标外观切换的系统用白底那张；支持的系统，浅色用白底那张，深色用深色底那张——近黑的底（上浅下深），`>` 为 yellow-400，下划线为灰色（`#6b6b73`），构图、笔画粗细与白底那张相同。也就是 `icon.json` 里深色外观不再和浅色写成一样，而是各有一组填充与图层颜色；Xcode 给旧系统生成的位图取自默认（浅色）外观，所以旧系统上就是白底那张（实测：生成的位图是白底）。用哪一张由系统“外观”设置里的图标风格决定，不由 carTerm 决定。**[实测 2026-11-29]** `ictool` 的 Default 与 Dark 两种导出分别是白底和深色底那张；着色、透明四种仍清楚。`NSWorkspace.icon(forFile:)` 不随绘制时的 `NSAppearance` 变（在 `darkAqua` 下取到的仍是系统当前风格那张），所以深色那张在本机只用 `ictool` 看过，没有在 Dock 里切换图标风格实看 |
 
-**未决**
+**未做的**
 
-（无）
+| 事项 | 状态 | 章节 |
+|---|---|---|
+| 网页上的 AI 接口 | 作者定排在“几个后台连成一片”之后，是下一步 | §22.12 |
+| 网页上的文件第二版：传照片、下载、新建改名、代码着色 | 未开始 | §22.11 |
+| 工作区第二步：标签移到别的工作区、命令面板按名字切换 | 未开始 | 本章“工作区” |
+| 触发器的两种动作：发送文字、运行脚本 | 未做 | §17 |
+| Passwords app 联动 | 未做，要先实验 | §5.4 |
+| tmux 3.9 正式版里的程序状态 | 用主干编译的版本试过，等它发布后再核对一次 | §5.9 |
+| 各版的验收 | 见 §11“M4 之后”里空白的各行 | §11 |
+
+作者决定不做的：手机分屏、推送通知（2026-12-27）；串口、RDP、VNC、Telnet、内置 X server（§9.7）；Homebrew tap（§9.5）。
 
 ---
 
