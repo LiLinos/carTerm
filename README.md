@@ -48,7 +48,7 @@ With the panels hidden, only the terminal is left. It is drawn on the GPU by Gho
 | ⌘U | Go to the tab that waits for you |
 | ⌘D / ⇧⌘D | Split right / down |
 
-There is also a Git view, command history, sending commands to several tabs, profiles per host, Docker containers on this Mac, and settings as text files. The [guide](docs/guide.md) explains how to use them.
+There is also a Git view, command history, sending commands to several tabs, a look of their own for some machines, Docker containers on this Mac, and settings as text files. The [guide](docs/guide.md) explains how to use them.
 
 ## Install
 
@@ -71,7 +71,7 @@ For Claude Code, once:
 claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp
 ```
 
-**Settings → Local Programs → Connect Agents…** does the same with one click, and has the configuration for Codex and Gemini CLI (Gemini CLI is untested). It works for tools started in a carTerm local tab.
+**Settings → Agent → Connect Agents…** does the same with one click, and has the configuration for Codex and Gemini CLI (Gemini CLI is untested). It works for tools started in a carTerm local tab.
 
 Their own `ssh`, `scp` and `rsync` can use carTerm's connections too, with `-F ~/.carterm/ssh_config`; the MCP server tells them so. Hosts you tagged red are left out.
 

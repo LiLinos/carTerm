@@ -3657,30 +3657,11 @@ extension MainWindowController {
         centerForTests.setDockHidden(true)
         }
 
-        // Settings with the open-with rules.
+        // Settings with the open-with rules, and the shortcuts (§16.2).
         if want("settings-open-rules", "settings-shortcuts") {
-        (NSApp.delegate as? AppDelegate)?.showPreferences(nil)
-        try? await Task.sleep(for: .milliseconds(800))
-        if let pw = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window {
-            pw.level = .floating
-            pw.setFrameTopLeftPoint(NSPoint(x: frame.minX + 280, y: primary.frame.height - 60))
-            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.select(.files)
-            OpenRulesEditor.present(in: pw)
-            try? await Task.sleep(for: .milliseconds(800))
-            // The sheet by itself: the page under it is short, so the sheet hangs below the
-            // settings window and a picture of the window's area would cut it off.
-            await shoot("settings-open-rules", window: pw.attachedSheet ?? pw)
-            if let sh = pw.attachedSheet { pw.endSheet(sh) }
-            // The shortcuts page (§16.2), with a command selected.
-            (NSApp.delegate as? AppDelegate)?.preferencesForTests?.select(.keys)
-            try? await Task.sleep(for: .milliseconds(600))
-            if let e = ShortcutCenter.shared.entries.first(where: { $0.title == L("新建本机终端") }) {
-                (NSApp.delegate as? AppDelegate)?.preferencesForTests?.shortcuts.selectForTests(e.id)
+            await settingsScenes(at: NSPoint(x: frame.minX + 280, y: primary.frame.height - 60)) { name, pw in
+                if pw.sheetParent != nil { await shoot(name, window: pw) } else { await shoot(name, area: pw.frame, window: pw) }
             }
-            try? await Task.sleep(for: .milliseconds(600))
-            await shoot("settings-shortcuts", area: pw.frame, window: pw)
-            pw.close()
-        }
         }
 
         // The overview again in the light theme.
@@ -4967,6 +4948,36 @@ extension MainWindowController {
 }
 
 extension MainWindowController {
+    /// The manual's pictures of the settings: the sheet of open-with rules by itself, as it is
+    /// larger than what it hangs from, and the shortcuts with a command selected.
+    func settingsScenes(at top: NSPoint, take: (String, NSWindow) async -> Void) async {
+        guard let app = NSApp.delegate as? AppDelegate else { return }
+        app.showPreferences(nil)
+        try? await Task.sleep(for: .milliseconds(800))
+        guard let prefs = app.preferencesForTests, let pw = prefs.window else { return }
+        DemoMode.looksActive(pw)
+        pw.level = .floating
+        pw.setFrameTopLeftPoint(top)
+        prefs.select(.files)
+        OpenRulesEditor.present(in: pw)
+        try? await Task.sleep(for: .milliseconds(800))
+        if let sheet = pw.attachedSheet { await take("settings-open-rules", sheet); pw.endSheet(sheet) }
+        prefs.select(.keys)
+        try? await Task.sleep(for: .milliseconds(600))
+        if let e = ShortcutCenter.shared.entries.first(where: { $0.title == L("新建本机终端") }) { prefs.shortcuts.selectForTests(e.id) }
+        try? await Task.sleep(for: .milliseconds(600))
+        await take("settings-shortcuts", pw)
+        pw.close()
+    }
+
+    /// `-selfTest settingsPictures -selfTestPictures <dir>`: those two by themselves, drawn by
+    /// the window server for the app: no container, no permission to record the screen.
+    func selfTestSettingsPictures() async {
+        guard let screen = NSScreen.screens.first else { NSApp.terminate(nil); return }
+        await settingsScenes(at: NSPoint(x: 180, y: screen.frame.height - 60)) { _ = await DebugDesignTests.picture($1, $0) }
+        NSApp.terminate(nil)
+    }
+
     /// `-selfTest settingsTabs -demo YES -demoHome <dir> -selfTestControlDir <dir>`: the
     /// settings window's pages (§16.1), each captured from outside, and custom shortcuts
     /// (§16.2): a menu command and a terminal action get new keys, a conflict is resolved,

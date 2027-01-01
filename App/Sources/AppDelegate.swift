@@ -334,6 +334,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestAppearance() } }
             }
         }
+        if UserDefaults.standard.string(forKey: "selfTest") == "settingsPictures" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated { Task { await self.windows.last?.selfTestSettingsPictures() } }
+            }
+        }
         if UserDefaults.standard.string(forKey: "selfTest") == "screenshots" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 MainActor.assumeIsolated { Task { await self.windows.last?.selfTestScreenshots() } }

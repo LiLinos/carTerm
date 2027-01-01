@@ -15,7 +15,7 @@ enum SettingsPage: String, CaseIterable {
         case .files: L("文件与 Git")
         case .keys: L("快捷键")
         case .machines: L("机器")
-        case .services: L("后台")
+        case .services: L("后台（页名）")   // "后台", of more than one: "Services"
         case .web: L("网页访问")
         case .agent: "Agent"
         }

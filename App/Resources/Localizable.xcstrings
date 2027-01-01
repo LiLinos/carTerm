@@ -6447,6 +6447,22 @@
         }
       }
     },
+    "后台（页名）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Services"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台"
+          }
+        }
+      }
+    },
     "后结束时通知" : {
       "localizations" : {
         "en" : {
@@ -18515,16 +18531,16 @@
     },
     "这台 Mac 没有接入那个后台。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这台 Mac 没有接入那个后台。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This Mac has not joined that service."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 没有接入那个后台。"
           }
         }
       }

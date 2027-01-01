@@ -48,7 +48,7 @@ Windows 上有 MobaXterm，终端、远程文件、服务器列表都在一个�
 | ⌘L | 把选中的文字或上一段输出放进 AI agent 的输入框 |
 | ⌘D / ⇧⌘D | 向右 / 向下分屏 |
 
-另外还有 Git 视图、命令历史、向多个标签群发命令、按主机指定的配置方案、本机 Docker 容器和文本形式的设置文件，用法都写在[使用手册](guide.zh-CN.md)里。
+另外还有 Git 视图、命令历史、向多个标签群发命令、给某些机器单独选的配色和字体、本机 Docker 容器和文本形式的设置文件，用法都写在[使用手册](guide.zh-CN.md)里。
 
 ## 安装
 
@@ -71,7 +71,7 @@ Claude Code 执行一次：
 claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp
 ```
 
-也可以在 **设置 → 本地程序 → 接入 agent…** 里一键添加；那里还有 Codex 和 Gemini CLI 的配置（Gemini CLI 未实测）。在 carTerm 本机标签里启动的工具才能使用。
+也可以在 **设置 → Agent → 接入 agent…** 里一键添加；那里还有 Codex 和 Gemini CLI 的配置（Gemini CLI 未实测）。在 carTerm 本机标签里启动的工具才能使用。
 
 这些工具自己运行的 `ssh`、`scp`、`rsync` 也能走 carTerm 已有的连接：加上 `-F ~/.carterm/ssh_config`，它们从 MCP 的说明里知道这一点。标成红色的主机除外。
 

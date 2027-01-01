@@ -5,7 +5,7 @@ Turn on **Settings → General → Settings files** and carTerm keeps its settin
 
 | 文件 File | 内容 What is in it |
 |---|---|
-| `~/.config/carterm/settings.json` | 外观、终端、快捷键、触发器、配置方案、快捷命令 · looks, terminal, shortcuts, triggers, profiles, quick commands |
+| `~/.config/carterm/settings.json` | 外观、终端、快捷键、触发器、某些机器的外观、快捷命令 · looks, terminal, shortcuts, triggers, looks for some machines, quick commands |
 | `~/.config/carterm/hosts.json` | 连接、每台主机的设置和收藏 · connections, settings and bookmarks of each host |
 
 分成两个，是因为 dotfiles 仓库常常是公开的：`hosts.json` 里有主机地址和用户名，可以不放进去。密码不在这里：存下的密码在这台 Mac 的登录钥匙串里。
@@ -74,8 +74,8 @@ Not in the files, as they belong to each Mac: language, window and panel sizes, 
 | `useRsync` | `true` | 服务器有 rsync 时用它传输 · transfer with rsync where the server has it |
 | `separateTransferConnection` | `false` | 传输用单独的连接 · transfers get a connection of their own |
 | `shortcuts` | `{}` | 改过的快捷键：命令名 → `"ctrl+opt+shift+cmd+k"`，`""` 是不要快捷键。命令名在设置窗口里改一次就能看到 · changed shortcuts; change one in the settings window to see its name |
-| `triggers` | | 触发器：`name`、`pattern`（正则）、`ignoreCase`、`instant`、`enabled`、`foreground` / `background`（`red` `orange` `yellow` `green` `blue` `magenta` `cyan`）、`notify`（`whenAway` / `always`）、`markTab`、`bell` |
-| `profiles` | `[]` | 配置方案：`name`、`theme`、`font`、`fontSize`、`triggers` · profiles |
+| `triggers` | | 触发器：`name`、`pattern`（正则）、`ignoreCase`、`instant`、`enabled`、`foreground` / `background`（`red` `orange` `yellow` `green` `blue` `magenta` `cyan`）、`notify`（`whenAway` / `always`）、`markTab`、`bell`；`only` / `except`：只用于、不用于哪几台，`["web-01"]` · the machines it is for, or not for |
+| `profiles` | `[]` | 某些机器的外观：`name`、`theme`、`font`、`fontSize`，由 hosts.json 里的 `profile` 选用 · looks for some machines, chosen with `profile` in hosts.json |
 | `quickCommands` | `[]` | 快捷命令：`name`、`command`、`pressReturn`（默认 `true`） · quick commands |
 
 ## hosts.json
@@ -100,8 +100,7 @@ One entry for each host. With `hostName` it is a connection made in carTerm; wit
 | `hostName` `user` `port` `identityFile` `proxyJump` | 同 ssh 配置；通过网址添加的电脑，`hostName` 是那个网址，另有它的编号 `service` · as in ssh's config; for a computer added by its address, `hostName` is that address and `service` its id |
 | `proxy` | `{ "kind": "socks5", "value": "127.0.0.1:7890" }`；`kind`：`http`、`socks5`、`socks4`、`command` |
 | `color` | `red`（生产机，程序操作前先问 · production: programs must ask first）、`orange`、`yellow`、`green`、`blue`、`purple` |
-| `theme` `font` | 这台机器自己的配色、字体，写法同 settings.json · colours and font of its own, as in settings.json |
-| `profile` | 配置方案的名字 · name of a profile |
+| `profile` | 用哪一套外观：settings.json 里 `profiles` 的名字 · its look: a name among the `profiles` of settings.json |
 | `tmuxSession` | tmux 集成的会话名 · session for tmux integration |
 | `remoteCommand` | 连接后运行的命令 · command to run |
 | `remoteLang` | 默认 `"C.UTF-8"`；`""` 不设置 · `""`: not set |
