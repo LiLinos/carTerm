@@ -109,8 +109,13 @@ final class Linked {
         if isGiven { return }
         #endif
         guard n == opens || isOpening, let new = LinkedNet(d) else { return }
+        // This Mac gives out its page at another address than before, or has begun to: the
+        // services that are connected hear of it (`carry`).
+        let address = { (n: LinkedNet) in n.id.flatMap { n.service($0)?.url } ?? "" }
+        let isMoved = net.map { address($0) != address(new) } == true && !address(new).isEmpty
         net = new
         follow()
+        if isMoved { ServerPrograms.shared.linkAgain(Array(ids.keys)) }
     }
 
     // MARK: What this Mac keeps
@@ -210,7 +215,9 @@ final class Linked {
         }
         retried.remove(name)
         switch LinkedAsk.way(mine: mine, theirs: theirs) {
-        case .same: trouble[name] = nil
+        case .same:
+            trouble[name] = nil
+            await carry(to: t)
         case .linked: trouble[name] = L("它已经和别的后台连在一起。先在那边把它拿出来，再加到这里。")
         case .admitHere:
             // The one on that machine was set up anew: its key of before is nobody's any more.
@@ -223,6 +230,7 @@ final class Linked {
             }
             let r = await ServerPrograms.shared.run(ServerService.linkJoin, on: t, saying: records)
             if r.status == 0 { trouble[name] = nil } else { failed(name, ServerPrograms.last(r.stderr)) }
+            await take(r)
         case .admitThere:
             let r = await ServerPrograms.shared.run(ServerService.linkAdmit, on: t, saying: LinkedAsk.admit(key: myKey, service: true, id: myID, name: DemoMode.localName, again: again))
             guard r.status == 0, let records = LinkedNet.records(in: Self.lastLine(r.stdout)) else { return failed(name, ServerPrograms.last(r.stderr)) }
@@ -232,6 +240,18 @@ final class Linked {
         appLog.info("link \(name, privacy: .public): \(self.trouble[name] ?? "one network", privacy: .public)")
     }
     private var retried: Set<String> = []
+    /// The two hear each other's records by way of carTerm. Where a service is, is in what it
+    /// says of itself, and that goes over the line between the two: one that opened its page
+    /// after it was added, and one that connects to nobody itself (Windows), is found by this.
+    private func carry(to t: SSHTarget) async {
+        guard let mine = await asked(LinkedAsk.members(watch: false, records: true)).flatMap(LinkedNet.records) else { return }
+        await take(await ServerPrograms.shared.run(ServerService.linkJoin, on: t, saying: mine))
+    }
+    /// What a service answered to `link join`: its records, for this Mac's own.
+    private func take(_ answer: SSHRunResult) async {
+        guard answer.status == 0, let theirs = LinkedNet.records(in: Self.lastLine(answer.stdout)) else { return }
+        _ = await asked(LinkedAsk.join(records: theirs))
+    }
     private func failed(_ name: String, _ why: String?) {
         // Taken out on another machine: it stays out until the user lets it in here.
         if why?.hasSuffix("taken out") == true {

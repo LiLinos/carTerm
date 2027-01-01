@@ -448,8 +448,8 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 link::link().me(&id, &name, &mark);
                 let _ = line.json(&link::link().told(false));
             }
-            (Ask::Members { watch: true }, None) => mesh::watch(&line),
-            (Ask::Members { .. }, None) => _ = line.json(&mesh::told()),
+            (Ask::Members { watch: true, .. }, None) => mesh::watch(&line),
+            (Ask::Members { records, .. }, None) => _ = line.json(&mesh::told(records)),
             (Ask::Keeps { tabs }, None) => {
                 mesh::keeps(tabs);
                 let _ = line.json(&Tell::Done);
@@ -475,7 +475,9 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 Err(e) => failed(e.to_string()),
             },
             (Ask::Join { records }, None) => match link::link().join(records) {
-                Ok(()) => _ = line.json(&link::link().told(false)),
+                // With all that is known here: whoever brought those takes these back, where the
+                // two have no line yet and so do not know each other's addresses (§23.14).
+                Ok(()) => _ = line.json(&link::link().told(true)),
                 Err(why) => failed(why.into()),
             },
             (Ask::Expel { key, keep }, None) => match link::link().remove(&key, keep) {

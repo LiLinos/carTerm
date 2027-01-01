@@ -100,12 +100,12 @@ pub fn watch(line: &Arc<Line>) {
     let mut w = mesh().watch.lock().unwrap();
     w.0.retain(|l| l.strong_count() > 0);
     w.0.push(Arc::downgrade(line));
-    line.json(&told());
+    line.json(&told(false));
 }
 /// Who is in the network, what the others keep, and which of this one's tabs another one has
-/// taken over (`handed`: carTerm lets go of those).
-pub fn told() -> Value {
-    let mut m = link().told(false);
+/// taken over (`handed`: carTerm lets go of those). `records`: with all records.
+pub fn told(records: bool) -> Value {
+    let mut m = link().told(records);
     (m["known"], m["handed"]) = (known(), handed().into_iter().map(|(tab, to)| json!({ "tab": tab, "to": to })).collect());
     m
 }
@@ -120,12 +120,12 @@ fn tell() {
     if w.0.is_empty() {
         return;
     }
-    let mut now = told();
+    let mut now = told(false);
     // How long ago is another number every second.
     now["known"].as_object_mut().into_iter().flatten().for_each(|(_, o)| o["ago"] = Value::Null);
     if now != w.1 {
         w.1 = now;
-        let m = told();
+        let m = told(false);
         w.0.iter().filter_map(Weak::upgrade).for_each(|l| _ = l.json(&m));
     }
 }

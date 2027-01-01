@@ -211,6 +211,12 @@ final class ServerPrograms {
         if let w, Hub.shared.has(t) { WebAccess.shared.heard(w, from: t) }
     }
 
+    /// Those of the machines with these names that are connected now: one network with this
+    /// Mac's own service, said again (`Linked.link`).
+    func linkAgain(_ names: [String]) {
+        for t in names.compactMap(Machines.target) where context.registry.isReady(t) { Task { await Linked.shared.link(t) } }
+    }
+
     /// Something may have been changed there meanwhile: a look now and then, when the user comes
     /// back to carTerm.
     func lookAgain() { if Date().timeIntervalSince(HubLogins.shared.last) > 30 { tellHub() } }
@@ -225,6 +231,8 @@ final class ServerPrograms {
                     Task {
                         _ = await HubLogins.shared.tell(t)
                         await self.page(on: t)
+                        // Its page may be at another address now: this Mac's service hears of it.
+                        await Linked.shared.link(t)
                     }
                 }
             }

@@ -115,6 +115,8 @@ import Testing
         let me = try object(LinkedAsk.me(id: "A", name: "MacBook Pro", mark: "circle #c5c4c1 #403e3a"))
         #expect(me["t"] as? String == "me" && me["name"] as? String == "MacBook Pro" && me["mark"] as? String == "circle #c5c4c1 #403e3a")
         #expect(try object(LinkedAsk.members(watch: true))["watch"] as? Bool == true)
+        let all = try object(LinkedAsk.members(watch: false, records: true))
+        #expect(all["records"] as? Bool == true && all["watch"] as? Bool == false)
         let tab = LinkedNet.Tab(id: "3f2504e0-4f89-41d3-9a0c-0305e82c3301", title: "nightly", host: "build-box", hangs: .tmux, times: 1, entry: .init(hostName: "10.0.0.7", tmuxSession: "work"))
         let keeps = try object(LinkedAsk.keeps([tab]))
         let first = try #require((keeps["tabs"] as? [[String: Any]])?.first)

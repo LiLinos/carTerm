@@ -159,9 +159,12 @@ pub enum Ask {
     },
     /// Who is in, and this service's own key. `watch`: again on this line whenever something
     /// of it is another, with what the others keep and what they have taken over (`mesh.rs`).
+    /// `records`: with all records, which carTerm takes to a service that has no line to here.
     Members {
         #[serde(default)]
         watch: bool,
+        #[serde(default)]
+        records: bool,
     },
     /// On a Mac: the tabs that carTerm keeps, for the others of the network.
     Keeps { tabs: serde_json::Value },

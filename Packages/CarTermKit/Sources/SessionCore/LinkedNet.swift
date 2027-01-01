@@ -159,8 +159,9 @@ public enum LinkedAsk {
     private static func data(_ o: [String: Any]) -> Data { (try? JSONSerialization.data(withJSONObject: o)) ?? Data() }
     /// Which one this Mac's service is: its id, its name, and how it is drawn ("shape colour light").
     public static func me(id: String, name: String, mark: String) -> Data { data(["t": "me", "id": id, "name": name, "mark": mark]) }
-    /// Who is in; `watch`: again on that line whenever something is another.
-    public static func members(watch: Bool) -> Data { data(["t": "members", "watch": watch]) }
+    /// Who is in; `watch`: again on that line whenever something is another. `records`: with
+    /// all records, which carTerm takes to a service that this one has no line with.
+    public static func members(watch: Bool, records: Bool = false) -> Data { data(["t": "members", "watch": watch, "records": records]) }
     /// The tabs that carTerm keeps itself.
     public static func keeps(_ tabs: [LinkedNet.Tab]) -> Data {
         let list = (try? JSONEncoder().encode(tabs)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? []

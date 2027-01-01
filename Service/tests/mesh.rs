@@ -26,14 +26,29 @@ impl Drop for One {
 }
 impl One {
     fn new(name: &str) -> One {
+        let one = One::bare(name);
+        one.page();
+        one
+    }
+    /// Without a page yet: as carTerm's own service on a Mac that gives none out.
+    fn bare(name: &str) -> One {
         let home = PathBuf::from(format!("/tmp/ct-{:x}-{name}", std::process::id()));
         fs::create_dir_all(home.join(".carterm/server")).unwrap();
         let mut one = One { home: fs::canonicalize(home).unwrap(), service: None };
         one.starts();
-        // As `carterm-service page on` has it on a server, without what that looks for there.
-        let said = one.ask(json!({ "t": "page", "page": "/nowhere", "tailscale": null, "env": { "HOME": one.home, "USER": "me", "SHELL": "/bin/sh", "PATH": "/usr/bin:/bin" }, "shell": { "argv": ["/bin/sh"], "cwd": one.home } }));
-        assert!(said["port"].as_u64().is_some_and(|p| p > 0), "{said}");
         one
+    }
+    /// As `carterm-service page on` has it on a server, without what that looks for there.
+    fn page(&self) {
+        let said = self.ask(json!({ "t": "page", "page": "/nowhere", "tailscale": null, "env": { "HOME": self.home, "USER": "me", "SHELL": "/bin/sh", "PATH": "/usr/bin:/bin" }, "shell": { "argv": ["/bin/sh"], "cwd": self.home } }));
+        assert!(said["port"].as_u64().is_some_and(|p| p > 0), "{said}");
+    }
+    /// A line that stays, as carTerm has one: a service without a page ends when nobody is there.
+    fn line(&self) -> UnixStream {
+        let mut its = UnixStream::connect(self.socket()).unwrap();
+        let q = json!({ "t": "members", "watch": true }).to_string();
+        its.write_all(&[&(q.len() as u32 + 1).to_be_bytes()[..], &[0], q.as_bytes()].concat()).unwrap();
+        its
     }
     fn socket(&self) -> PathBuf {
         self.home.join(".carterm/server/service")
@@ -121,6 +136,36 @@ fn two_services_of_one_network() {
     a.ask(json!({ "t": "expel", "key": mb["key"] }));
     comes("that it was taken away", || b.members()["standing"] != "member");
     assert_eq!(a.members()["services"].as_array().map(Vec::len), Some(1));
+}
+
+/// One lets the other in before it gives out a page, and opens its page later. Where a service
+/// is, is in what it says of itself, and that goes over the lines: without one, neither comes to
+/// know the other's address. carTerm takes the records of each to the other (`Linked.link`).
+#[test]
+fn records_that_carterm_carries() {
+    let (a, b) = (One::bare("g"), One::new("h"));
+    let _carterm = a.line();
+    let ida = "0A1B2C3D-0000-4000-8000-00000000000A";
+    a.ask(json!({ "t": "me", "id": ida, "name": "g", "mark": "" }));
+    let mb = b.members();
+    let idb = mb["id"].as_str().unwrap().to_string();
+    let said = a.ask(json!({ "t": "admit", "key": mb["key"], "service": true, "id": idb, "name": "h" }));
+    // What the one that joins answers has its own records: its address among them.
+    let theirs = b.ask(json!({ "t": "join", "records": said["records"] }));
+    assert!(theirs["records"].as_array().is_some_and(|r| r.iter().any(|e| e["what"] == "said" && e["url"].as_str().is_some_and(|u| u.starts_with("http://127.0.0.1:")))), "{theirs}");
+    a.page();
+    let url = |m: &Value, id: &str| m["services"].as_array().unwrap().iter().find(|s| s["id"] == id).and_then(|s| s["url"].as_str().map(String::from)).unwrap_or_default();
+    comes("its own address", || url(&a.members(), ida).starts_with("http://127.0.0.1:"));
+    // Nobody has carried anything since: each knows only where it is itself.
+    thread::sleep(Duration::from_secs(3));
+    assert_eq!((url(&a.members(), &idb), url(&b.members(), ida)), (String::new(), String::new()));
+    // carTerm, connected to both: all of a's to b, and what b answers back to a.
+    let mine = a.ask(json!({ "t": "members", "records": true }));
+    assert!(mine["records"].as_array().is_some_and(|r| !r.is_empty()) && a.members()["records"].is_null(), "{mine}");
+    let theirs = b.ask(json!({ "t": "join", "records": mine["records"] }));
+    assert_eq!(a.ask(json!({ "t": "join", "records": theirs["records"] }))["standing"], "member");
+    let took = comes("each other", || a.members()["known"][&idb]["here"] == true && b.members()["known"][ida]["here"] == true);
+    eprintln!("found each other {took:.1} s after the records were carried");
 }
 
 /// One of them keeps a tab on another machine; the other takes it over, and the first lets go.
