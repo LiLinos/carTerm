@@ -277,6 +277,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
                 [none, remoteBranches],
             ])),
             (.keys, shortcuts),
+            (.machines, machines),
+            (.services, services),
             (.web, WebAccessPane()),
             (.agent, SettingsGrid([
                 [label("Agent："), agentEnabled],       // l10n: ignore
@@ -299,6 +301,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private var pages: SettingsPages!
     private(set) var shortcuts = ShortcutsPane()
     private(set) var looks = LooksTable()
+    let machines = MachinesPane(), services = ServicesPane()
 
     func select(_ page: SettingsPage) { pages.select(page) }
 

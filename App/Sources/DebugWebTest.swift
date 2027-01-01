@@ -101,17 +101,12 @@ extension DebugDesignTests {
                 await pause(2)
             // hostsheet <host> <picture>: the pages of its settings.
             case "hostsheet":
-                func sheet(_ name: String) async {
-                    await pause(1)
-                    guard let x = w.attachedSheet else { return }
-                    drawn(x, name)
-                    w.endSheet(x)
-                    await pause(0.5)
-                }
                 let key = f[1] == "mac" ? Machines.mac : f[1]
                 for p in [MachineSettings.Page.connection, .look, .start] where key != Machines.mac || p != .connection {
-                    MachineSettings.present(key, in: w, page: p)
-                    await sheet("\(f[2])-\(p)")
+                    MachineSettings.present(key, page: p)
+                    await pause(1)
+                    if let x = MachineSettings.windowForTests { drawn(x, "\(f[2])-\(p)") }
+                    MachineSettings.endForTests()
                 }
             case "theme":
                 var p = AppContext.shared.settings.preferences

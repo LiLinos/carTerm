@@ -136,7 +136,7 @@ public enum ServerService {
         }
     }
 
-    static func isNewer(_ a: String, than b: String) -> Bool { a.compare(b, options: .numeric) == .orderedDescending }
+    public static func isNewer(_ a: String, than b: String) -> Bool { a.compare(b, options: .numeric) == .orderedDescending }
 
     /// Reads the packed program from its input. Says why when it does not work. `by`: this Mac's
     /// id, when it is the one that has the service put there.

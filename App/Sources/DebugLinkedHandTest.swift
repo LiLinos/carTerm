@@ -77,6 +77,22 @@ extension DebugDesignTests {
             await picture(holder, name)
             holder.close()
         }
+        // All of them in the settings, and what the menu of a row offers.
+        if let prefs = (NSApp.delegate as? AppDelegate)?.showSettings(.services), let pw = prefs.window {
+            pw.orderBack(nil)
+            await pause(0.5)
+            log("in the settings: \(prefs.services.rowsForTests.joined(separator: "; "))")
+            for k in ["desk-pc", oldKey] {
+                prefs.services.select(k)
+                await pause(0.3)
+                await picture(pw, k == oldKey ? "hand-settings-other" : "hand-settings")
+            }
+            pw.close()
+        }
+        for k in [Machines.mac, "nas", "studio", "gpu-01"] {
+            let m = Machines.menu(k, in: c)
+            log("menu of \(Machines.name(k)): \(m.items.map { $0.isSeparatorItem ? "|" : $0.title }.joined(separator: " "))")
+        }
         // Its page cannot be given out there while web access is on: the popover says why, and
         // what helps.
         func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { $0.isHidden || $0.stringValue.isEmpty ? [] : [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
@@ -142,9 +158,9 @@ extension DebugDesignTests {
             MachineSettings.currentForTests?.showForTests(.start)
             await pause(0.3)
             log("\(key): programs keep running \(MachineSettings.currentForTests?.holdsForTests ?? "no sheet")")
-            if let s = w.attachedSheet {
+            if let s = MachineSettings.windowForTests {
                 if !name.isEmpty { await picture(s, name) }
-                MachineSettings.currentForTests?.cancelForTests()
+                MachineSettings.endForTests()
             }
             await pause(0.4)
         }

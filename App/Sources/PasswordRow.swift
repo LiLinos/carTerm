@@ -30,11 +30,14 @@ final class PasswordRow: NSStackView {
     /// Only connections that stay in the list can have one.
     var isEnabled = true { didSet { update() } }
 
+    var isChanged: Bool { deletes || !field.stringValue.isEmpty }
+
     @objc private func deleteTapped() {
         deletes = true
         field.stringValue = ""
         update()
         window?.makeFirstResponder(field)
+        field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
     }
 
     private func update() {

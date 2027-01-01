@@ -82,9 +82,9 @@ extension DebugDesignTests {
 
         for (key, name) in [("debian_NAS", "saved"), ("analytics-warehouse-readonly-replica", "long"), (Machines.mac, "mac"), ("gpu-box", "config")] {
             for p in name == "saved" ? [MachineSettings.Page.connection, .look, .start] : name == "mac" ? [.look, .start] : [.connection] {
-                MachineSettings.present(key, in: w, page: p)
+                MachineSettings.present(key, page: p)
                 await pause(0.5)
-                guard let s = w.attachedSheet else { log("no sheet for \(name)"); continue }
+                guard let s = MachineSettings.windowForTests else { log("no settings for \(name)"); continue }
                 if let v = s.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds), let dir = UserDefaults.standard.string(forKey: "selfTestPictures") {
                     // The sheet's own ground is the window server's.
                     NSGraphicsContext.saveGraphicsState()
@@ -94,7 +94,7 @@ extension DebugDesignTests {
                     v.cacheDisplay(in: v.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/settings-\(name)-\(p).png"))
                 }
-                MachineSettings.currentForTests?.cancelForTests()
+                MachineSettings.endForTests()
                 await pause(0.4)
             }
         }

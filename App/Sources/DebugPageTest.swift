@@ -116,9 +116,9 @@ extension DebugDesignTests {
         holder.isReleasedWhenClosed = false
         holder.contentViewController = HubPopover(Hub.shared.names.first ?? Machines.mac)
         holder.orderBack(nil); await pause(0.5); await picture(holder, "page-popover"); holder.close()
-        MachineSettings.present(name, in: w)
+        MachineSettings.present(name)
         await pause(0.4)
-        if let s = w.attachedSheet { await picture(s, "page-settings"); w.endSheet(s) }
+        if let s = MachineSettings.windowForTests { await picture(s, "page-settings"); MachineSettings.endForTests() }
 
         // It forgets this Mac: the tab says so, and goes on after new digits.
         if let drop = given("selfTestPageDrop") {

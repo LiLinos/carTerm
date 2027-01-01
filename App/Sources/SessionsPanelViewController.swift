@@ -441,10 +441,6 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
     // MARK: Connections created in carTerm (§5.10)
 
-    private func isSaved(_ name: String) -> Bool {
-        AppContext.shared.settings.savedHosts.contains { $0.name == name }
-    }
-
     /// `user@host[:port]` or a pasted ssh command: connect now, without saving. Anything the
     /// parser or validation rejects opens the dialog prefilled instead.
     func quickConnect(_ text: String) {
@@ -453,7 +449,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             newConnection(prefill: QuickConnect.parse(text))
             return
         }
-        if !isSaved(h.name) { AppContext.shared.rememberTransient(h) }
+        if !Machines.isSaved(h.name) { AppContext.shared.rememberTransient(h) }
         filter.stringValue = ""
         applyFilter()
         connect(h.name)
@@ -494,42 +490,8 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         // Taken out of a menu of their own.
         let its = Machines.menu(key, in: w)
         while let i = its.items.first { its.removeItem(i); menu.addItem(i) }
-        let color = NSMenuItem(title: L("标记颜色"), action: nil, keyEquivalent: "")
-        color.submenu = colors(of: key)
-        menu.insertItem(color, at: 3)
-        if isGrouped, kind(key) == 1, Machines.target(key)?.isSSH == true {
-            let keeper = NSMenuItem(title: L("标签页由谁保管"), action: nil, keyEquivalent: "")
-            keeper.submenu = HubMove.keepers(of: key, in: w.window)
-            menu.insertItem(keeper, at: 4)
-        }
-        guard key != Machines.mac else { return }
-        menu.addItem(.separator())
-        menu.addItem(BlockMenuItem(title: L("拷贝名字")) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(Machines.name(key), forType: .string)
-        })
-        if isSaved(key) { menu.addItem(BlockMenuItem(title: L("删除机器…")) { [weak self] in self?.delete(key) }) }
         // As it was when the host was asked last; what it says now follows.
         if let t = Machines.target(key), ServerPrograms.shared.found[t] != nil { Task { await ServerPrograms.shared.refresh(t) } }
-    }
-
-    private func colors(of key: String) -> NSMenu {
-        let m = NSMenu(), store = AppContext.shared.settings, now = store.hostSettings(for: key).color
-        for c in [nil] + HostColor.allCases.map(Optional.some) {
-            let i = BlockMenuItem(title: c?.title ?? L("自动")) {
-                var h = store.hostSettings(for: key)
-                h.color = c
-                store.setHostSettings(h, for: key)
-            }
-            if let c {
-                let t = NSMutableAttributedString(string: "●  ", attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: c.nsColor])
-                t.append(.init(string: c.title, attributes: [.font: NSFont.menuFont(ofSize: 0)]))
-                i.attributedTitle = t
-            }
-            i.state = c == now ? .on : .off
-            m.addItem(i)
-        }
-        return m
     }
 
     // MARK: How many sessions
@@ -544,21 +506,6 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     private func showCounts() {
         table.enumerateAvailableRowViews { [shown] v, row in
             if row < shown.count, !Self.isDevice(shown[row]), Linked.shared.other(key: shown[row]) == nil { (v.view(atColumn: 0) as? HostCell)?.show(count: Machines.count(on: shown[row])) }
-        }
-    }
-
-    private func delete(_ a: String) {
-        guard let window = view.window else { return }
-        let alert = NSAlert()
-        alert.messageText = L("删除机器“\(a)”？")
-        let isPage = Machines.target(a)?.page != nil
-        alert.informativeText = [isPage ? L("它的设置、端口转发和收藏一起删除。开着的标签页会断开，那边的程序照常运行。") : L("它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。"),
-                                 Hub.shared.isJoined(Machines.target(a)) ? L("这台 Mac 不再用它上面的后台。") : nil].compactMap(\.self).joined(separator: "\n")
-        alert.addButton(withTitle: L("删除")).hasDestructiveAction = true
-        alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
-        alert.beginSheetModal(for: window) { resp in
-            guard resp == .alertFirstButtonReturn else { return }
-            AppContext.shared.remove(a)
         }
     }
 }

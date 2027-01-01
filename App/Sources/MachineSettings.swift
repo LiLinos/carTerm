@@ -3,48 +3,77 @@ import SessionCore
 import SSHControl
 import TerminalEngine
 
-/// The settings of a machine (technical-design.md §23.11), the same for all of them: how it is
-/// reached, how its terminals look, what they start with. Also for a new connection (§5.10),
-/// of which there is only the first. A host of ~/.ssh/config shows what that file says of it:
-/// carTerm does not write there (§5.5).
+/// Where the settings of a machine are (technical-design.md §23.11): a page of the settings for
+/// those that there are, a sheet for a new one.
 @MainActor
-final class MachineSettings: NSWindowController, NSTextFieldDelegate {
-    /// Only of a new connection that is to be connected to.
-    typealias Done = (_ host: SavedHost) -> Void
+enum MachineSettings {
+    typealias Page = MachineForm.Page
+    private static var sheet: MachineForm?
 
-    private static var current: MachineSettings?
-
-    static func present(_ key: String, in window: NSWindow, page: Page? = nil) { open(MachineSettings(key: key, prefill: nil), in: window, page) }
-    static func presentNew(in window: NSWindow, prefill: SavedHost? = nil, done: @escaping Done) {
-        let s = MachineSettings(key: nil, prefill: prefill)
-        s.done = done
-        open(s, in: window, nil)
+    /// In the settings, with that machine chosen.
+    static func present(_ key: String, page: Page? = nil) {
+        guard let p = (NSApp.delegate as? AppDelegate)?.showSettings(.machines) else { return }
+        p.machines.show(key, page: page)
     }
-    private static func open(_ s: MachineSettings, in window: NSWindow, _ page: Page?) {
-        guard current == nil else { return }
-        current = s
-        window.beginSheet(s.window!) { _ in current = nil }
-        s.show(page ?? s.pages[0])
+    /// `connects`: it is connected to at once, and need not stay in the list.
+    static func presentNew(in window: NSWindow, prefill: SavedHost? = nil, connects: Bool = true, done: @escaping (_ host: SavedHost) -> Void) {
+        guard sheet == nil else { return }
+        let f = MachineForm(key: nil, prefill: prefill, connects: connects), w = NSWindow(contentViewController: f)
+        w.styleMask = [.titled]
+        f.done = done
+        sheet = f
+        window.beginSheet(w) { _ in sheet = nil }
+        f.begin()
     }
 
-    enum Page: Int {
+    #if DEBUG
+    /// The one that is in front: of the sheet, else of the page.
+    static var currentForTests: MachineForm? { sheet ?? (NSApp.delegate as? AppDelegate)?.preferencesForTests.flatMap { $0.window?.isVisible == true ? $0.machines.formForTests : nil } }
+    static var windowForTests: NSWindow? { currentForTests?.view.window }
+    /// The sheet goes; the settings close, with nothing saved.
+    static func endForTests() {
+        let isSheet = sheet != nil
+        currentForTests?.cancelForTests()
+        if !isSheet { (NSApp.delegate as? AppDelegate)?.preferencesForTests?.window?.close() }
+    }
+    #endif
+}
+
+/// The settings of a machine, the same for all of them: how it is reached, how its terminals
+/// look, what they start with. Also for a new connection (§5.10), of which there is only the
+/// first. A host of ~/.ssh/config shows what that file says of it: carTerm does not write
+/// there (§5.5).
+@MainActor
+final class MachineForm: NSViewController, NSTextFieldDelegate {
+    enum Page: Int, CaseIterable {
         case connection, look, start
         var title: String { switch self { case .connection: L("连接"); case .look: L("外观"); case .start: L("启动") } }
     }
     private let pages: [Page]
     private let segments = NSSegmentedControl()
-    private var views: [Page: NSView] = [:]
-    private let holder = NSView()
+    private var parts: [Page: NSView] = [:]
+    private final class Holder: NSView { override var isFlipped: Bool { true } }
+    private let holder = Holder()
 
     /// nil: a new connection.
-    private let key: String?
+    let key: String?
+    private let connects: Bool
+    /// As the lists had it when this was made.
+    private let had: (SavedHost?, HostSettings)
+    /// What it says now differs from what was there: then it can be saved, and put back.
+    private(set) var isDirty = false { didSet { for b in [back, ok] where key != nil { b.isEnabled = isDirty } } }
+    private var asShown: [String] = []
+    private let back = NSButton(title: L("还原"), target: nil, action: nil), ok = NSButton(title: L("保存"), target: nil, action: nil)
     /// One made in carTerm.
     private let editing: SavedHost?
     /// It has no ssh (§23.13): only what it is called and how it looks can be changed here.
     private var isPage: Bool { editing?.page != nil }
     /// Its line in the ssh config.
     private let config: (path: String, line: Int)?
-    private var done: Done = { _ in }
+    /// The machine as it is called from then on.
+    var done: (_ host: SavedHost) -> Void = { _ in }
+    /// Of one that there is: saved under that name; or it is to be shown anew.
+    var onSaved: (String) -> Void = { _ in }, onBack: () -> Void = {}
 
     private let host = NSTextField(), user = NSTextField(), port = NSTextField()
     private let alternates = NSTextField()
@@ -80,24 +109,44 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         return t.isSSH && !Hub.shared.isJoined(t)
     }
 
-    private init(key: String?, prefill: SavedHost?) {
+    init(key: String?, prefill: SavedHost? = nil, connects: Bool = true) {
         let ctx = AppContext.shared
-        self.key = key
+        (self.key, self.connects) = (key, connects)
+        had = Self.stored(key)
         editing = key.flatMap { k in ctx.settings.savedHosts.first { $0.name == k } }
         config = editing != nil ? nil : key.flatMap { $0 == Machines.mac || Machines.isContainer($0) ? nil : ctx.configLocation(of: $0) }
-        pages = key == nil ? [.connection] : key == Machines.mac || Machines.isContainer(key!) ? [.look, .start] : [.connection, .look, .start]
+        pages = key.map(Self.pages) ?? [.connection]
         password = PasswordRow(name: key, width: Self.width)
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
-        super.init(window: w)
+        super.init(nibName: nil, bundle: nil)
         build()
         if let h = editing ?? prefill { fill(h) }
         if editing == nil, let key, let t = ctx.target(for: key) { showConfig(of: t) }
         if let key { fill(ctx.settings.hostSettings(for: key)) }
+        asShown = said
+    }
+    static func pages(of key: String) -> [Page] { key == Machines.mac || Machines.isContainer(key) ? [.look, .start] : [.connection, .look, .start] }
+    var segmentsView: NSView { segments }
+    private static func stored(_ key: String?) -> (SavedHost?, HostSettings) {
+        let s = AppContext.shared.settings
+        return key.map { k in (s.savedHosts.first { $0.name == k }, s.hostSettings(for: k)) } ?? (nil, HostSettings())
+    }
+    /// It was changed somewhere else meanwhile.
+    var isOld: Bool { had != Self.stored(key) }
+    /// Everything that can be changed here.
+    private var said: [String] {
+        [host, user, port, alternates, identity, jump, proxyValue, name, command, tmux, lang].map(\.stringValue)
+            + ["\(proxyKind.indexOfSelectedItem)", color?.rawValue ?? "", chosenLook?.uuidString ?? "", "\(holds.state.rawValue)", "\(password.isChanged)"]
+    }
+    private func changed() {
+        problem.isHidden = true
+        isDirty = key != nil && said != asShown
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private static let width: CGFloat = 330
+    /// Of the whole form.
+    static let formWidth: CGFloat = 72 + 6 + width
 
     private func build() {
         for p in pages {
@@ -106,7 +155,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
             holder.addSubview(v)
             NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: holder.topAnchor), v.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
                                          v.trailingAnchor.constraint(equalTo: holder.trailingAnchor)])
-            views[p] = v
+            parts[p] = v
         }
         problem.textColor = .systemRed
         problem.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -116,11 +165,12 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         let title = NSTextField(labelWithString: key.map(Machines.name) ?? L("添加机器"))
         title.font = .boldSystemFont(ofSize: 14)
         title.lineBreakMode = .byTruncatingMiddle
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let head = NSStackView(views: [title])
         head.spacing = 7
         if let key {
             let mark = HostMarkView()
-            mark.mark = AppContext.shared.hostMark(key)
+            mark.mark = AppContext.shared.sign(key)
             for a in [mark.widthAnchor, mark.heightAnchor] { a.constraint(equalToConstant: 12).isActive = true }
             head.insertArrangedSubview(mark, at: 0)
             if Hub.shared.isService(key) { head.addArrangedSubview(HubChip()) }
@@ -134,53 +184,79 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         segments.action = #selector(pageChosen)
         segments.isHidden = pages.count < 2
 
-        let cancel = NSButton(title: L("取消"), target: self, action: #selector(cancelTapped))
-        cancel.keyEquivalent = "\u{1b}"
-        let ok = NSButton(title: key == nil ? L("连接") : L("保存"), target: self, action: #selector(okTapped))
+        back.target = self
+        ok.target = self
+        ok.action = #selector(okTapped)
         ok.keyEquivalent = "\r"
-        // As wide as the sheet (the stack's alignment holds its left edge, the constraint below
+        if key == nil {
+            (back.title, back.action, back.keyEquivalent) = (L("取消"), #selector(cancelTapped), "\u{1b}")
+            ok.title = connects ? L("连接") : L("添加")
+        } else { back.action = #selector(backTapped) }
+        isDirty = false
+        // As wide as the form (the stack's alignment holds its left edge, the constraint below
         // its right one), the buttons at the right end.
         let buttons = NSStackView()
-        buttons.setViews([cancel, ok], in: .trailing)
+        buttons.setViews([back, ok], in: .trailing)
         if let config {
-            let edit = NSButton(title: L("在 \((config.path as NSString).abbreviatingWithTildeInPath) 中编辑…"), target: self, action: #selector(editConfig))
-            edit.isBordered = false
-            edit.contentTintColor = .linkColor
+            let edit = LinkButton(L("在 \((config.path as NSString).abbreviatingWithTildeInPath) 中编辑…")) {
+                (NSApp.delegate as? AppDelegate)?.windowInFront { $0.editLocal(config.path, line: config.line) }
+            }
             edit.lineBreakMode = .byTruncatingMiddle
             edit.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             buttons.setViews([edit], in: .leading)
         }
 
-        let stack = NSStackView(views: [head, segments, holder, problem, buttons])
+        let v = NSView()
+        view = v
+        // A sheet is as high as what is in it. On the page what does not fit is scrolled to.
+        var middle: NSView = holder
+        if key != nil {
+            let scroll = NSScrollView()
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.documentView = holder
+            holder.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                holder.topAnchor.constraint(equalTo: scroll.contentView.topAnchor), holder.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+                holder.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            ])
+            scroll.setContentHuggingPriority(.init(1), for: .vertical)
+            middle = scroll
+        }
+        let stack = NSStackView(views: [head, segments, middle, problem, buttons]), edge: CGFloat = key == nil ? 20 : 0
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
-        let v = NSView()
         v.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: v.topAnchor, constant: 20),
-            stack.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: v.topAnchor, constant: edge),
+            stack.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: edge),
+            stack.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -edge),
+            stack.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: key == nil ? -16 : 0),
             buttons.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
-            holder.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
-        ])
-        window?.contentView = v
+            middle.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+        ] + (key == nil ? [v.widthAnchor.constraint(equalToConstant: 480)] : []))
         if pages.contains(.connection) { updateNamePlaceholder(); updateProxyRows() }
     }
+    /// Once it is in a window.
+    func begin(_ page: Page? = nil, focus: Bool = true) { show(page.flatMap { pages.contains($0) ? $0 : nil } ?? pages[0], focus: focus) }
+    private(set) var shown: Page = .connection
 
     private var shownPage: NSLayoutConstraint?
-    private func show(_ p: Page) {
-        guard let v = views[p], let i = pages.firstIndex(of: p) else { return }
+    private func show(_ p: Page, focus: Bool = true) {
+        guard let v = parts[p], let i = pages.firstIndex(of: p) else { return }
+        shown = p
         segments.selectedSegment = i
-        for (q, w) in views { w.isHidden = q != p }
+        for (q, w) in parts { w.isHidden = q != p }
         shownPage?.isActive = false
         shownPage = holder.bottomAnchor.constraint(equalTo: v.bottomAnchor)
         shownPage?.isActive = true
         fitWindow()
         let first: NSView? = switch p { case .connection: host.isEditable ? host : alternates; case .look: nil; case .start: command }
-        window?.makeFirstResponder(first)
+        if focus { view.window?.makeFirstResponder(first) }
+        if p == .connection { lookAtIntegration() }
     }
     @objc private func pageChosen() { show(pages[segments.selectedSegment]) }
 
@@ -232,6 +308,10 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         fields([host, user, port, alternates, identity, jump, proxyValue, name])
         password.field.delegate = self
         let choose = NSButton(title: L("选择…"), target: self, action: #selector(chooseIdentity))
+        keyLogin.target = self
+        keyLogin.action = #selector(logInByKey)
+        integrated.textColor = .secondaryLabelColor
+        let integrate = NSButton(title: L("服务器集成…"), target: self, action: #selector(integrateTapped)), integration = NSStackView(views: [integrate, integrated])
         // Field plus button rows end where the other fields do.
         let hostRow = NSStackView(views: [host, label(L("端口")), port]), identityRow = NSStackView(views: [identity, choose]), jumpRow = NSStackView(views: [jump, jumpPicker])
         port.widthAnchor.constraint(equalToConstant: 56).isActive = true
@@ -248,6 +328,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
             [label(L("备用地址")), alternates],
             [label(L("用户")), user],
             [label(L("密码")), password],
+            [NSGridCell.emptyContentView, keyLogin],
             [label(L("密钥")), identityRow],
             [label(L("经过")), jumpRow],
             [label(L("代理")), proxyKind],
@@ -255,10 +336,12 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
             [NSGridCell.emptyContentView, proxyHint],
             [label(L("名称")), name],
             [NSGridCell.emptyContentView, save],
+            [label(L("集成")), integration],
         ])
         self.grid = grid
         // The row, not the button: the grid shows what is in its visible rows.
-        grid.cell(for: save)?.row?.isHidden = key != nil
+        grid.cell(for: save)?.row?.isHidden = key != nil || !connects
+        for v in [keyLogin, integration] as [NSView] { grid.cell(for: v)?.row?.isHidden = reached == nil }
         if isPage {
             for v in [alternates, user, password, identityRow, jumpRow, proxyKind] as [NSView] { grid.cell(for: v)?.row?.isHidden = true }
             // This Mac was paired with that address: another one is joined anew.
@@ -286,12 +369,27 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
             // Without one of its own ssh names all it would try.
             self.identity.stringValue = c.identityFiles.count == 1 ? c.identityFiles[0] : L("默认的密钥")
             self.jump.stringValue = c.proxyJump ?? c.proxyCommand ?? L("不经跳板机")
+            // No changes of the user's.
+            for (i, f) in [self.host, self.user, self.port].enumerated() { self.asShown[i] = f.stringValue }
+            (self.asShown[4], self.asShown[5]) = (self.identity.stringValue, self.jump.stringValue)
         }
     }
 
-    @objc private func editConfig() {
-        guard let config, let parent = window?.sheetParent?.windowController as? MainWindowController else { return }
-        close { parent.editLocal(config.path, line: config.line) }
+    // What is done on the machine itself, at once (§5.4, §7.3).
+    private let keyLogin = NSButton(title: L("以后免密登录…"), target: nil, action: nil), integrated = NSTextField(labelWithString: "")
+    /// One there is that is reached by ssh.
+    private var reached: SSHTarget? { key.flatMap(Machines.target).flatMap { $0.isSSH ? $0 : nil } }
+    @objc private func logInByKey() { if let t = reached, let w = view.window { Machines.logInByKey(t, in: w) } }
+    @objc private func integrateTapped() {
+        guard let t = reached, let w = view.window else { return }
+        Machines.integrate(t, in: w) { [weak self] in self?.lookAtIntegration() }
+    }
+    private func lookAtIntegration() {
+        guard let t = reached else { return }
+        Task { [weak self] in
+            let s = await ServerIntegrationWindow.state(of: t)
+            self?.integrated.stringValue = s ?? ""
+        }
     }
 
     @objc private func saveToggled() { password.isEnabled = save.state == .on }
@@ -357,13 +455,13 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
     }
     private var chosenLook: UUID?
     @objc private func lookChosen() {
-        guard look.selectedItem?.tag == 1 else { chosenLook = look.selectedItem?.representedObject as? UUID; return }
+        guard look.selectedItem?.tag == 1 else { chosenLook = look.selectedItem?.representedObject as? UUID; return changed() }
         fillLooks(chosenLook)
-        guard let key, let window else { return }
+        guard let key, let window = view.window else { return }
         LookSheet.present(nil, for: key, in: window) { [weak self] p in self?.fillLooks(AppContext.shared.settings.hostSettings(for: key).profile == p.id ? p.id : self?.chosenLook) }
     }
 
-    @objc private func colorChosen(_ s: Swatch) { pick(s.color) }
+    @objc private func colorChosen(_ s: Swatch) { pick(s.color); changed() }
     private func pick(_ c: HostColor?) {
         color = c
         for s in swatches { s.isOn = s.color == c }
@@ -379,6 +477,8 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         lang.placeholderString = L("不设置")
         lang.toolTip = L("服务器自己设了语言时以它为准")
         fields([command, tmux, lang])
+        holds.target = self
+        holds.action = #selector(holdsTapped)
         let what = NSTextField(labelWithString: L("会在它上面放一个约 8 MB 的程序"))
         what.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         what.textColor = .secondaryLabelColor
@@ -406,6 +506,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         holds.state = s.keepsPrograms ? .on : .off
         startChanged()
     }
+    @objc private func holdsTapped() { changed() }
     private func startChanged() { command.isEnabled = tmux.stringValue.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// As left on all pages; nil: something in it does not fit, and the page it is on is shown.
@@ -459,8 +560,8 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         guard let name = sender.representedObject as? String else { return }
         let current = jump.stringValue.trimmingCharacters(in: .whitespaces)
         jump.stringValue = current.isEmpty ? name : current + "," + name
-        problem.isHidden = true
         updateProxyRows()
+        changed()
     }
 
     // MARK: 代理
@@ -486,9 +587,9 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
             proxyStash[wasCommand] = proxyValue.stringValue
             proxyValue.stringValue = proxyStash[isCommand] ?? ""
         }
-        problem.isHidden = true
         updateProxyRows()
-        if selectedProxyKind != nil { window?.makeFirstResponder(proxyValue) }
+        changed()
+        if selectedProxyKind != nil { view.window?.makeFirstResponder(proxyValue) }
     }
 
     private func updateProxyRows() {
@@ -512,7 +613,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
 
     /// Rows came or went: the sheet takes the height its content needs.
     private func fitWindow() {
-        guard let w = window, let v = w.contentView else { return }
+        guard key == nil, let w = view.window, let v = w.contentView else { return }
         v.layoutSubtreeIfNeeded()
         let size = NSSize(width: w.contentRect(forFrameRect: w.frame).width, height: v.fittingSize.height)
         if abs(size.height - v.frame.height) > 0.5 { w.setContentSize(size) }
@@ -581,16 +682,16 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         if (obj.object as? NSTextField) === host { splitHostFieldIfPasted(force: false) }
         if (obj.object as? NSTextField) === jump { updateProxyRows() }
         if (obj.object as? NSTextField) === tmux { startChanged() }
-        problem.isHidden = true
         updateNamePlaceholder()
+        changed()
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        if (obj.object as? NSTextField) === host { splitHostFieldIfPasted(force: true); updateNamePlaceholder() }
+        if (obj.object as? NSTextField) === host { splitHostFieldIfPasted(force: true); updateNamePlaceholder(); changed() }
     }
 
     @objc private func chooseIdentity() {
-        guard let window else { return }
+        guard let window = view.window else { return }
         let panel = NSOpenPanel()
         panel.message = L("选择私钥文件（只记录路径）")
         panel.showsHiddenFiles = true
@@ -600,6 +701,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
             guard resp == .OK, let url = panel.url, let self else { return }
             let home = NSHomeDirectory()
             self.identity.stringValue = url.path.hasPrefix(home + "/") ? "~" + url.path.dropFirst(home.count) : url.path
+            self.changed()
         }
     }
 
@@ -609,35 +711,43 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         fitWindow()
     }
 
-    @objc private func okTapped() {
+    @objc private func okTapped() { save(then: nil) }
+    /// Whether all of it could be kept; `then`: in place of `onSaved`.
+    @discardableResult
+    func save(then: (() -> Void)?) -> Bool {
         let store = AppContext.shared.settings
-        guard let s = settings(key.map(store.hostSettings(for:)) ?? HostSettings()) else { return }
+        guard let s = settings(key.map(store.hostSettings(for:)) ?? HostSettings()) else { return false }
         // Not one that is written down here: only what carTerm adds to it.
         if let key, editing == nil {
-            if pages.contains(.connection) { do { try password.save(as: key) } catch { show(.connection); show(error.description); return } }
+            if pages.contains(.connection) { do { try password.save(as: key) } catch { show(.connection); show(error.description); return false } }
             keep(s, for: key)
-            close {}
-            return
+            saved(key, then)
+            return true
         }
-        if let bad = connect(s) { show(.connection); show(bad) }
+        if let bad = connect(s, then) { show(.connection); show(bad); return false }
+        return true
+    }
+    private func saved(_ name: String, _ then: (() -> Void)?) {
+        isDirty = false
+        if let then { then() } else { onSaved(name) }
     }
 
     private func keep(_ s: HostSettings, for key: String) {
         let store = AppContext.shared.settings, old = store.hostSettings(for: key)
         guard s != old else { return }
         store.setHostSettings(s, for: key)
-        if s.keepsPrograms != old.keepsPrograms { ServerPrograms.shared.wishChanged(key, in: window?.sheetParent) }
+        if s.keepsPrograms != old.keepsPrograms { ServerPrograms.shared.wishChanged(key, in: view.window) }
         // Terminals of it take their look anew.
         if s.profile != old.profile { NotificationCenter.default.post(name: AppContext.profilesDidChange, object: nil) }
     }
 
     /// A connection of carTerm's own, new or changed; says what is wrong with it.
-    private func connect(_ s: HostSettings) -> String? {
+    private func connect(_ s: HostSettings, _ then: (() -> Void)?) -> String? {
         splitHostFieldIfPasted(force: true)
         guard let h = current() else { return SavedHost.Problem.badPort.description }
         let ctx = AppContext.shared
         // The address of a page: digits come next, in a sheet of their own.
-        if key == nil, h.page != nil, PageJoin.isPossible, let w = window?.sheetParent {
+        if key == nil, h.page != nil, PageJoin.isPossible, let w = view.window?.sheetParent {
             close { PageJoin.show(in: w, address: h.hostName) }
             return nil
         }
@@ -658,28 +768,28 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
             ctx.rememberTransient(h)
         }
         if editing != nil || save.state == .on { keep(s, for: h.name) }
-        close { if self.key == nil { self.done(h) } }
+        if key == nil { close { self.done(h) } } else { saved(h.name, then) }
         return nil
     }
 
     @objc private func cancelTapped() { close {} }
+    @objc private func backTapped() { onBack() }
 
     private func close(_ action: @escaping () -> Void) {
-        guard let w = window, let parent = w.sheetParent else { return }
+        guard let w = view.window, let parent = w.sheetParent else { return }
         parent.endSheet(w)
         action()
     }
 }
 
 #if DEBUG
-extension MachineSettings {
-    static var currentForTests: MachineSettings? { current }
-
+extension MachineForm {
     func setProxyForTests(_ kind: SSHProxy.Kind?, _ value: String) {
         proxyKind.selectItem(at: Self.proxyKinds.firstIndex { $0.kind == kind } ?? 0)
         proxyKindChanged()
         proxyValue.stringValue = value
         updateProxyRows()
+        changed()
     }
 
     var jumpPickerForTests: NSPopUpButton { jumpPicker }
@@ -689,24 +799,27 @@ extension MachineSettings {
     }
 
     var passwordForTests: PasswordRow { password }
+    func setPasswordForTests(_ s: String) { password.field.stringValue = s; changed() }
     func setSavedForTests(_ on: Bool) { if (save.state == .on) != on { save.performClick(nil) } }
 
     func setFieldsForTests(host h: String? = nil, jump j: String? = nil, name n: String? = nil) {
         if let n { name.stringValue = n }
         if let j { jump.stringValue = j; updateProxyRows() }
         if let h { host.stringValue = h; splitHostFieldIfPasted(force: true); updateNamePlaceholder() }
+        changed()
     }
 
     func showForTests(_ p: Page) { show(p) }
     /// "断线后程序继续运行": whether the machine can have it, and whether it is on.
     var holdsForTests: String { canHold ? holds.state == .on ? "on" : "off" : "not offered" }
-    func setHoldsForTests(_ on: Bool) { holds.state = on ? .on : .off }
+    func setHoldsForTests(_ on: Bool) { holds.state = on ? .on : .off; changed() }
     func pressOKForTests() { okTapped() }
-    func cancelForTests() { cancelTapped() }
+    /// The sheet closes; on the page what was changed is put back.
+    func cancelForTests() { if key == nil { cancelTapped() } else { backTapped() } }
 
     var stateForTests: String {
         "host=\(host.stringValue) user=\(user.stringValue) jump=\(jump.stringValue) proxy=\(proxyKind.titleOfSelectedItem ?? "") "
-            + "value=\(proxyValue.stringValue) problem=\(problem.isHidden ? "-" : problem.stringValue) height=\(Int(window?.frame.height ?? 0))"
+            + "value=\(proxyValue.stringValue) problem=\(problem.isHidden ? "-" : problem.stringValue) height=\(Int(view.window?.frame.height ?? 0))\(key == nil ? "" : isDirty ? " changed" : " as it was")"
     }
 }
 #endif

@@ -200,6 +200,139 @@ final class HubChip: NSControl {
     override func accessibilityPerformPress() -> Bool { onClick?(); return onClick != nil }
 }
 
+/// What can be done with a service, by its key in the list: on its card, in the settings, and in
+/// the menu of its row (§23.14, §23.15).
+@MainActor
+enum HubCan: Hashable {
+    case logins, hand, join, letIn, remove
+
+    /// Those that make sense as it is now. This Mac's own: nothing.
+    static func all(_ key: String) -> [HubCan] {
+        let t = Machines.target(key), isOut = Linked.shared.isOut(key)
+        if key == Machines.mac { return [] }
+        // No way from this Mac to it: it can only leave the list.
+        if Linked.shared.other(key: key) != nil { return [.remove] }
+        // One of the network that this Mac does not use: it can use it, and it can leave from here too.
+        if !Hub.shared.has(t), Linked.shared.unused(on: key) != nil { return [.join, .remove] }
+        if Hub.shared.isJoined(t) || Linked.shared.isMember(key) {
+            // Removed on another machine, and still used by this Mac: back in, or out here too.
+            return (Hub.shared.isJoined(t) ? [.logins] : []) + [isOut ? .letIn : .hand, .remove]
+        }
+        return t?.page != nil ? isOut ? [.letIn] : [] : [.join]
+    }
+    var title: String {
+        switch self {
+        case .logins: L("能登录的机器…")
+        case .hand: L("迁移标签页…")
+        case .join: L("接入…")
+        case .letIn: L("重新加入")
+        case .remove: L("移除后台…")
+        }
+    }
+    func act(_ key: String, in w: NSWindow) {
+        let t = Machines.target(key)
+        switch self {
+        case .logins: if let t { Task { await HubSheet.show(t, isMove: false, in: w) } }
+        case .hand: HubMove.hand(key, in: w)
+        case .join: if let t { Task { await HubMove.begin(t, in: w) } }
+        case .letIn: Task { await Linked.shared.letIn(key) }
+        case .remove:
+            if let m = Linked.shared.other(key: key) ?? (Hub.shared.has(t) ? nil : Linked.shared.unused(on: key)) {
+                HubMove.remove(m, called: Linked.shared.other(key: key)?.name ?? Machines.name(key), in: w)
+            } else { HubMove.take(key, in: w) }
+        }
+    }
+}
+
+/// Something about a service that the user can do something about.
+@MainActor
+struct HubTrouble {
+    var text: String, isBad = true, tip: String? = nil
+    /// A word to click; nil: nothing but to wait.
+    var help: String? = nil
+    var act: (NSWindow) -> Void = { _ in }
+
+    static func all(_ key: String) -> [HubTrouble] {
+        var all: [HubTrouble] = []
+        let t = Machines.target(key), servers = ServerPrograms.shared
+        // Why it is not in one network with this Mac's service, while that is so.
+        if let why = Linked.shared.trouble[key], !why.isEmpty { all.append(.init(text: why)) }
+        // Why devices do not see what it keeps, while web access is on and its page cannot be
+        // given out there, and what helps: a line to copy, or a page of Tailscale's.
+        if WebAccess.shared.isOn, let way = WebAccess.shared.ways[key], way.address.isTrouble, let no = ServerPrograms.trouble(way) {
+            all.append(.init(text: L("手机和网页上看不到它保管的标签页：\(no.why)") + (no.line.map { "\n" + $0 } ?? ""),
+                             help: no.line != nil ? L("拷贝这一行") : no.url != nil ? no.go : nil) { _ in
+                if let l = no.line {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(l, forType: .string)
+                } else if let u = no.url { NSWorkspace.shared.open(u) }
+            })
+        }
+        // The one there does not know this Mac any more, or is older than this carTerm.
+        guard let t else { return all }
+        if t.page != nil, AppContext.shared.registry.connection(for: t).isUnpaired {
+            all.append(.init(text: L("它不再认识这台 Mac"), help: L("重新配对…")) { PageJoin.again(t, in: $0) })
+        } else if Hub.shared.isJoined(t), servers.isToDownload(for: t), servers.isComing || servers.missed != nil {
+            all.append(.init(text: servers.isComing ? L("正在下载新版，现在的照常用") : L("还是旧版，新版没有下载下来"), isBad: !servers.isComing, tip: servers.missed,
+                             help: servers.isComing ? nil : L("再试…")) { w in Task { if await Hub.reach(t) { await servers.update(t, in: w) } } })
+        }
+        return all
+    }
+}
+
+/// These, one under the other.
+@MainActor
+final class HubTroubles: NSStackView {
+    private let width: CGFloat
+    private var shown: [[String?]] = []
+
+    init(width: CGFloat) {
+        self.width = width
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 5
+        isHidden = true
+    }
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    /// Built anew only when something is another: a click may be on its way.
+    func show(_ all: [HubTrouble], act: @escaping (HubTrouble) -> Void) {
+        let now = all.map { [$0.text, $0.help, $0.tip] }
+        guard now != shown else { return }
+        shown = now
+        for v in arrangedSubviews { v.removeFromSuperview() }
+        for t in all {
+            let l = NSTextField(wrappingLabelWithString: t.text)
+            l.font = Fonts.ui
+            l.textColor = t.isBad ? Palette.current.warn : .secondaryLabelColor
+            l.maximumNumberOfLines = 4
+            l.preferredMaxLayoutWidth = width
+            l.toolTip = t.tip
+            addArrangedSubview(l)
+            if let help = t.help { addArrangedSubview(LinkButton(help) { act(t) }) }
+        }
+        isHidden = all.isEmpty
+    }
+}
+
+/// Words to click.
+@MainActor
+final class LinkButton: NSButton {
+    private let act: () -> Void
+    init(_ title: String, _ act: @escaping () -> Void) {
+        self.act = act
+        super.init(frame: .zero)
+        self.title = title
+        isBordered = false
+        contentTintColor = .linkColor
+        target = self
+        action = #selector(tapped)
+    }
+    required init?(coder: NSCoder) { fatalError("not supported") }
+    @objc private func tapped() { act() }
+}
+
 /// What a click on the chip, or on the mark of one of them in the list, shows: how it is, what
 /// it keeps, and how to use one more or one less (§23.14).
 @MainActor
@@ -237,22 +370,13 @@ final class HubPopover: NSViewController {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private let status = NSTextField(labelWithString: ""), keeps = NSTextField(labelWithString: "")
-    /// Why it is not in one network with this Mac's service (§23.14), while that is so.
-    private let linked = NSTextField(wrappingLabelWithString: "")
-    /// Why devices do not see what it keeps, while web access is on and its page cannot be given
-    /// out there, and what helps: a line to copy, or a page of Tailscale's (§23.14).
-    private let page = NSTextField(wrappingLabelWithString: ""), pageHelp = NSButton(title: "", target: nil, action: nil)
-    private var noPage: ServerPrograms.NoPage? { WebAccess.shared.isOn ? WebAccess.shared.ways[key].flatMap { $0.address.isTrouble ? ServerPrograms.trouble($0) : nil } : nil }
-    /// While the one there is older than this carTerm, or does not know this Mac any more.
-    private let old = NSTextField(labelWithString: ""), newer = NSButton(title: L("再试…"), target: nil, action: nil)
-    private lazy var older = NSStackView(views: [old, newer])
+    private let troubles = HubTroubles(width: 300)
     private var observers: [NSObjectProtocol] = []
     /// Each line may be as wide as it is, while it is shown: one that is hidden would still
     /// make the popover as wide as itself.
     private var fits: [(view: NSView, limit: NSLayoutConstraint)] = []
 
     override func loadView() {
-        let hub = Hub.shared, isJoined = hub.isJoined(target)
         let stranger = Linked.shared.other(key: key)
         let mark = HostMarkView(), name = NSTextField(labelWithString: stranger?.name ?? Machines.name(key))
         mark.mark = stranger.map(HostMark.init(other:)) ?? AppContext.shared.hostMark(key)
@@ -263,55 +387,21 @@ final class HubPopover: NSViewController {
         title.spacing = 7
         for l in [status, keeps] { l.font = Fonts.ui }
         keeps.textColor = .secondaryLabelColor
-        var buttons: [NSButton] = []
-        let take = { NSButton(title: L("移除后台…"), target: self, action: #selector(self.stop(_:))) }
-        if stranger != nil {
-            // No way from this Mac to it: it can only leave the list.
-            buttons = [take()]
-        } else if key == Machines.mac {
-            buttons = [NSButton(title: L("添加后台…"), target: self, action: #selector(choose(_:)))]
-        } else if other != nil {
-            // One of the network that this Mac does not use: it can use it, and it can leave from here too.
-            buttons = [NSButton(title: L("接入…"), target: self, action: #selector(join(_:))), take()]
-        } else if isJoined || Linked.shared.isMember(key) {
-            // Both with the sheet about where its tabs go (§23.14 图 3).
-            let hand = NSButton(title: L("迁移标签页…"), target: self, action: #selector(hand(_:)))
-            // Removed on another machine, and still used by this Mac.
-            buttons = Linked.shared.isOut(key) ? [NSButton(title: L("重新加入"), target: self, action: #selector(letIn(_:))), take()] : [hand, take()]
-        } else if target?.page != nil, Linked.shared.isOut(key) {
-            buttons = [NSButton(title: L("重新加入"), target: self, action: #selector(letIn(_:)))]
-        } else if target?.page == nil {
-            buttons = [NSButton(title: L("接入…"), target: self, action: #selector(join(_:)))]
-        }
-        linked.font = Fonts.ui
-        linked.textColor = Palette.current.warn
-        linked.lineBreakMode = .byWordWrapping
-        linked.maximumNumberOfLines = 3
-        linked.preferredMaxLayoutWidth = 300
-        page.font = Fonts.ui
-        page.textColor = Palette.current.warn
-        page.lineBreakMode = .byWordWrapping
-        page.maximumNumberOfLines = 4
-        page.preferredMaxLayoutWidth = 300
-        page.isSelectable = true
-        pageHelp.target = self
-        pageHelp.action = #selector(helpPage(_:))
-        pageHelp.isBordered = false
-        pageHelp.contentTintColor = .linkColor
-        let logins = NSButton(title: L("能登录的机器…"), target: self, action: #selector(logins(_:)))
-        logins.isBordered = false
-        logins.contentTintColor = .linkColor
-        logins.isHidden = !isJoined
-        old.font = Fonts.ui
-        newer.target = self
-        newer.action = #selector(update(_:))
-        newer.isBordered = false
-        newer.contentTintColor = .linkColor
-        let s = NSStackView(views: [title, status, keeps, linked, page, pageHelp, older, logins, NSStackView(views: buttons)])
+        // That about logins stands by itself, in words; the others are buttons.
+        let can = HubCan.all(key)
+        let logins = LinkButton(HubCan.logins.title) { [weak self] in self?.go(.logins) }
+        logins.isHidden = !can.contains(.logins)
+        let buttons = key == Machines.mac ? [NSButton(title: L("添加后台…"), target: self, action: #selector(choose(_:)))]
+            : can.filter { $0 != .logins }.map { c in
+                let b = NSButton(title: c.title, target: self, action: #selector(chosen(_:)))
+                b.cell?.representedObject = c
+                return b
+            }
+        let s = NSStackView(views: [title, status, keeps, troubles, logins, NSStackView(views: buttons)])
         s.orientation = .vertical
         s.alignment = .leading
         s.spacing = 7
-        s.setCustomSpacing(12, after: isJoined ? logins : keeps)
+        s.setCustomSpacing(12, after: logins.isHidden ? keeps : logins)
         s.translatesAutoresizingMaskIntoConstraints = false
         // As the outermost view the stack is as wide as its buttons, and longer lines stick out.
         view = NSView()
@@ -328,14 +418,14 @@ final class HubPopover: NSViewController {
     }
 
     /// "在线 · 3 ms · 开了 12 天", and "保管 3 个标签页：1 个自己的，2 个连着 gpu-01".
-    static func said(_ key: String) -> (status: String, isThere: Bool, keeps: String) {
+    static func said(_ key: String) -> (status: String, isThere: Bool, keeps: String, how: String, tabs: Int?) {
         let hub = Hub.shared, t = Machines.target(key), away = HubWatch.shared.away(key)
         // One that this Mac does not use: as much as its own service knows of it.
         if let m = Linked.shared.other(key: key) ?? (hub.has(t) ? nil : Linked.shared.unused(on: key)) {
             let there = Linked.shared.isThere(m), n = Linked.shared.kept(by: m)
             let how = there == true ? L("在线") : there == false ? Linked.shared.awaySince(m).map { L("不在线（\(Self.time($0)) 起）") } ?? L("不在线") : L("现在没有连着它")
             // Of one that was never heard nothing is known of its tabs.
-            return (how, there == true, n == nil ? "" : n == 0 ? L("没有保管标签页") : L("保管 \(n!) 个标签页"))
+            return (how, there == true, n == nil ? "" : n == 0 ? L("没有保管标签页") : L("保管 \(n!) 个标签页"), how, n)
         }
         let there = t.map { AppContext.shared.registry.connection(for: $0).state == .ready } ?? true
         let how = t == nil ? L("运行中") : away.map { L("不在线（\(Self.time($0)) 起）") } ?? (there ? L("在线") : L("现在没有连着它"))
@@ -345,7 +435,7 @@ final class HubPopover: NSViewController {
         let all = Machines.kept(by: key), n = all.reduce(0) { $0 + $1.count }
         let parts = all.map { $0.key == key ? L("\($0.count) 个自己的") : L("\($0.count) 个连着 \(Machines.name($0.key))") }
         let keeps = n == 0 ? L("没有保管标签页") : all.count == 1 && all[0].key == key ? L("保管 \(n) 个标签页") : L("保管 \(n) 个标签页：\(parts.joined(separator: L("，")))")
-        return (status, there && away == nil, keeps)
+        return (status, there && away == nil, keeps, how, n)
     }
     static func time(_ d: Date) -> String {
         let f = DateFormatter()
@@ -360,23 +450,13 @@ final class HubPopover: NSViewController {
         status.attributedStringValue = t
         keeps.stringValue = said.keeps
         keeps.isHidden = said.keeps.isEmpty
-        linked.stringValue = Linked.shared.trouble[key] ?? ""
-        linked.isHidden = linked.stringValue.isEmpty
-        let no = noPage
-        page.stringValue = no.map { L("手机和网页上看不到它保管的标签页：\($0.why)") + ($0.line.map { "\n" + $0 } ?? "") } ?? ""
-        page.isHidden = no == nil
-        pageHelp.title = no?.line != nil ? L("拷贝这一行") : no?.go ?? ""
-        pageHelp.isHidden = no?.line == nil && no?.url == nil
-        defer { for f in fits { f.limit.isActive = !f.view.isHidden } }
-        let servers = ServerPrograms.shared
-        older.isHidden = !isUnpaired && (!(target.map { Hub.shared.isJoined($0) && servers.isToDownload(for: $0) } ?? false) || !servers.isComing && servers.missed == nil)
-        old.stringValue = isUnpaired ? L("它不再认识这台 Mac") : servers.isComing ? L("正在下载新版，现在的照常用") : L("还是旧版，新版没有下载下来")
-        old.textColor = servers.isComing ? .secondaryLabelColor : p.warn
-        old.toolTip = servers.missed
-        newer.title = isUnpaired ? L("重新配对…") : L("再试…")
-        newer.isHidden = servers.isComing
+        troubles.show(HubTrouble.all(key)) { [weak self] t in
+            guard let self, let w = host_ else { return }
+            Self.shown?.close()
+            t.act(w)
+        }
+        for f in fits { f.limit.isActive = !f.view.isHidden }
     }
-    private var isUnpaired: Bool { target.map { $0.page != nil && AppContext.shared.registry.connection(for: $0).isUnpaired } ?? false }
 
     /// What is being done just now.
     private var busy = "" { didSet { update() } }
@@ -390,39 +470,10 @@ final class HubPopover: NSViewController {
             if $0.isEmpty { Self.shown?.close() }
         }.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 4), in: b)
     }
-    @objc private func update(_ b: NSButton) {
-        guard let w = host_, let t = target else { return }
-        let again = isUnpaired
-        Self.shown?.close()
-        if again { return PageJoin.again(t, in: w) }
-        Task { if await Hub.reach(t) { await ServerPrograms.shared.update(t, in: w) } }
-    }
-    @objc private func stop(_ b: NSButton) {
+    @objc private func chosen(_ b: NSButton) { if let c = b.cell?.representedObject as? HubCan { go(c) } }
+    private func go(_ c: HubCan) {
         guard let w = host_ else { return }
-        let m = other
         Self.shown?.close()
-        if let m { HubMove.remove(m, called: Linked.shared.other(key: key)?.name ?? Machines.name(key), in: w) } else { HubMove.take(key, in: w) }
-    }
-    @objc private func hand(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.hand(key, in: w) } }
-    @objc private func helpPage(_ b: NSButton) {
-        guard let no = noPage else { return }
-        if let l = no.line {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(l, forType: .string)
-        } else if let u = no.url { NSWorkspace.shared.open(u) }
-    }
-    @objc private func letIn(_ b: NSButton) {
-        Self.shown?.close()
-        Task { await Linked.shared.letIn(key) }
-    }
-    @objc private func join(_ b: NSButton) {
-        guard let w = host_, let t = target else { return }
-        Self.shown?.close()
-        Task { await HubMove.begin(t, in: w) }
-    }
-    @objc private func logins(_ b: NSButton) {
-        guard let w = host_, let t = target else { return }
-        Self.shown?.close()
-        Task { await HubSheet.show(t, isMove: false, in: w) }
+        c.act(key, in: w)
     }
 }

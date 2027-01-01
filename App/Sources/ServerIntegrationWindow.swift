@@ -19,10 +19,10 @@ final class ServerIntegrationWindow: NSWindowController {
     private var inspection: ServerInspection?
     private static var open: [ServerIntegrationWindow] = []
 
-    static func present(for target: SSHTarget, in parent: NSWindow) {
+    static func present(for target: SSHTarget, in parent: NSWindow, done: @escaping () -> Void = {}) {
         let wc = ServerIntegrationWindow(target: target)
         open.append(wc)
-        parent.beginSheet(wc.window!) { _ in open.removeAll { $0 === wc } }
+        parent.beginSheet(wc.window!) { _ in open.removeAll { $0 === wc }; done() }
         wc.check()
     }
 
@@ -100,12 +100,19 @@ final class ServerIntegrationWindow: NSWindowController {
 
     private func show(_ lines: [String]) { text.string = lines.joined(separator: "\n") }
 
-    private func installer() throws -> IntegrationInstaller {
+    /// How it stands there, in a word; nil: it is not connected, or cannot be found out.
+    static func state(of t: SSHTarget) async -> String? {
+        guard AppContext.shared.registry.connection(for: t).state == .ready, let s = try? await installer(t).inspect() else { return nil }
+        return s.shell == nil ? L("暂不支持它的 shell") : s.upToDate ? L("已安装") : s.rcInstalled ? L("可以更新") : L("未安装")
+    }
+
+    private func installer() throws -> IntegrationInstaller { try Self.installer(target) }
+    private static func installer(_ target: SSHTarget) throws -> IntegrationInstaller {
         let registry = AppContext.shared.registry!
         let service = registry.sftp(for: target)
         let client = try service.browser()
         guard let home = service.home else { throw SFTPError.connectionLost(L("SFTP 未就绪")) }
-        let target = self.target, cp = registry.controlPath
+        let cp = registry.controlPath
         return IntegrationInstaller(sftp: client, home: home) { command in
             await ProcessSSHRunner().run(SSHCommandLine.exec(target, controlPath: cp, command: command))
         }

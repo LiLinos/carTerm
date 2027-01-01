@@ -148,7 +148,7 @@ final class SettingsPages: NSSplitViewController, NSTableViewDataSource, NSTable
 
     /// The row of the page that is there.
     private func mark() {
-        guard found == nil, let i = pages.firstIndex(where: { $0.page == selected }) else { return }
+        guard found == nil, let i = rows.firstIndex(of: selected) else { return }
         list.selectRowIndexes([i], byExtendingSelection: false)
     }
 
@@ -221,11 +221,11 @@ final class SettingsPages: NSSplitViewController, NSTableViewDataSource, NSTable
 
     // MARK: The list
 
-    func numberOfRows(in tableView: NSTableView) -> Int { found?.count ?? pages.count }
-    private static let gap: CGFloat = 12
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        found != nil ? 40 : 28 + (pages[row].page.beginsGroup ? Self.gap : 0)
-    }
+    /// nil: the space above a group.
+    private var rows: [SettingsPage?] { pages.flatMap { $0.page.beginsGroup ? [nil, $0.page] : [$0.page] } }
+    func numberOfRows(in tableView: NSTableView) -> Int { found?.count ?? rows.count }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { found != nil ? 40 : rows[row] == nil ? 12 : 28 }
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { found != nil || rows[row] != nil }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let cell = NSTableCellView(), name = NSTextField(labelWithString: "")
         name.lineBreakMode = .byTruncatingTail
@@ -246,35 +246,20 @@ final class SettingsPages: NSSplitViewController, NSTableViewDataSource, NSTable
             ])
             return cell
         }
-        let p = pages[row].page, icon = NSImageView(image: NSImage(systemSymbolName: p.symbol, accessibilityDescription: nil) ?? NSImage())
+        guard let p = rows[row] else { return nil }
+        let icon = NSImageView(image: NSImage(systemSymbolName: p.symbol, accessibilityDescription: nil) ?? NSImage())
         name.stringValue = p.title
         cell.textField = name
         icon.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(icon)
         cell.imageView = icon
-        let y = p.beginsGroup ? Self.gap / 2 : 0
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor), icon.widthAnchor.constraint(equalToConstant: 22),
-            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: y),
-            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 5), name.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: y),
+            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 5), name.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             name.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
         ])
         return cell
-    }
-    /// The row above a group is as high as any: what is higher is drawn as the others are.
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-        let v = Row()
-        v.top = found == nil && pages[row].page.beginsGroup ? Self.gap : 0
-        return v
-    }
-    private final class Row: NSTableRowView {
-        var top: CGFloat = 0
-        override func drawSelection(in dirtyRect: NSRect) {
-            guard top > 0 else { return super.drawSelection(in: dirtyRect) }
-            let r = NSRect(x: bounds.minX + 10, y: bounds.minY + top, width: bounds.width - 20, height: bounds.height - top)
-            (isEmphasized ? NSColor.selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor).setFill()
-            NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
-        }
     }
     private func bold(_ s: String) -> NSAttributedString {
         let size = NSFont.systemFontSize, t = NSMutableAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size)])
@@ -286,12 +271,12 @@ final class SettingsPages: NSSplitViewController, NSTableViewDataSource, NSTable
     @objc private func clicked() {
         let row = list.clickedRow
         guard row >= 0 else { return mark() }
-        if let found { open(found[row]) } else { select(pages[row].page) }
+        if let found { open(found[row]) } else if let p = rows[row] { select(p) }
     }
     /// With the arrow keys.
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard found == nil, list.selectedRow >= 0, pages[list.selectedRow].page != selected, NSApp.currentEvent?.type == .keyDown else { return }
-        select(pages[list.selectedRow].page)
+        guard found == nil, rows.indices.contains(list.selectedRow), let p = rows[list.selectedRow], p != selected, NSApp.currentEvent?.type == .keyDown else { return }
+        select(p)
     }
     override func keyDown(with event: NSEvent) {
         // Return on a result.

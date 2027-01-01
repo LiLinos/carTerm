@@ -839,10 +839,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func closeAllSessions() { center.closeAll() }
 
-    func editMachine(_ key: String) {
-        guard let window else { return }
-        MachineSettings.present(key, in: window)
-    }
+    func editMachine(_ key: String) { MachineSettings.present(key) }
     /// A tab for a program that a server keeps (§23.7).
     func open(_ target: SSHTarget, onServer id: UUID, keeper: SSHTarget) { center.openTab(target, onServer: id, keeper: keeper) }
     /// A tab that another service kept is this Mac's from now on (§23.14 换手), under its id.
@@ -1331,11 +1328,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard let window, let t = s.target, t.isSSH else { NSSound.beep(); return }
         s.hideKeyHint()
         Task {
-            await KeyLoginFlow.run(for: t, in: window) { [weak self] in
-                self?.center.openTab(nil, remoteCommand: "/usr/bin/ssh-keygen -t ed25519", title: "ssh-keygen")
-            }
+            await KeyLoginFlow.run(for: t, in: window) { [weak self] in self?.generateKey() }
         }
     }
+    func generateKey() { center.openTab(nil, remoteCommand: "/usr/bin/ssh-keygen -t ed25519", title: "ssh-keygen") }
     /// 会话 ▸ 经终端上传文件… / 经终端下载文件… (§6.6): in the pane with the keyboard.
     @objc func uploadThroughTerminal(_ sender: Any?) {
         guard let s = center.active else { NSSound.beep(); return }

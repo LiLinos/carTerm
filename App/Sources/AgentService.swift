@@ -282,7 +282,7 @@ final class AgentService {
 
     private func approve(_ t: SSHTarget, action: String, detail: String) async -> Bool {
         guard asksFirst(t) else { return true }
-        switch await ask(L("本地程序请求在 \(t.value) 上\(action)"), info: isProduction(t) ? L("这台机器标记为红色（生产机）。") : "",
+        switch await ask(L("Agent 请求在 \(t.value) 上\(action)"), info: isProduction(t) ? L("这台机器标记为红色（生产机）。") : "",
                          detail: detail, always: L("本次运行期间对这台机器都允许")) {
         case .yes: return true
         case .always:
@@ -895,7 +895,7 @@ final class AgentService {
         // Claude Code has asked the user already, on every call (§14.7); others are asked about here.
         if !AgentTabs.asksUser(client: a[AgentWire.clientArgument]?.string) {
             let detail = ([text] + names.map { "[\($0)]" }).filter { !$0.isEmpty }.joined(separator: "\n")
-            guard await ask(L("本地程序请求在标签页“\(called)”里打字"), info: "", detail: detail, always: nil) == .yes else {
+            guard await ask(L("Agent 请求在标签页“\(called)”里打字"), info: "", detail: detail, always: nil) == .yes else {
                 return .error("The user declined to type this.")
             }
             try Task.checkCancellation()

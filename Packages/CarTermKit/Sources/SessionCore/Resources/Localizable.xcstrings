@@ -1759,16 +1759,16 @@
     },
     "没有叫“%@”的外观" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有叫“%@”的外观"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "There is no look called “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有叫“%@”的外观"
           }
         }
       }

@@ -473,16 +473,16 @@
     },
     "%@改用上面的外观。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@改用上面的外观。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ will use the appearance above."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@改用上面的外观。"
           }
         }
       }
@@ -1043,6 +1043,38 @@
         }
       }
     },
+    "Agent 请求在 %@ 上%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An agent asks to %2$@ on %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 请求在 %1$@ 上%2$@"
+          }
+        }
+      }
+    },
+    "Agent 请求在标签页“%@”里打字" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An agent asks to type in the tab “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 请求在标签页“%@”里打字"
+          }
+        }
+      }
+    },
     "Gemini CLI（未实测）" : {
       "localizations" : {
         "en" : {
@@ -1077,16 +1109,16 @@
     },
     "Git 面板的历史里" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Git 面板的历史里"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "In the history of the Git panel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git 面板的历史里"
           }
         }
       }
@@ -1615,6 +1647,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "sudo 会在标签页里问你的密码。"
+          }
+        }
+      }
+    },
+    "tmux 会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tmux session"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tmux 会话"
           }
         }
       }
@@ -2607,6 +2655,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不使用"
+          }
+        }
+      }
+    },
+    "不保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t Save"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不保存"
           }
         }
       }
@@ -3977,6 +4041,22 @@
         }
       }
     },
+    "保存对“%@”的改动？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the changes to “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存对“%@”的改动？"
+          }
+        }
+      }
+    },
     "保留在它上面" : {
       "localizations" : {
         "en" : {
@@ -4199,6 +4279,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允许本机终端里的 agent 操作服务器"
+          }
+        }
+      }
+    },
+    "先开一个它的标签页登录，再来一次。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a tab on it to log in, then try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先开一个它的标签页登录，再来一次。"
           }
         }
       }
@@ -5401,16 +5497,16 @@
     },
     "历史里也画远端分支" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "历史里也画远端分支"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Draw remote branches in the history"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史里也画远端分支"
           }
         }
       }
@@ -5925,16 +6021,16 @@
     },
     "只用于" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只用于"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只用于"
           }
         }
       }
@@ -5983,6 +6079,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可以在废纸篓中恢复。"
+          }
+        }
+      }
+    },
+    "可以更新" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can be updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以更新"
           }
         }
       }
@@ -6117,16 +6229,16 @@
     },
     "同上面的外观" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同上面的外观"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "As above"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同上面的外观"
           }
         }
       }
@@ -6591,6 +6703,22 @@
         }
       }
     },
+    "启动时的命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command at start"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动时的命令"
+          }
+        }
+      }
+    },
     "启用" : {
       "localizations" : {
         "en" : {
@@ -6609,16 +6737,16 @@
     },
     "启用了 %lld 条" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启用了 %lld 条"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用了 %lld 条"
           }
         }
       }
@@ -8649,6 +8777,22 @@
         }
       }
     },
+    "已安装" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装"
+          }
+        }
+      }
+    },
     "已安装（v%@，可更新到 v%lld）" : {
       "localizations" : {
         "en" : {
@@ -9097,6 +9241,22 @@
         }
       }
     },
+    "延迟" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delay"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延迟"
+          }
+        }
+      }
+    },
     "开了 %@" : {
       "localizations" : {
         "en" : {
@@ -9371,32 +9531,32 @@
     },
     "所有机器" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有机器"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "All machines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有机器"
           }
         }
       }
     },
     "所有机器都用上面的外观。" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有机器都用上面的外观。"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "All machines use the appearance above."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有机器都用上面的外观。"
           }
         }
       }
@@ -10411,16 +10571,16 @@
     },
     "搜索" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索"
           }
         }
       }
@@ -10651,16 +10811,16 @@
     },
     "文件与 Git" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件与 Git"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Files & Git"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件与 Git"
           }
         }
       }
@@ -10683,16 +10843,16 @@
     },
     "文件列表：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件列表："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "File list:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件列表："
           }
         }
       }
@@ -10907,16 +11067,16 @@
     },
     "新建一套…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新建一套…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "New Look…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建一套…"
           }
         }
       }
@@ -11867,16 +12027,32 @@
     },
     "显示：" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display:"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示："
           }
-        },
+        }
+      }
+    },
+    "暂不支持它的 shell" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Display:"
+            "value" : "Its shell is not supported yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不支持它的 shell"
           }
         }
       }
@@ -12549,38 +12725,6 @@
         }
       }
     },
-    "本地程序请求在 %@ 上%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A local program wants to %2$@ on %1$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本地程序请求在 %1$@ 上%2$@"
-          }
-        }
-      }
-    },
-    "本地程序请求在标签页“%@”里打字" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A local program wants to type in the tab “%@”"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本地程序请求在标签页“%@”里打字"
-          }
-        }
-      }
-    },
     "本工作区全部标签页" : {
       "localizations" : {
         "en" : {
@@ -12855,16 +12999,16 @@
     },
     "某些机器另用一套" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "某些机器另用一套"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "A Different Look for Some Machines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "某些机器另用一套"
           }
         }
       }
@@ -12993,6 +13137,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "标签页不在眼前时"
+          }
+        }
+      }
+    },
+    "标签页数" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页数"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tabs"
           }
         }
       }
@@ -14045,6 +14205,22 @@
         }
       }
     },
+    "没有连着 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有连着 %@"
+          }
+        }
+      }
+    },
     "没有连着它。先开一个它的标签页登录，再来加。" : {
       "localizations" : {
         "en" : {
@@ -14207,16 +14383,16 @@
     },
     "添加…" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加…"
           }
         }
       }
@@ -14509,6 +14685,38 @@
         }
       }
     },
+    "版本" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本"
+          }
+        }
+      }
+    },
+    "状态" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状态"
+          }
+        }
+      }
+    },
     "现在没有连着它" : {
       "localizations" : {
         "en" : {
@@ -14607,16 +14815,16 @@
     },
     "现用：%@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "现用：%@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "now: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现用：%@"
           }
         }
       }
@@ -14719,16 +14927,16 @@
     },
     "用于" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用于"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "For"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于"
           }
         }
       }
@@ -14991,16 +15199,16 @@
     },
     "留空则用配色的名字" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空则用配色的名字"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The theme’s name if left empty"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空则用配色的名字"
           }
         }
       }
@@ -17063,16 +17271,16 @@
     },
     "触发器：" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "触发器："
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Triggers:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触发器："
           }
         }
       }
@@ -17557,6 +17765,22 @@
         }
       }
     },
+    "跳板机" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jump host"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳板机"
+          }
+        }
+      }
+    },
     "跳过" : {
       "localizations" : {
         "en" : {
@@ -17655,16 +17879,16 @@
     },
     "输出里出现某些文字时：高亮、通知、标记标签页、响铃" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输出里出现某些文字时：高亮、通知、标记标签页、响铃"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "When certain text appears in the output: highlight it, notify, mark the tab, ring the bell"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出里出现某些文字时：高亮、通知、标记标签页、响铃"
           }
         }
       }
@@ -17825,6 +18049,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "返回"
+          }
+        }
+      }
+    },
+    "还原" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revert"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原"
           }
         }
       }
@@ -19539,16 +19779,16 @@
     },
     "都没有启用" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "都没有启用"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "None on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都没有启用"
           }
         }
       }
@@ -19603,16 +19843,16 @@
     },
     "配色、字体、字号" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配色、字体、字号"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Theme, Font, Size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配色、字体、字号"
           }
         }
       }
@@ -20115,32 +20355,32 @@
     },
     "除了" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "除了"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "All but"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除了"
           }
         }
       }
     },
     "除了 %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "除了 %@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "All but %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除了 %@"
           }
         }
       }
@@ -20221,6 +20461,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏文件：显示（⇧⌘.）"
+          }
+        }
+      }
+    },
+    "集成" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Integration"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "集成"
           }
         }
       }
@@ -20467,16 +20723,16 @@
     },
     "（%@）" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "（%@）"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : " (%@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（%@）"
           }
         }
       }

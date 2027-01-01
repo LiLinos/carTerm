@@ -3862,10 +3862,10 @@ extension MainWindowController {
         MachineSettings.currentForTests?.cancelForTests()
         try? await Task.sleep(for: .milliseconds(500))
 
-        MachineSettings.present("web-02", in: w, page: .start)
+        MachineSettings.present("web-02", page: .start)
         try? await Task.sleep(for: .milliseconds(500))
-        if let s = w.attachedSheet { await shoot("session-settings", s) }
-        endSheet()
+        if let s = MachineSettings.windowForTests { await shoot("session-settings", s) }
+        MachineSettings.endForTests()
         try? await Task.sleep(for: .milliseconds(500))
 
         if let t = AppContext.shared.target(for: "web-02") {
@@ -5006,6 +5006,24 @@ extension MainWindowController {
         log("opened: page \(prefs.pageForTests.rawValue)")
         await scene("found", pw)
         prefs.pagesForTests.searchForTests("")
+        // A machine's settings on their page (§23.11): changed, put back, kept.
+        let machines = prefs.machines
+        for p in MachineForm.Page.allCases {
+            MachineSettings.present("nas", page: p)
+            try? await Task.sleep(for: .milliseconds(300))
+            log("nas, \(p): \(MachineSettings.currentForTests?.stateForTests ?? "nothing")")
+            await scene("machine-\(p)", pw)
+        }
+        MachineSettings.present("nas", page: .connection)
+        machines.formForTests?.setFieldsForTests(jump: "db-prod")
+        log("changed: \(machines.formForTests?.stateForTests ?? "-")")
+        prefs.select(.look)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("on to another page: still \(prefs.pageForTests.rawValue), asks “\((pw.attachedSheet?.contentView).map { v in DebugDesignTests.views(NSTextField.self, in: v).map(\.stringValue).filter { !$0.isEmpty }.joined(separator: " / ") } ?? "nothing")”")
+        if let s = pw.attachedSheet { await scene("machine-asks", pw); pw.endSheet(s, returnCode: .alertSecondButtonReturn) }
+        try? await Task.sleep(for: .milliseconds(300))
+        machines.formForTests?.cancelForTests()
+        log("put back: \(machines.formForTests?.stateForTests ?? "-")")
         if UserDefaults.standard.bool(forKey: "selfTestPagesOnly") { NSApp.terminate(nil); return }
 
         // Shortcuts.
@@ -6501,15 +6519,15 @@ extension MainWindowController {
         var s = saved
         s.alternates = ["192.168.1.20", "100.64.0.5", "nas.example.com:2222"]
         store.setHostSettings(s, for: "nas")
-        MachineSettings.present("nas", in: w, page: .start)
+        MachineSettings.present("nas", page: .start)
         try? await Task.sleep(for: .milliseconds(800))
         if let dir = d.string(forKey: "selfTestControlDir") {
             let f = w.frame, h = NSScreen.screens.first?.frame.height ?? 0
             try? "sheet \(Int(f.minX)),\(Int(h - f.maxY)),\(Int(f.width)),\(Int(f.height))".write(toFile: dir + "/tmux-scene", atomically: true, encoding: .utf8)
             for _ in 0..<60 where !FileManager.default.fileExists(atPath: dir + "/tmux-ack-sheet") { try? await Task.sleep(for: .milliseconds(100)) }
         }
-        log("sheet shown=\(w.attachedSheet != nil)")
-        if let sheet = w.attachedSheet { w.endSheet(sheet) }
+        log("settings shown=\(MachineSettings.windowForTests != nil)")
+        MachineSettings.endForTests()
         store.setHostSettings(saved, for: "nas")
         try? await Task.sleep(for: .milliseconds(400))
         NSApp.terminate(nil)

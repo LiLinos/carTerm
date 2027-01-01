@@ -536,10 +536,10 @@ extension DebugDesignTests {
         guard UserDefaults.standard.string(forKey: "selfTestKeychain") != nil else { log("needs -selfTestKeychain"); return }
         let w = place(c, NSSize(width: 1000, height: 640)), center = c.centerForTests
         await pause(0.8)
-        func sheet(_ editing: String?, _ name: String, _ change: (MachineSettings) -> Void) async {
-            if let editing { MachineSettings.present(editing, in: w) } else { MachineSettings.presentNew(in: w) { _ in } }
+        func sheet(_ editing: String?, _ name: String, _ change: (MachineForm) -> Void) async {
+            if let editing { MachineSettings.present(editing) } else { MachineSettings.presentNew(in: w) { _ in } }
             await pause(0.5)
-            guard let s = MachineSettings.currentForTests, let sw = s.window else { log("no sheet"); return }
+            guard let s = MachineSettings.currentForTests, let sw = MachineSettings.windowForTests else { log("no sheet"); return }
             change(s)
             await pause(0.2)
             await picture(sw, "pw-" + name)
@@ -547,21 +547,21 @@ extension DebugDesignTests {
             s.pressOKForTests()
             await pause(0.4)
             log("  kept \(store.names().sorted().map { "\($0)=\(store.password(for: $0) ?? "?")" }); sheet \(MachineSettings.currentForTests?.stateForTests ?? "closed")")
-            MachineSettings.currentForTests?.cancelForTests()
+            MachineSettings.endForTests()
             await pause(0.3)
         }
-        await sheet(nil, "new") { $0.setFieldsForTests(host: "root@10.0.1.31:2222", name: "gpu-1"); $0.passwordForTests.field.stringValue = "first 密码" }   // l10n: ignore
+        await sheet(nil, "new") { $0.setFieldsForTests(host: "root@10.0.1.31:2222", name: "gpu-1"); $0.setPasswordForTests("first 密码") }   // l10n: ignore
         await sheet("gpu-1", "rename") { $0.setFieldsForTests(name: "gpu-one") }
-        await sheet("gpu-one", "replace") { $0.passwordForTests.field.stringValue = "second" }
+        await sheet("gpu-one", "replace") { $0.setPasswordForTests("second") }
         await sheet("gpu-one", "delete") { views(NSButton.self, in: $0.passwordForTests).first?.performClick(nil) }
-        await sheet(nil, "unsaved") { $0.setFieldsForTests(host: "root@10.0.1.32", name: "gpu-2"); $0.passwordForTests.field.stringValue = "x"; $0.setSavedForTests(false) }
+        await sheet(nil, "unsaved") { $0.setFieldsForTests(host: "root@10.0.1.32", name: "gpu-2"); $0.setPasswordForTests("x"); $0.setSavedForTests(false) }
 
         func settings(_ alias: String, _ password: String?) async {
-            MachineSettings.present(alias, in: w)
+            MachineSettings.present(alias)
             await pause(0.6)
-            guard let sw = w.attachedSheet, let row = views(PasswordRow.self, in: sw.contentView).first else { log("settings of \(alias): no password"); MachineSettings.currentForTests?.cancelForTests(); return }
+            guard let sw = MachineSettings.windowForTests, let row = views(PasswordRow.self, in: sw.contentView).first else { log("settings of \(alias): no password"); MachineSettings.endForTests(); return }
             log("settings of \(alias): “\(row.field.placeholderString ?? "")” shown \(!row.isHiddenOrHasHiddenAncestor)")
-            if let password { row.field.stringValue = password }
+            if let password { MachineSettings.currentForTests?.setPasswordForTests(password) }
             // The window server gives no picture of an alert: drawn again from its views.
             if let v = sw.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds), let dir = UserDefaults.standard.string(forKey: "selfTestPictures") {
                 v.cacheDisplay(in: v.bounds, to: rep)
@@ -569,6 +569,7 @@ extension DebugDesignTests {
             }
             views(NSButton.self, in: sw.contentView).first { $0.title == L("保存") }?.performClick(nil)
             await pause(0.6)
+            MachineSettings.endForTests()
         }
         await settings("pw-first", "S3cret 密码\\\"1")   // l10n: ignore
         await settings("pw-first", nil)

@@ -38,6 +38,18 @@ enum Machines {
     }
     /// All that keep tabs: this Mac, and the machines whose services it uses.
     static var services: [String] { [mac] + Hub.shared.machines }
+    /// Those and all others of the network, by their keys in the list (§23.14).
+    static var everyService: [String] {
+        let unused = keys.compactMap { k in Linked.shared.unused(on: k).map { (k, $0) } }
+        return keys.filter { k in Hub.shared.keeps(k) || unused.contains { $0.0 == k } } + Linked.shared.others.filter { m in !unused.contains { $0.1 == m } }.map(Linked.key(other:))
+    }
+    /// Which carTerm a service is of; nil: nobody has said.
+    static func version(_ key: String) -> String? {
+        if key == mac { return ServerPrograms.version }
+        let found = target(key).flatMap { ServerPrograms.shared.found[$0]?.version }.flatMap { $0.isEmpty ? nil : $0 }
+        let id = (Linked.shared.other(key: key) ?? Linked.shared.unused(on: key))?.id ?? Linked.shared.id(of: key)
+        return found ?? id.flatMap { Linked.shared.net?.known($0)?.version }
+    }
 
     /// A session that no window in front shows.
     struct Running {
@@ -99,7 +111,8 @@ enum Machines {
         menu.addItem(withTitle: L("添加机器…"), action: #selector(MainWindowController.newConnection(_:)), keyEquivalent: "").target = w   // this window's, also when it is not the active one
     }
 
-    /// A click on the mark of a tab (`tab`), or on a machine in the list.
+    /// A click on the mark of a tab (`tab`), or on a machine in the list: there also what is done
+    /// to the machine itself, as the page has it (§23.15).
     static func menu(_ key: String, in w: MainWindowController, tab: SessionViewController? = nil) -> NSMenu {
         let m = NSMenu()
         m.autoenablesItems = false
@@ -119,7 +132,7 @@ enum Machines {
         }
         add(L("新标签页"), as: #selector(AppDelegate.newTab(_:))) { [weak w] in w?.openTab(on: key, beside: tab) }
         add(L("文件"), as: #selector(MainWindowController.toggleFilesPanel(_:))) { [weak w] in w?.showFiles(of: key, tab) }
-        add(L("设置…")) { [weak w] in w?.editMachine(key) }
+        if tab == nil { fill(m, about: key, in: w) } else { add(L("设置…")) { [weak w] in w?.editMachine(key) } }
         let running = outOfSight(on: key)
         if !running.isEmpty {
             m.addItem(.separator())
@@ -149,6 +162,88 @@ enum Machines {
             i.submenu = others
         }
         return m
+    }
+
+    /// What is done to the machine, and last its settings and how it goes.
+    private static func fill(_ m: NSMenu, about key: String, in w: MainWindowController) {
+        func add(_ title: String, _ act: @escaping (NSWindow) -> Void) {
+            m.addItem(BlockMenuItem(title: title) { [weak w] in if let w = w?.window { act(w) } })
+        }
+        let can = HubCan.all(key), t = target(key), isService = Hub.shared.keeps(key) || Linked.shared.unused(on: key) != nil
+        m.addItem(.separator())
+        for c in can where c != .remove && (isService || c != .join) { add(c.title) { c.act(key, in: $0) } }
+        if !isService, t?.isSSH == true, !Linked.shared.isSingle {
+            let keeper = NSMenuItem(title: L("标签页由谁保管"), action: nil, keyEquivalent: "")
+            keeper.submenu = HubMove.keepers(of: key, in: w.window)
+            m.addItem(keeper)
+        }
+        let color = NSMenuItem(title: L("标记颜色"), action: nil, keyEquivalent: "")
+        color.submenu = colors(of: key)
+        m.addItem(color)
+        if !isService, let t, t.isSSH {
+            add(L("以后免密登录…")) { logInByKey(t, in: $0) }
+            add(L("服务器集成…")) { integrate(t, in: $0) }
+        }
+        m.addItem(.separator())
+        add(L("设置…")) { [weak w] _ in w?.editMachine(key) }
+        guard key != mac else { return }
+        m.addItem(BlockMenuItem(title: L("拷贝名字")) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(name(key), forType: .string)
+        })
+        if isService { if can.contains(.remove) { add(HubCan.remove.title) { HubCan.remove.act(key, in: $0) } } }
+        else if isSaved(key) { add(L("删除机器…")) { delete(key, in: $0) } }
+    }
+
+    private static func colors(of key: String) -> NSMenu {
+        let m = NSMenu(), store = AppContext.shared.settings, now = store.hostSettings(for: key).color
+        for c in [nil] + HostColor.allCases.map(Optional.some) {
+            let i = BlockMenuItem(title: c?.title ?? L("自动")) {
+                var h = store.hostSettings(for: key)
+                h.color = c
+                store.setHostSettings(h, for: key)
+            }
+            if let c {
+                let t = NSMutableAttributedString(string: "●  ", attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: c.nsColor])
+                t.append(.init(string: c.title, attributes: [.font: NSFont.menuFont(ofSize: 0)]))
+                i.attributedTitle = t
+            }
+            i.state = c == now ? .on : .off
+            m.addItem(i)
+        }
+        return m
+    }
+
+    /// One made in carTerm.
+    static func isSaved(_ name: String) -> Bool { AppContext.shared.settings.savedHosts.contains { $0.name == name } }
+
+    static func delete(_ a: String, in window: NSWindow) {
+        let alert = NSAlert()
+        alert.messageText = L("删除机器“\(a)”？")
+        let isPage = target(a)?.page != nil
+        alert.informativeText = [isPage ? L("它的设置、端口转发和收藏一起删除。开着的标签页会断开，那边的程序照常运行。") : L("它的设置、端口转发、收藏和存下的密码一起删除，开着的标签页不受影响。"),
+                                 Hub.shared.isJoined(target(a)) ? L("这台 Mac 不再用它上面的后台。") : nil].compactMap(\.self).joined(separator: "\n")
+        alert.addButton(withTitle: L("删除")).hasDestructiveAction = true
+        alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { resp in
+            guard resp == .alertFirstButtonReturn else { return }
+            AppContext.shared.remove(a)
+        }
+    }
+
+    // MARK: What needs a connection to it
+
+    /// Says so where there is none, and none can be made without asking for anything.
+    private static func reached(_ t: SSHTarget, in w: NSWindow, _ go: @escaping () async -> Void) {
+        Task {
+            if await Hub.reach(t) { await go() } else { HubMove.tell(L("没有连着 \(t.value)"), L("先开一个它的标签页登录，再来一次。"), in: w) }
+        }
+    }
+    static func logInByKey(_ t: SSHTarget, in w: NSWindow) {
+        reached(t, in: w) { await KeyLoginFlow.run(for: t, in: w) { (NSApp.delegate as? AppDelegate)?.windowInFront { $0.generateKey() } } }
+    }
+    static func integrate(_ t: SSHTarget, in w: NSWindow, done: @escaping () -> Void = {}) {
+        reached(t, in: w) { ServerIntegrationWindow.present(for: t, in: w, done: done) }
     }
 
     static func item(_ r: Running, in w: MainWindowController?, on key: String? = nil) -> NSMenuItem {
