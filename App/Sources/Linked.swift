@@ -256,7 +256,7 @@ final class Linked {
         // Taken out on another machine: it stays out until the user lets it in here.
         if why?.hasSuffix("taken out") == true {
             out.insert(name)
-            trouble[name] = L("它被拿走过，现在是单机。")
+            trouble[name] = L("它已被移除，现在独立运行。")
             return
         }
         trouble[name] = why == "linked" ? L("它已经和别的后台连在一起。先在那边把它拿出来，再加到这里。") : L("没有和这台 Mac 的后台连成一片：\(why ?? L("没有回答"))")

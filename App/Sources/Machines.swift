@@ -131,7 +131,7 @@ enum Machines {
             let takers = Linked.shared.takers(for: tab), now = tab.keptBy
             if !takers.isEmpty {
                 m.addItem(.separator())
-                m.addItem(.sectionHeader(title: L("交给")))
+                m.addItem(.sectionHeader(title: L("迁移到")))
                 // All of them in their order, the one that has it ticked.
                 for k in services where k == now || takers.contains(k) {
                     let i = BlockMenuItem(title: name(k)) { [weak w, weak tab] in if let tab, k != now { Linked.shared.hand(tab, to: k, in: w?.window) } }

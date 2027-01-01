@@ -40,30 +40,24 @@ final class PageJoin: NSWindowController, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private func build() {
-        let title = NSTextField(wrappingLabelWithString: again.map { L("和 \($0.value) 重新配对") } ?? L("用网址接上别的电脑"))
+        let title = NSTextField(wrappingLabelWithString: again.map { L("和 \($0.value) 重新配对") } ?? L("通过网址添加后台"))
         title.font = .boldSystemFont(ofSize: 14)
-        let what = NSTextField(wrappingLabelWithString: again == nil ? L("先在那台电脑上装好 carTerm，不用开 ssh。") : L("它不再认识这台 Mac。"))
+        let what = NSTextField(wrappingLabelWithString: again == nil ? "" : L("它不再认识这台 Mac。"))
+        what.isHidden = again == nil
         found.textColor = .secondaryLabelColor
         list.orientation = .vertical
         list.alignment = .leading
         for v in [found, list] as [NSView] { v.isHidden = true }
 
         address.placeholderString = "https://desk-pc.tail1234.ts.net"
-        digits.placeholderString = "482 913"
+        digits.placeholderString = L("那台电脑上“配对新设备”显示的 6 位")
         for f in [address, digits] {
             f.delegate = self
             f.usesSingleLineMode = true
             f.cell?.isScrollable = true
         }
-        let hint = NSTextField(labelWithString: L("在那台电脑的 carTerm 里：设置 ▸ 配对新设备"))
-        hint.textColor = .secondaryLabelColor
-        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let second = NSStackView(views: [digits, hint])
-        second.alignment = .firstBaseline
-        digits.widthAnchor.constraint(equalToConstant: 90).isActive = true
         func label(_ s: String) -> NSTextField { let l = NSTextField(labelWithString: s); l.textColor = .secondaryLabelColor; return l }
-        let form = NSGridView(views: [[label(L("网址")), address], [label(L("数字")), second]])
+        let form = NSGridView(views: [[label(L("网址")), address], [label(L("数字")), digits]])
         form.rowAlignment = .firstBaseline
         form.rowSpacing = 10
         form.widthAnchor.constraint(equalToConstant: HubSheet.width).isActive = true

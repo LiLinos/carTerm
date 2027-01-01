@@ -301,7 +301,7 @@ final class ServerPrograms {
             guard let packed else { break }
             let i = await run(ServerService.install(build: files.build, version: Self.version, by: f.wasPut ? Hub.me.id : nil), on: t, input: packed)
             appLog.info("programs on \(t.value, privacy: .public): \(file.name, privacy: .public) put there, status \(i.status)")
-            guard i.status == 0 else { return Self.last(i.stderr) ?? L("程序放不上去（状态 \(i.status)）。") }
+            guard i.status == 0 else { return Self.last(i.stderr) ?? L("程序没有部署成功（状态 \(i.status)）。") }
             missed = nil
             await refresh(t)
         }

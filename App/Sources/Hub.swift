@@ -251,29 +251,21 @@ final class HubPopover: NSViewController {
         name.font = .systemFont(ofSize: 13, weight: .semibold)
         let title = NSStackView(views: [mark, name, HubChip()])
         title.spacing = 7
-        // With this Mac alone: what the word means.
-        let what = NSTextField(labelWithString: L("标签页都由它保管，它关机就全部断开。"))
-        what.font = Fonts.ui
-        what.isHidden = !hub.isAlone
         for l in [status, keeps] { l.font = Fonts.ui }
         keeps.textColor = .secondaryLabelColor
         var buttons: [NSButton] = []
         if key == Machines.mac {
-            let add = NSButton(title: L("添加后台…"), target: self, action: #selector(choose(_:)))
-            add.toolTip = L("让一台常开的机器保管标签页，Mac 关机也不断")
-            buttons = [add]
+            buttons = [NSButton(title: L("添加后台…"), target: self, action: #selector(choose(_:)))]
         } else if isJoined || Linked.shared.isMember(key) {
             // Both with the sheet about where its tabs go (§23.14 图 3).
-            let hand = NSButton(title: L("交出标签页…"), target: self, action: #selector(hand(_:)))
-            hand.toolTip = L("关机以前，把它保管的标签页交给别的后台")
-            let take = NSButton(title: L("拿走…"), target: self, action: #selector(stop(_:)))
-            take.toolTip = L("它变回单机，不再和别的后台连在一起")
-            // Taken out on another machine, and still used by this Mac.
-            buttons = Linked.shared.isOut(key) ? [NSButton(title: L("加回来"), target: self, action: #selector(letIn(_:))), take] : [hand, take]
+            let hand = NSButton(title: L("迁移标签页…"), target: self, action: #selector(hand(_:)))
+            let take = NSButton(title: L("移除…"), target: self, action: #selector(stop(_:)))
+            // Removed on another machine, and still used by this Mac.
+            buttons = Linked.shared.isOut(key) ? [NSButton(title: L("重新加入"), target: self, action: #selector(letIn(_:))), take] : [hand, take]
         } else if target?.page != nil, Linked.shared.isOut(key) {
-            buttons = [NSButton(title: L("加回来"), target: self, action: #selector(letIn(_:)))]
+            buttons = [NSButton(title: L("重新加入"), target: self, action: #selector(letIn(_:)))]
         } else if target?.page == nil {
-            buttons = [NSButton(title: L("接上去…"), target: self, action: #selector(join(_:)))]
+            buttons = [NSButton(title: L("接入…"), target: self, action: #selector(join(_:)))]
         }
         linked.font = Fonts.ui
         linked.textColor = Palette.current.warn
@@ -299,7 +291,7 @@ final class HubPopover: NSViewController {
         newer.action = #selector(update(_:))
         newer.isBordered = false
         newer.contentTintColor = .linkColor
-        let s = NSStackView(views: [title, what, status, keeps, linked, page, pageHelp, older, logins, NSStackView(views: buttons)])
+        let s = NSStackView(views: [title, status, keeps, linked, page, pageHelp, older, logins, NSStackView(views: buttons)])
         s.orientation = .vertical
         s.alignment = .leading
         s.spacing = 7

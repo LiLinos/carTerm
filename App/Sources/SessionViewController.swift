@@ -2464,7 +2464,7 @@ final class SessionViewController: NSViewController {
         guard to != taker else { return }
         taker = to
         if let to {
-            bar.directButton.title = to == Machines.mac ? L("由这台 Mac 接手") : L("由 \(Machines.name(to)) 接手")
+            bar.directButton.title = to == Machines.mac ? L("由这台 Mac 接管") : L("由 \(Machines.name(to)) 接管")
             bar.directButton.toolTip = hangs == .ssh ? L("在它上面重新登录。正在运行的程序不会跟过去。") : L("程序接着跑，改由它保管这个标签页。")
             bar.directButton.isHidden = false
         } else {
@@ -2519,7 +2519,7 @@ final class SessionViewController: NSViewController {
         _ = newStart()
         tearDownSurface()
         ended = .unknown
-        showBar(message: L("这个标签页现在由 \(name) 保管"), again: L("由这台 Mac 接手 ⏎"))
+        showBar(message: L("这个标签页现在由 \(name) 保管"), again: L("由这台 Mac 接管 ⏎"))
         onChange?()
     }
 

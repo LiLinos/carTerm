@@ -2,9 +2,10 @@ import AppKit
 import SessionCore
 import SSHControl
 
-/// Where the tabs of one service go when it is taken out of the network, or before its machine
+/// Where the tabs of one service go when it is removed from the network, or before its machine
 /// is shut down (technical-design.md §23.14 图 3): its own terminals stay with it; those on
-/// other machines go to another service, or to this Mac.
+/// other machines move to another service, or to this Mac. The table says all of it: no notes
+/// beside it (§23.1).
 @MainActor
 final class HubHandSheet: NSWindowController {
     private static var current: HubHandSheet?
@@ -23,8 +24,7 @@ final class HubHandSheet: NSWindowController {
     private let own: [Item], goOn: [Item], again: [Item]
     private let devices: [LinkedNet.Member]
     private let goOnTo = NSPopUpButton(), againTo = NSPopUpButton()
-    private let along = NSButton(checkboxWithTitle: L("一起拿走"), target: nil, action: nil)
-    private let goOnNote = NSTextField(wrappingLabelWithString: ""), againNote = NSTextField(wrappingLabelWithString: "")
+    private let along = NSButton(checkboxWithTitle: L("同时移除"), target: nil, action: nil)
     private let problem = NSTextField(wrappingLabelWithString: "")
     private let cancel = NSButton(title: L("取消"), target: nil, action: nil), go = NSButton(title: "", target: nil, action: nil)
     private let spinner = NSProgressIndicator()
@@ -71,17 +71,18 @@ final class HubHandSheet: NSWindowController {
 
     private func build() {
         let name = Machines.name(hub), n = own.count + goOn.count + again.count
-        let title = NSTextField(wrappingLabelWithString: isTaking ? L("拿走 \(name)") : L("交出 \(name) 的标签页"))
+        let title = NSTextField(wrappingLabelWithString: isTaking ? L("移除 \(name)") : L("迁移 \(name) 的标签页"))
         title.font = .boldSystemFont(ofSize: 14)
-        let said = NSTextField(wrappingLabelWithString: isTaking
-            ? (n == 0 ? L("它变回单机，不再和别的后台连在一起。") : L("它变回单机。它保管着 \(n) 个标签页，选它们去哪里："))
-            : (n == 0 ? L("它现在没有保管标签页。") : L("交出去以后再关机。它保管着 \(n) 个标签页：")))
-        said.preferredMaxLayoutWidth = HubSheet.width
-        let stack = NSStackView(views: [title, said])
+        let stack = NSStackView(views: [title])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
-        stack.setCustomSpacing(10, after: title)
+        if n == 0, !isTaking {
+            let none = NSTextField(labelWithString: L("它现在没有保管标签页。"))
+            none.textColor = .secondaryLabelColor
+            stack.setCustomSpacing(10, after: title)
+            stack.addArrangedSubview(none)
+        }
 
         func head(_ what: String, _ side: NSView) -> NSView {
             let l = NSTextField(labelWithString: what)
@@ -106,14 +107,12 @@ final class HubHandSheet: NSWindowController {
                 p.lastItem?.representedObject = k
             }
             p.menu?.addItem(.separator())
-            p.addItem(withTitle: isTaking ? L("留在它上面") : L("不保留"))
+            p.addItem(withTitle: isTaking ? L("保留在它上面") : L("不保留"))
             p.lastItem?.representedObject = Self.stay
             // Another service first: it is there when this Mac is not.
             p.selectItem(at: takers.firstIndex { $0 != Machines.mac } ?? 0)
             p.controlSize = .small
-            p.target = self
-            p.action = #selector(chosen)
-            let l = NSTextField(labelWithString: L("交给"))
+            let l = NSTextField(labelWithString: L("迁移到"))
             l.textColor = .secondaryLabelColor
             let s = NSStackView(views: [l, p])
             s.spacing = 6
@@ -122,25 +121,18 @@ final class HubHandSheet: NSWindowController {
         func rows(_ items: [Item]) -> NSView {
             HubSheet.list(items.map { i in HubSheet.Row(Machines.name(i.machine ?? hub), AppContext.shared.sign(i.machine ?? hub), detail: i.title) }, atMost: 4)
         }
-        func group(_ what: String, _ side: NSView, _ items: [Item], _ note: NSTextField? = nil) {
+        func group(_ what: String, _ side: NSView, _ items: [Item]) {
             stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
             stack.addArrangedSubview(head(what, side))
             stack.addArrangedSubview(rows(items))
-            if let note {
-                note.textColor = .secondaryLabelColor
-                note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-                note.preferredMaxLayoutWidth = HubSheet.width
-                stack.addArrangedSubview(note)
-            }
         }
-        if !own.isEmpty { group(L("它自己的终端"), fixed(isTaking ? L("留在它上面") : L("关机后结束")), own) }
-        if !goOn.isEmpty { group(L("连着别的机器 · 程序接着跑"), choice(goOnTo), goOn, goOnNote) }
-        if !again.isEmpty { group(L("连着别的机器 · 要重新登录"), choice(againTo), again, againNote) }
+        if !own.isEmpty { group(L("它自己的终端"), fixed(isTaking ? L("保留在它上面") : L("关机后结束")), own) }
+        if !goOn.isEmpty { group(L("连着别的机器 · 程序接着跑"), choice(goOnTo), goOn) }
+        if !again.isEmpty { group(L("连着别的机器 · 要重新登录"), choice(againTo), again) }
         if isTaking, !devices.isEmpty {
             along.state = .on
             stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
             stack.addArrangedSubview(head(L("经它加入的设备"), along))
-            along.toolTip = L("不勾：这些设备留下，照旧能连别的后台。")
             stack.addArrangedSubview(HubSheet.list(devices.map { HubSheet.Row($0.name, HostMark.plain(tag: nil, palette: Palette.current), detail: "") }, atMost: 3))
         }
         problem.textColor = .systemRed
@@ -148,19 +140,12 @@ final class HubHandSheet: NSWindowController {
         problem.preferredMaxLayoutWidth = HubSheet.width
         problem.isHidden = true
         stack.addArrangedSubview(problem)
-        let foot = NSTextField(wrappingLabelWithString: isTaking
-            ? L("留在它上面的标签页照旧在它那里用，别的后台不再看到。")
-            : L("没来得及交就关了机：这些标签页变灰，能接手的照样可以在别的后台上接手。"))
-        foot.textColor = .tertiaryLabelColor
-        foot.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        foot.preferredMaxLayoutWidth = HubSheet.width
-        if n > 0 { stack.addArrangedSubview(foot) }
 
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         cancel.target = self; cancel.action = #selector(close(_:)); cancel.keyEquivalent = "\u{1b}"
-        go.title = isTaking ? L("拿走") : L("交出去")
+        go.title = isTaking ? L("移除") : L("迁移")
         go.target = self; go.action = #selector(goTapped); go.keyEquivalent = "\r"
         go.isEnabled = isTaking || !(goOn.isEmpty && again.isEmpty)
         let buttons = NSStackView()
@@ -168,7 +153,6 @@ final class HubHandSheet: NSWindowController {
         stack.setCustomSpacing(16, after: stack.arrangedSubviews.last!)
         stack.addArrangedSubview(buttons)
         buttons.widthAnchor.constraint(equalToConstant: HubSheet.width).isActive = true
-        chosen()
         let v = HubSheet.sheet(stack)
         window?.contentView = v
         window?.setContentSize(v.fittingSize)
@@ -176,20 +160,6 @@ final class HubHandSheet: NSWindowController {
     }
 
     private func to(_ p: NSPopUpButton) -> String? { (p.selectedItem?.representedObject as? String).flatMap { $0 == Self.stay ? nil : $0 } }
-
-    /// What goes with the choice: a new login where the program does not go on, and a password
-    /// once where that service has no key for the machine yet.
-    @objc private func chosen() {
-        func passwords(_ items: [Item], _ k: String?) -> [String] {
-            guard let k, k != Machines.mac else { return [] }
-            let all = Set(items.compactMap(\.machine)).filter { !HubLogins.shared.isReady($0, on: k) }.sorted()
-            return all.isEmpty ? [] : [L("\(Machines.name(k)) 还没登录过 \(all.joined(separator: L("、")))，要在终端里输一次密码。")]
-        }
-        let a = passwords(goOn, to(goOnTo)), b = (to(againTo) == nil ? [] : [L("正在运行的程序不会跟过去。")]) + passwords(again, to(againTo))
-        (goOnNote.stringValue, goOnNote.isHidden) = (a.joined(), a.isEmpty)
-        (againNote.stringValue, againNote.isHidden) = (b.joined(), b.isEmpty)
-        if let v = window?.contentView, window?.isVisible == true { window?.setContentSize(v.fittingSize) }
-    }
 
     @objc private func close(_ sender: Any?) { window?.sheetParent?.endSheet(window!) }
 
@@ -221,10 +191,10 @@ final class HubHandSheet: NSWindowController {
     #if DEBUG
     /// What it would do, for a test: the groups by their titles, and who is offered.
     var stateForTests: String {
-        "own \(own.map(\.title)) goOn \(goOn.map(\.title)) -> \(to(goOnTo).map(Machines.name) ?? "stay") again \(again.map(\.title)) -> \(to(againTo).map(Machines.name) ?? "stay") devices \(devices.map(\.name)) notes [\(goOnNote.stringValue)] [\(againNote.stringValue)]"
+        "own \(own.map(\.title)) goOn \(goOn.map(\.title)) -> \(to(goOnTo).map(Machines.name) ?? "stay") again \(again.map(\.title)) -> \(to(againTo).map(Machines.name) ?? "stay") devices \(devices.map(\.name))"
     }
     static var currentForTests: HubHandSheet? { current }
-    func chooseForTests(again k: String?) { againTo.selectItem(at: k.flatMap { k in againTo.itemArray.firstIndex { $0.representedObject as? String == k } } ?? againTo.numberOfItems - 1); chosen() }
+    func chooseForTests(again k: String?) { againTo.selectItem(at: k.flatMap { k in againTo.itemArray.firstIndex { $0.representedObject as? String == k } } ?? againTo.numberOfItems - 1) }
     func goForTests() { goTapped() }
     #endif
 }

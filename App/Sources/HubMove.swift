@@ -22,7 +22,7 @@ enum HubMove {
         if m.items.isEmpty { m.addItem(withTitle: L("还没有别的机器"), action: nil, keyEquivalent: "").isEnabled = false }
         if PageJoin.isPossible {
             m.addItem(.separator())
-            m.addItem(BlockMenuItem(title: L("用网址接上别的电脑…")) { say(""); PageJoin.show(in: w) })
+            m.addItem(BlockMenuItem(title: L("通过网址添加…")) { say(""); PageJoin.show(in: w) })
         }
         return m
     }
@@ -30,7 +30,7 @@ enum HubMove {
     /// Whether it can have one, then what goes with it.
     static func begin(_ t: SSHTarget, in w: NSWindow) async {
         let host = t.value
-        func no(_ why: String) { tell(L("后台不能放到 \(host)"), why, in: w) }
+        func no(_ why: String) { tell(L("后台不能部署到 \(host)"), why, in: w) }
         guard await Hub.reach(t) else {
             if AppContext.shared.registry.connection(for: t).isUnpaired { return PageJoin.again(t, in: w) }
             return no(t.page == nil ? L("没有连着它。先开一个它的标签页登录，再来加。") : L("连不上它。它开着吗？两边的 Tailscale 都连着吗？"))
@@ -68,7 +68,6 @@ enum HubMove {
         m.addItem(.sectionHeader(title: L("\(Machines.name(machine)) 的标签页由谁保管")))
         let own = BlockMenuItem(title: L("打开它的那一台")) { Hub.shared.keep(machine, by: nil) }
         own.state = now == nil ? .on : .off
-        own.toolTip = L("和普通终端一样。选一台常开的，Mac 合上盖子以后那边的连接还在。")
         m.addItem(own)
         for name in Hub.shared.names {
             let i = BlockMenuItem(title: Machines.name(name)) { keep(machine, by: name, in: w) }
@@ -84,7 +83,7 @@ enum HubMove {
         guard Hub.shared.chosen(for: machine) != hub else { return }
         if HubLogins.shared.isReady(machine, on: hub) { return Hub.shared.keep(machine, by: hub) }
         guard let w = w ?? NSApp.mainWindow, let t = Hub.shared.target(hub) else { return }
-        ask(L("让 \(hub) 保管 \(machine) 的标签页？"), [L("会在 \(machine) 上加一把 \(hub) 的公钥，由它替你登录。"), L("已经开着的标签页不动。")], L("加上"), in: w) {
+        ask(L("让 \(hub) 保管 \(machine) 的标签页？"), [L("会在 \(machine) 上加一把 \(hub) 的公钥。")], L("加上"), in: w) {
             // As the user wants it, whether it gets in yet or not.
             Hub.shared.keep(machine, by: hub)
             Task {
@@ -162,18 +161,12 @@ final class HubSheet: NSWindowController {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private func build() {
-        let title = NSTextField(wrappingLabelWithString: isMove ? L("在 \(hub.value) 上放一个后台？") : L("\(hub.value) 能登录的机器"))
+        let title = NSTextField(wrappingLabelWithString: isMove ? L("在 \(hub.value) 上部署后台？") : L("\(hub.value) 能登录的机器"))
         title.font = .boldSystemFont(ofSize: 14)
         let stack = NSStackView(views: [title])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
-        if isMove {
-            // Each gives out its own page for devices (§23.14).
-            let said = [L("它和勾选的机器上的标签页由它保管，Mac 关机也不断"), L("已经开着的标签页不动"),
-                        L("它会替你登录勾选的机器，别选多人共用的"), WebAccess.shared.isOn ? L("手机和网页上也能看到它保管的标签页") : nil]
-            said.compactMap(\.self).forEach { stack.addArrangedSubview(Self.point($0)) }
-        }
         if !rows.isEmpty {
             let what = NSTextField(labelWithString: L("让它能登录"))
             what.textColor = .secondaryLabelColor
@@ -187,14 +180,14 @@ final class HubSheet: NSWindowController {
         problem.isHidden = true
         stack.addArrangedSubview(problem)
 
-        let what = NSButton(title: L("会在上面放什么？"), target: self, action: #selector(about))
+        let what = NSButton(title: L("会部署哪些内容？"), target: self, action: #selector(about))
         what.isBordered = false
         what.contentTintColor = .linkColor
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         cancel.target = self; cancel.action = #selector(close(_:)); cancel.keyEquivalent = "\u{1b}"
-        go.title = isMove ? L("放上去") : L("保存")
+        go.title = isMove ? L("部署") : L("保存")
         go.target = self; go.action = #selector(goTapped); go.keyEquivalent = "\r"
         let buttons = NSStackView()
         buttons.setViews([what], in: .leading)
@@ -312,10 +305,10 @@ final class HubSheet: NSWindowController {
 
     @objc private func about() {
         guard let w = window else { return }
-        HubMove.tell(L("会在 \(hub.value) 上放什么"), [
-            L("都在 ~/.carterm/ 里，不需要管理员权限，“拿走…”以后一起删掉："),
+        HubMove.tell(L("会在 \(hub.value) 上部署的内容"), [
+            L("都在 ~/.carterm/ 里，不需要管理员权限，“移除…”以后一起删掉："),
             (ServerPrograms.shared.isToDownload(for: hub) ? L("· 后台程序，约 8 MB，先从 GitHub 下载") : L("· 后台程序，约 8 MB")) + "\n" + L("· 一把只给它用的密钥，和怎么登录你的机器") + "\n" + L("· 打开了网页访问时还有网页，约 3 MB"),
-            L("机器列表和网页的配色在 ~/.config/carterm/ 里，拿走以后留着。"),
+            L("机器列表在 ~/.config/carterm/ 里，移除以后留着。"),
             L("开机后自己起来，用你自己的 systemd 用户服务；没有就在 crontab 里加一行。"),
             L("那台是 Windows 的 WSL2 时，Windows 的开始菜单和启动应用里各放一个 carTerm。"),
             L("勾选的机器上：~/.ssh/authorized_keys 末尾加一行它的公钥。"),
@@ -334,7 +327,7 @@ final class HubSheet: NSWindowController {
             if isMove {
                 let why = await ServerPrograms.shared.setUp(hub, in: window)
                 guard ServerPrograms.shared.found[hub]?.build.isEmpty == false else {
-                    (problem.stringValue, problem.isHidden) = (why ?? L("程序放不上去。"), why?.isEmpty == true)
+                    (problem.stringValue, problem.isHidden) = (why ?? L("程序没有部署成功。"), why?.isEmpty == true)
                     for r in rows { r.set(ways.contains(r.name) ? "" : L("只有这台 Mac 够得着"), enabled: ways.contains(r.name)) }
                     (go.isEnabled, cancel.isEnabled) = (true, true)
                     return

@@ -14,7 +14,6 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     private let address = NSTextField(labelWithString: "")
     private let act = NSButton(title: "", target: nil, action: nil)
     private let qr = NSImageView()
-    private let steps = NSTextField(wrappingLabelWithString: "")
     private let table = NSTableView()
     private let noDevices = NSTextField(labelWithString: L("还没有配对过的设备"))
     private let pair = NSButton(title: L("配对新设备"), target: nil, action: nil)
@@ -54,18 +53,6 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         qr.wantsLayer = true
         qr.layer?.cornerRadius = 8
         qr.setAccessibilityLabel(L("地址的二维码"))
-        steps.stringValue = [L("1. 手机装 Tailscale，登录同一个账号"), L("2. 用相机扫左边的码"),
-                             L("3. 点分享，选“添加到主屏幕”"), L("4. 从图标打开，输入“配对新设备”的数字")].joined(separator: "\n")
-        steps.font = .systemFont(ofSize: 12)
-        steps.isSelectable = false
-        let p = NSMutableParagraphStyle()
-        p.lineSpacing = 6
-        p.headIndent = 15
-        steps.attributedStringValue = NSAttributedString(string: steps.stringValue, attributes: [.font: NSFont.systemFont(ofSize: 12), .paragraphStyle: p, .foregroundColor: NSColor.labelColor])
-        steps.widthAnchor.constraint(equalToConstant: 290).isActive = true
-        let codeRow = NSStackView(views: [qr, steps])
-        codeRow.spacing = 18
-        codeRow.alignment = .centerY
 
         let c = NSTableColumn(identifier: .init("device"))
         table.addTableColumn(c)
@@ -104,13 +91,12 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         let none = NSGridCell.emptyContentView
         let grid = NSGridView(views: [
             [label(L("手机网页：")), on],
-            [none, small(L("只走你自己的 Tailscale，配对过的设备才能连。Mac 的名字会出现在公开的证书记录里。"))],
+            [none, small(L("Mac 的名字会出现在公开的证书记录里"))],
             [none, awake],
-            [none, small(L("合上盖子仍会睡眠"))],
             [none, alone],
             [none, small(Self.about(nil), aloneNote)],
             [label(L("地址：")), addressRow],
-            [none, codeRow],
+            [none, qr],
             [label(L("设备：")), list],
             [none, pairRow],
         ])
@@ -160,7 +146,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         alone.state = web.goesOnAlone ? .on : .off
         alone.isEnabled = web.isOn
         let note = Self.about(web.goesOn ? WebAtLogin.trouble : nil)
-        if aloneNote.stringValue != note { aloneNote.stringValue = note }
+        if aloneNote.stringValue != note { (aloneNote.stringValue, aloneNote.isHidden) = (note, note.isEmpty) }
         var url: URL?
         func say(_ s: String, _ title: String = "", _ go: (() -> Void)? = nil) {
             if address.stringValue != s { address.stringValue = s; address.toolTip = s }
@@ -185,7 +171,6 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         case .failed(let why): say(L("Tailscale 没能转发：\(why.isEmpty ? L("Tailscale 没有说明原因") : why)"))
         }
         if shownURL != url || qr.image == nil { shownURL = url; qr.image = url.map { Self.code($0.absoluteString) } ?? Self.blank }
-        steps.alphaValue = url == nil ? 0.5 : 1
 
         let list = web.devices.sorted { $0.seen > $1.seen }, own = Set(list.map { $0.id.uuidString.lowercased() })
         let more = Linked.shared.everyDevice.filter { !own.contains($0.id) }
@@ -213,7 +198,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     @objc private func toggleAlone() { web.goesOnAlone = alone.state == .on; update() }
     private static func about(_ trouble: WebAtLogin.Trouble?) -> String {
         switch trouble {
-        case nil: L("重启 Mac 后登录即可，不用先打开 carTerm")
+        case nil: ""
         case .switchedOff: L("重启 Mac 后要先打开 carTerm：登录项里没有允许它")
         case .notWritten: L("重启 Mac 后要先打开 carTerm：没能写入启动文件")
         }

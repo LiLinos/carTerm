@@ -10,7 +10,7 @@ final class HubJoin: NSWindowController {
 
     private let hub: SSHTarget, its: HubLogins.Meeting
     private let problem = NSTextField(wrappingLabelWithString: "")
-    private let cancel = NSButton(title: L("取消"), target: nil, action: nil), go = NSButton(title: L("接上去"), target: nil, action: nil)
+    private let cancel = NSButton(title: L("取消"), target: nil, action: nil), go = NSButton(title: L("接入"), target: nil, action: nil)
     private let spinner = NSProgressIndicator()
 
     /// `givenUp`: they do not want it after all.
@@ -30,7 +30,7 @@ final class HubJoin: NSWindowController {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     private func build() {
-        let title = NSTextField(wrappingLabelWithString: L("接到 \(hub.value) 上的后台？"))
+        let title = NSTextField(wrappingLabelWithString: L("接入 \(hub.value) 上的后台？"))
         title.font = .boldSystemFont(ofSize: 14)
         let stack = NSStackView(views: [title])
         stack.orientation = .vertical
@@ -39,8 +39,7 @@ final class HubJoin: NSWindowController {
         stack.setCustomSpacing(10, after: title)
         let found = ServerPrograms.shared.found[hub], n = found?.terminals.count { !$0.ended } ?? 0
         let runs = found?.since == nil ? L("它上面已经装好，现在没有运行") : its.others > 0 ? L("它已经在运行：\(n) 个会话，另有 \(its.others) 台 Mac 在用") : n > 0 ? L("它已经在运行：\(n) 个会话") : L("它已经在运行")
-        for s in [runs, L("它和它能登录的机器上的标签页由它保管，Mac 关机也不断"), L("已经开着的标签页不动"),
-                  L("两边的机器合成一份列表，在哪边改都一样"), WebAccess.shared.isOn ? L("手机和网页上也能看到它保管的标签页") : nil].compactMap(\.self) { stack.addArrangedSubview(HubSheet.point(s)) }
+        stack.addArrangedSubview(HubSheet.point(runs))
         for (what, all) in [(L("从那边加进来"), its.come), (L("从这台 Mac 交过去"), its.go)] where !all.isEmpty {
             stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
             let l = NSTextField(labelWithString: what)

@@ -362,7 +362,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         lang.placeholderString = L("不设置")
         lang.toolTip = L("服务器自己设了语言时以它为准")
         fields([command, tmux, lang])
-        let what = NSTextField(labelWithString: L("会在那台机器上放一个小程序（约 8 MB），由它拿着终端"))
+        let what = NSTextField(labelWithString: L("会在它上面放一个约 8 MB 的程序"))
         what.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         what.textColor = .secondaryLabelColor
         what.lineBreakMode = .byTruncatingTail
