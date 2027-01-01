@@ -237,7 +237,7 @@ fn list() -> Value {
     with(|a| a.texts.keys().map(|n| {
         let k = a.kept.get(n).cloned().unwrap_or_default();
         let state = match () { _ if !k.allowed => "new", _ if k.off => "off", _ => "on" };
-        json!({ "file": n, "hash": k.hash, "state": state, "commands": a.live.get(n).map(|l| l.commands.clone()).unwrap_or_default(), "error": a.errors.get(n) })
+        json!({ "file": n, "hash": k.hash, "state": state, "commands": a.live.get(n).map(|l| l.commands.clone()).unwrap_or_default(), "error": a.errors.get(n).filter(|_| state == "on") })
     }).collect())
 }
 fn told() {
@@ -339,15 +339,17 @@ fn command(file: &str, name: &str, tab: &Value, text: &Value) -> Result<mpsc::Re
     })
 }
 
-/// What the user says in carTerm's window or on the page; `answer`: to whoever asked. Not for
+/// What the user says in carTerm's window or on the page, which have their own words for why
+/// something is not done; `answer`: to whoever asked. Not for
 /// programs: what they write runs only when its user has allowed it.
 pub fn ui(v: &Value, answer: impl FnOnce(Value) + Send + 'static) {
     let file = v["file"].as_str().unwrap_or("").to_string();
     look();
-    let says = |f: &dyn Fn(&mut Script)| {
+    // `of`: that version alone.
+    let says = |of: Option<&str>, f: &dyn Fn(&mut Script)| {
         let changed = with(|a| {
             let before = a.kept.clone();
-            if let Some(k) = a.kept.get_mut(&file).filter(|k| !k.gone && v["hash"].as_str().is_none_or(|h| h == k.hash)) {
+            if let Some(k) = a.kept.get_mut(&file).filter(|k| !k.gone && of.is_none_or(|h| h == k.hash)) {
                 f(k);
                 k.said += 1;
             }
@@ -359,8 +361,8 @@ pub fn ui(v: &Value, answer: impl FnOnce(Value) + Send + 'static) {
         serves();
     };
     match v["do"].as_str() {
-        Some("allow") => says(&|k| (k.allowed, k.off) = (true, false)),
-        Some("off") => says(&|k| k.off = v["off"] == true),
+        Some("allow") => says(v["hash"].as_str(), &|k| (k.allowed, k.off) = (true, false)),
+        Some("off") => says(None, &|k| k.off = v["off"] == true),
         Some("text") => {
             let t = with(|a| a.texts.get(&file).cloned());
             answer(json!({ "t": "script", "do": "text", "file": file, "hash": t.as_deref().map(hash), "text": t }));
@@ -370,18 +372,18 @@ pub fn ui(v: &Value, answer: impl FnOnce(Value) + Send + 'static) {
             let text = v["text"].as_str().unwrap_or("");
             let is = with(|a| a.kept.get(&file).filter(|k| !k.gone).map(|k| k.hash.clone()));
             let why = match () {
-                _ if text.len() as u64 > LARGE => Some(say!("太长", "too long")),
-                _ if is.as_deref() != v["hash"].as_str() => Some(say!("这个文件在别处改过了", "this file was changed elsewhere")),
+                _ if text.len() as u64 > LARGE => Some("large".into()),
+                _ if is.is_some() && !v["hash"].is_string() => Some("taken".into()),
+                _ if is.as_deref() != v["hash"].as_str() => Some("changed".into()),
                 _ => fs::create_dir_all(folder()).and_then(|()| own::write(&folder().join(&file), text)).err().map(|e| e.to_string()),
             };
             if why.is_none() {
                 look();
-                let h = hash(text);
-                says(&|k| if k.hash == h { (k.allowed, k.off) = (true, false) });
+                says(Some(&hash(text)), &|k| (k.allowed, k.off) = (true, false));
             }
             answer(json!({ "t": "script", "do": "saved", "file": file, "why": why }));
         }
-        Some("save") => answer(json!({ "t": "script", "do": "saved", "file": file, "why": say!("文件名要以 .lua 结尾，不能有 / 等符号", "its name has to end with .lua, without / and the like") })),
+        Some("save") => answer(json!({ "t": "script", "do": "saved", "file": file, "why": "name" })),
         Some("remove") if is_name(&file) => {
             let _ = fs::remove_file(folder().join(&file));
             look();
@@ -392,7 +394,7 @@ pub fn ui(v: &Value, answer: impl FnOnce(Value) + Send + 'static) {
             thread::spawn(move || {
                 let why = match command(&file, &name, &v["tab"], &v["text"]) { Ok(over) => over.recv().unwrap_or(None), Err(n) => Some(crate::cli::why(&n)) };
                 if let Some(why) = why {
-                    let _ = api::notify(&By::default(), &json!({ "title": say!("脚本命令“{}”出错", "The script command “{}” has failed", name), "text": why }));
+                    let _ = api::notify(&By::default(), &json!({ "script": name, "text": why }));
                 }
             });
         }

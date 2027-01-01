@@ -7797,6 +7797,22 @@
         }
       }
     },
+    "太长" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "太长"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is too long"
+          }
+        }
+      }
+    },
     "失败：%@" : {
       "localizations" : {
         "en" : {
@@ -9285,6 +9301,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已移除。已打开的 shell 和 tmux 中的设置在重启后消失。"
+          }
+        }
+      }
+    },
+    "已经有这个文件" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经有这个文件"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is a file of this name already"
           }
         }
       }
@@ -11045,6 +11077,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文件列表："
+          }
+        }
+      }
+    },
+    "文件名要以 .lua 结尾，不能有 / 等符号" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件名要以 .lua 结尾，不能有 / 等符号"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its name has to end with .lua, without / and the like"
           }
         }
       }
@@ -17241,6 +17289,22 @@
         }
       }
     },
+    "脚本命令“%@”出错" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脚本命令“%@”出错"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The script command “%@” has failed"
+          }
+        }
+      }
+    },
     "脚本：" : {
       "localizations" : {
         "en" : {
@@ -18701,6 +18765,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这个地址来自一个链接，确认是你要连的服务器再继续。"
+          }
+        }
+      }
+    },
+    "这个文件在别处改过了" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个文件在别处改过了"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file was changed elsewhere"
           }
         }
       }

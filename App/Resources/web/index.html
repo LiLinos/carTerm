@@ -41,6 +41,7 @@
 <link rel="modulepreload" href="/prose.js">
 <link rel="modulepreload" href="/sheet.js">
 <link rel="modulepreload" href="/settings.js">
+<link rel="modulepreload" href="/agents.js">
 <link rel="modulepreload" href="/lib/xterm-headless.js">
 <link rel="modulepreload" href="/lib/addon-unicode11.js">
 <script type="module" src="/app.js"></script>
@@ -48,7 +49,7 @@
 <body>
 <div id="app" hidden>
   <nav id="list">
-    <div class="top"><div id="which" class="seg"><button data-side="tabs"></button><button data-side="files"></button><button data-side="git">Git</button><button data-side="ports"></button></div><button id="gear"><svg viewBox="0 0 20 20"><path d="M8.52 3.83 8.92 1.97 11.08 1.97 11.48 3.83 13.32 4.59 14.91 3.56 16.44 5.09 15.41 6.68 16.17 8.52 18.03 8.92 18.03 11.08 16.17 11.48 15.41 13.32 16.44 14.91 14.91 16.44 13.32 15.41 11.48 16.17 11.08 18.03 8.92 18.03 8.52 16.17 6.68 15.41 5.09 16.44 3.56 14.91 4.59 13.32 3.83 11.48 1.97 11.08 1.97 8.92 3.83 8.52 4.59 6.68 3.56 5.09 5.09 3.56 6.68 4.59z"/><circle cx="10" cy="10" r="2.7"/></svg></button></div>
+    <div class="top"><div id="which" class="seg"><button data-side="tabs"></button><button data-side="files"></button><button data-side="git">Git</button><button data-side="ports"></button></div><button id="scripts" hidden><svg viewBox="0 0 20 20"><path d="M6.2 14.4V4.3a1.8 1.8 0 0 1 1.8-1.8h7.6a1.9 1.9 0 0 0-1.9 1.9v11.2a1.9 1.9 0 0 1-3.8 0v-1.2H2.6v1.2a1.9 1.9 0 0 0 1.9 1.9h7.3M15.6 2.5a1.9 1.9 0 0 1 1.9 1.9v1.7h-3.8M8.9 6.6h2.4M8.9 9.7h2.4"/></svg></button><button id="gear"><svg viewBox="0 0 20 20"><path d="M8.52 3.83 8.92 1.97 11.08 1.97 11.48 3.83 13.32 4.59 14.91 3.56 16.44 5.09 15.41 6.68 16.17 8.52 18.03 8.92 18.03 11.08 16.17 11.48 15.41 13.32 16.44 14.91 14.91 16.44 13.32 15.41 11.48 16.17 11.08 18.03 8.92 18.03 8.52 16.17 6.68 15.41 5.09 16.44 3.56 14.91 4.59 13.32 3.83 11.48 1.97 11.08 1.97 8.92 3.83 8.52 4.59 6.68 3.56 5.09 5.09 3.56 6.68 4.59z"/><circle cx="10" cy="10" r="2.7"/></svg></button></div>
     <header><div class="names"><button id="machine" disabled><i id="mark"></i><h1 id="mac">carTerm</h1><svg class="opens" viewBox="0 0 11 11"><path d="M2 4l3.5 3.5L9 4"/></svg></button><em id="hub" hidden></em><p id="count"></p></div><button id="add"><svg viewBox="0 0 20 20"><path d="M10 2.5v15M2.5 10h15"/></svg></button></header>
     <div id="tabs"></div>
     <div id="files"><div id="git"></div><div id="ports"></div></div>
@@ -77,12 +78,14 @@
       </div>
       <button id="again"></button>
     </div>
+    <button id="hand" hidden></button>
   </main>
   <div id="veil" hidden></div>
   <div id="menu" hidden></div>
   <p id="toast" role="status" hidden></p>
 </div>
 <dialog id="ask"><form method="dialog"><h3></h3><p></p><pre></pre><input type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done"><div class="two"><button value="" type="button"></button><button value="yes"></button></div><div class="many"></div></form></dialog>
+<dialog id="asks"></dialog>
 <dialog id="setup" aria-labelledby="setting"></dialog>
 <dialog id="picture"><p></p><div></div><button><svg viewBox="0 0 20 20"><path d="m4 4 12 12M16 4 4 16"/></svg></button></dialog>
 <section id="pair" hidden>

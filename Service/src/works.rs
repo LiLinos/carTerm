@@ -162,7 +162,7 @@ pub fn list() -> Value {
 pub fn page() -> Value {
     let a = WORKS.lock().unwrap();
     let list: Vec<Value> = a.all.iter().rev().take(30).map(|w| json!(Work { output: String::new(), ..w.clone() })).collect();
-    json!({ "t": "works", "list": list })
+    json!({ "t": "works", "list": list, "now": milliseconds() })
 }
 pub fn one(id: &str) -> Value {
     WORKS.lock().unwrap().all.iter().find(|w| w.id == id).map_or(Value::Null, |w| json!(w))

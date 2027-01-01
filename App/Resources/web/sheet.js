@@ -74,7 +74,7 @@ export class Sheet {
     this.el.classList.toggle('deep', deep); this.el.classList.toggle('paged', paged);
     if (paged && this.page.wide.matches) { if (nav.parentNode !== this.el) this.el.prepend(nav); } else if (nav?.parentNode === this.el) nav.remove();
     this.shut.title = this.shut.ariaLabel = W.closeIt;
-    this.title.replaceChildren(...(sign ? [sign] : []), title);
+    this.title.replaceChildren(...(sign ? [sign] : []), el('span', '', title));
     this.left.textContent = deep ? (this.view.root ? '‹ ' + this.stack[0].title : W.back) : ok ? W.cancel : W.closeIt; this.left.onclick = () => this.back();
     for (const [b, a] of [[this.right, ok], [this.yes, ok], [this.bad, bad]]) { b.hidden = !a; b.disabled = !!off; if (a) { b.textContent = a.text; b.onclick = a.act; } }
     this.no.textContent = deep ? W.back : ok ? W.cancel : W.closeIt; this.no.onclick = () => this.back();

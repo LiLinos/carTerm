@@ -691,9 +691,6 @@ fn command_there(by: &By, mut a: Args) -> Did {
         return Err(usage(how("run")));
     }
     let mut c = Client::here(by)?;
-    let stop = Stop::default();
-    let s = stop.clone();
-    os::heeds(move || s.now());
     if let (Some(j), true) = (job, a.has("stop")) {
         let t = There::find(&mut c, &host)?;
         let (s, o) = remote::says(&t, &remote::stop_job(j), Duration::from_secs(30)).ok_or_else(|| No("connect", t.name.clone()))?;
@@ -703,6 +700,10 @@ fn command_there(by: &By, mut a: Args) -> Did {
         allow(by, &host, if job.is_some() { "job" } else { "run" }, job.unwrap_or(""), &cwd.map_or(cmd.clone(), |d| format!("cd {d}\n{cmd}")), job)?;
     }
     let t = There::find(&mut c, &host)?;
+    // Until here ⌃C is the end at once, also while its user is asked.
+    let stop = Stop::default();
+    let s = stop.clone();
+    os::heeds(move || s.now());
     let work = json!({ "kind": "run", "machine": t.name, "what": command.as_deref().or(job), "cwd": cwd, "job": job });
     let told = Told::begins(Client::here(by).ok(), work, &stop);
     if let Some(j) = job {

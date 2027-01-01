@@ -88,6 +88,17 @@ fn runs_what_was_allowed() {
     let o = One::new("sa");
     write(&o, "work.lua", WORK);
     comes("that it is seen", || script(&o, "work.lua")["state"] == "new");
+    // By its user's own hand it is allowed, a new one and another text of one that waits for it.
+    let text = |s: &str| format!("local c = require \"carterm\"\nc.command(\"{s}\", function() end)\n");
+    for (had, now) in [(Value::Null, "one"), (json!(""), "two")] {
+        let had = if had.is_null() { had } else { script(&o, "hand.lua")["hash"].clone() };
+        ui(&o, json!({ "do": "save", "file": "hand.lua", "hash": had, "text": text(now) }));
+        comes("what was saved", || script(&o, "hand.lua")["commands"] == json!([now]) && script(&o, "hand.lua")["state"] == "on");
+    }
+    ui(&o, json!({ "do": "save", "file": "hand.lua", "text": text("three") }));
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(script(&o, "hand.lua")["commands"], json!(["two"]));
+    ui(&o, json!({ "do": "remove", "file": "hand.lua" }));
     // A command line says nothing of that.
     assert_eq!(carterm(&o, &["script", "run", "work"]).0, 4);
     ui(&o, json!({ "do": "allow", "file": "work.lua", "hash": "another" }));
@@ -134,7 +145,7 @@ fn the_same_everywhere() {
     assert!(log(&b).contains("ran") && !log(&b).contains("tick"));
     // One that somebody has changed meanwhile is not written over.
     let none = answer(&ui(&a, json!({ "do": "save", "file": "both.lua", "hash": "old", "text": "" })));
-    assert!(none["why"].is_string(), "{none}");
+    assert_eq!(none["why"], "changed");
     // Switched off there, and here.
     ui(&b, json!({ "do": "off", "file": "both.lua", "off": true }));
     comes("that it is off", || script(&a, "both.lua")["state"] == "off");

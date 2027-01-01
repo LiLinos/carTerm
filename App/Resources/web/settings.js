@@ -20,7 +20,7 @@ export class Settings extends Sheet {
     this.nav.append(this.find, this.list);
     page.wide.addEventListener('change', () => { if (!this.paged) return; if (page.wide.matches && this.stack.length < 2) this.stack.push(this.its(this.at ?? 'look')); this.index(); this.draw(); });
   }
-  get ids() { return ['general', 'look', 'terminal', 'files', ...(this.page.computer ? ['keys'] : []), 'machines', 'services', 'web']; }
+  get ids() { return ['general', 'look', 'terminal', 'files', ...(this.page.computer ? ['keys'] : []), 'machines', 'services', 'web', 'scripts']; }
 
   settings(at) {
     if (this.view) return;
@@ -62,7 +62,7 @@ export class Settings extends Sheet {
     this.find.placeholder = this.find.ariaLabel = W.find;
     if (!q) {
       this.names ??= this.ids.map(id => {
-        const b = el('button', id === 'machines' ? 'gap' : '');
+        const b = el('button', id === 'machines' || id === 'scripts' ? 'gap' : '');
         b.type = 'button'; b.onclick = () => { if (id !== this.stack[1]?.id || this.stack.length > 2) this.open(id); };
         b.append(el('span'), el('i'), more());
         return [id, b];
@@ -99,6 +99,7 @@ export class Settings extends Sheet {
       machines: () => S.count(page.machines().length),
       services: () => (off ? [W.awayFew(off), 'bad'] : S.count(page.services().length)),
       web: () => (said?.devices ? S.devicesOf(said.devices.length) : ''),
+      scripts: () => { const l = page.scripts(), n = l.filter(s => s.state === 'new').length; return n ? [S.toAllow(n), 'bad'] : l.length || ''; },
     }[id]?.() ?? '';
   }
   langs() { return [['', this.W.sheet.asDevice], ['zh', '中文'], ['en', 'English']]; }
@@ -146,6 +147,10 @@ export class Settings extends Sheet {
           name.append(el('small', how.off ? 'bad' : '', how.says));
           return this.signed(page.sign({ ...page.markOf(l), hollow: how.off }), name, [is, more()], () => this.service(l));
         }), this.add(W.addService, () => page.addService())];
+      }
+      case 'scripts': {
+        const all = page.scripts();
+        return [this.head(''), ...(all.length ? all.map(x => this.aScript(x)) : [this.note(S.noScripts)]), this.add(S.newScript, () => this.script(null)), ...(all.length ? [this.add(S.output + '…', () => this.output())] : [])];
       }
       default: {
         if (!s) return [];
@@ -229,6 +234,61 @@ export class Settings extends Sheet {
     if (d.me) return this.close();
     if (r.why) this.says(this.why(r.why)); else this.load();
   }
+  // MARK: Scripts (§24.6)
+
+  aScript(x) {
+    const S = this.W.sheet, name = el('span', 'two', x.file), on = el('input'), says = x.error ?? x.commands.join(this.W.comma);
+    if (says) name.append(el('small', x.error ? 'bad' : '', says));
+    Object.assign(on, { type: 'checkbox', checked: x.state === 'on', ariaLabel: x.file });
+    on.onchange = () => this.page.script('off', { file: x.file, off: !on.checked });
+    const r = this.row('', name, x.state === 'new' ? this.act(S.allow, () => this.page.script('allow', { file: x.file, hash: x.hash })) : on);
+    r.classList.add('may'); r.onclick = e => { if (!r.querySelector('.end').contains(e.target)) this.script(x); };
+    return r;
+  }
+  // Its text. Saved here, it is its user's own, and allowed with that. x null: a new one.
+  async script(x) {
+    const S = this.W.sheet, r = x ? await this.page.ask({ t: 'script', do: 'text', file: x.file }, 10000) : { text: S.firstScript, hash: null };
+    if (r.why || r.text == null) return this.page.toast(this.why(r.why ?? 'none'), 3000);
+    const text = el('textarea', 'code'), name = x ? null : this.field(S.name, '', { hint: 'name.lua' });
+    Object.assign(text, { value: r.text, spellcheck: false, wrap: 'off', autocapitalize: 'off', ariaLabel: x?.file ?? S.newScript }); text.setAttribute('autocorrect', 'off');
+    text.onkeydown = e => { if (e.key === 'Tab' && !e.shiftKey && !e.isComposing) { e.preventDefault(); text.setRangeText('  ', text.selectionStart, text.selectionEnd, 'end'); } };
+    const save = async () => {
+      const said = name?.input.value.trim() ?? '', file = x?.file ?? (said && !said.endsWith('.lua') ? said + '.lua' : said);
+      if (!file) return name.input.focus();
+      this.busy(true); this.says('');
+      const a = await this.page.ask({ t: 'script', do: 'save', file, text: text.value, hash: r.hash }, 15000, true);
+      if (this.view !== view) return;
+      this.busy(false);
+      if (a.why) return this.says(S.noSave[a.why] ?? this.why(a.why));
+      this.done();
+    };
+    const view = {
+      title: x?.file ?? S.newScript.replace('…', ''), body: [...(name ? [this.head(''), name] : []), ...(x?.error ? [this.note(x.error, 'bad')] : []), text],
+      ok: { text: x?.state === 'new' ? S.allow : this.W.save, act: save }, dirty: () => text.value !== r.text, bad: x ? { text: S.dropScript, act: () => this.noScript(x) } : null,
+    };
+    this.show(view);
+    (name?.input ?? this.el).focus();
+  }
+  async noScript(x) {
+    const S = this.W.sheet;
+    if (!await this.page.sure({ title: S.noScript(x.file), text: this.page.services().length > 1 ? S.noScriptText : '', ok: S.dropDo, bad: true })) return;
+    this.page.script('remove', { file: x.file });
+    this.done();
+  }
+  // What they have printed, and what went wrong; the newest is at the end, as in a terminal.
+  output() {
+    const S = this.W.sheet, pre = el('pre', 'out'), time = at => new Date(at * 1000).toLocaleTimeString(this.W.locale, { hourCycle: 'h23' });
+    const read = async () => {
+      const r = await this.page.ask({ t: 'script', do: 'log' }, 8000), t = (r.list ?? []).map(l => `${time(l.at)}  ${l.text.startsWith(l.file + ':') ? '' : l.file + '  '}${l.text}`).join('\n') || S.noOutput;
+      if (this.view !== view || t === pre.textContent) return;
+      const b = this.body, end = !pre.textContent || b.scrollHeight - b.scrollTop - b.clientHeight < 30;
+      pre.textContent = t;
+      if (end) b.scrollTop = b.scrollHeight;
+    };
+    const timer = setInterval(read, 2000), view = { title: S.output, body: [pre], end: () => clearInterval(timer) };
+    this.show(view); read();
+  }
+
   // Digits for another device, until it has used them.
   async pair(had) {
     const S = this.W.sheet, r = await this.page.ask({ t: 'set', what: 'code' });

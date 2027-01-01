@@ -455,6 +455,19 @@ pub fn row(id: &str, deep: bool) -> Result<Row, No> {
     rows(deep, Some(id))?.into_iter().find(|r| r.id.eq_ignore_ascii_case(id)).ok_or(no("tab"))
 }
 
+/// For a page that has something for one of them (§24.7): the tabs with an agent in front that may
+/// be typed in, and where `from` is, if it is ours.
+pub fn agents(from: &str) -> Value {
+    let all = rows(true, None).unwrap_or_default();
+    let runs = |r: &&Row| {
+        let args = r.command.as_deref().unwrap_or("").split(' ').map(String::from).collect();
+        !r.read_only && Process { pid: 0, name: r.program.clone().unwrap_or_default(), args, place: None }.is_agent()
+    };
+    let list: Vec<Value> = all.iter().filter(runs).map(|r| json!({ "id": r.id.to_lowercase(), "name": r.name, "state": r.state })).collect();
+    let from = all.iter().find(|r| r.id.eq_ignore_ascii_case(from)).map(|r| json!({ "machine": r.machine, "folder": r.folder }));
+    json!({ "t": "agents", "list": list, "from": from })
+}
+
 /// The screen as it stands, for whoever wants to know whether it is still the same.
 fn screen(r: &Row) -> String {
     let all = match term(&r.id) {
@@ -555,12 +568,23 @@ pub fn problem(s: &str) -> Option<&'static str> {
     }
 }
 
+/// As others write them too: `ctrl-c`, `C-c`, `^C`.
+fn key(name: &str) -> String {
+    let mut c = name.chars();
+    let one = match (c.next(), c.next(), c.as_str()) {
+        (Some('^'), Some(k), "") => format!("ctrl+{k}"),
+        (Some(m @ ('C' | 'M' | 'S')), Some('-'), k) if !k.is_empty() => format!("{}+{k}", match m { 'C' => "ctrl", 'M' => "alt", _ => "shift" }),
+        _ => name.into(),
+    };
+    ["ctrl", "alt", "shift"].iter().fold(one, |s, m| s.replace(&format!("{m}-"), &format!("{m}+")))
+}
+
 fn types(by: &By, a: &Value, line: &Arc<Line>) -> Said {
     let s = text(a, "text");
     if by.is_agent() && let Some(why) = problem(s) {
         return Err(No("text", why.into()));
     }
-    let names: Vec<&str> = a["keys"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let names: Vec<String> = a["keys"].as_array().into_iter().flatten().filter_map(Value::as_str).map(key).collect();
     let keys = names.iter().map(|n| Key::named(n).ok_or_else(|| No("key", n.to_string()))).collect::<Result<Vec<_>, _>>()?;
     if s.is_empty() && keys.is_empty() || keys.len() > 50 {
         return Err(No("text", if keys.is_empty() { "nothing to type" } else { "more than 50 keys" }.into()));
@@ -589,7 +613,9 @@ fn types(by: &By, a: &Value, line: &Arc<Line>) -> Said {
 }
 
 /// For `/bin/sh` of whatever machine the tab is on: in that folder, with the marks that tell where
-/// the command begins and how it has ended (OSC 133), and with the user's shell after it.
+/// the command begins and how it has ended (OSC 133), and with the user's shell after it. The
+/// command is a job of its own, as in a shell that somebody types into: it is what is in front, and
+/// Ctrl-C ends it alone. Nobody could bring it back after Ctrl-Z.
 /// `ends`: with the command.
 fn begins(command: Option<&str>, cwd: Option<&str>, ends: bool) -> String {
     let cd = cwd.map_or(String::new(), |d| {
@@ -600,7 +626,7 @@ fn begins(command: Option<&str>, cwd: Option<&str>, ends: bool) -> String {
     let Some(c) = command else { return format!("exec /bin/sh -c {}", crate::git::quoted(&format!("{cd}{shell}"))) };
     let url: String = c.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     let after = if ends { "exit $s" } else { shell };
-    let all = format!("{cd}printf '\\033]133;C;cmdline_url=%s\\033\\\\' {}; (\n{c}\n); s=$?; printf '\\033]133;D;%s\\033\\\\' $s; {after}", quoted(&url[..url.len().min(2000)]));
+    let all = format!("{cd}printf '\\033]133;C;cmdline_url=%s\\033\\\\' {}; trap : INT QUIT; trap '' TSTP; set -m; /bin/sh -c {}; s=$?; set +m; trap - INT QUIT TSTP; printf '\\033]133;D;%s\\033\\\\' $s; {after}", quoted(&url[..url.len().min(2000)]), crate::git::quoted(c));
     format!("exec /bin/sh -c {}", crate::git::quoted(&all))
 }
 /// For `sh`.
@@ -722,17 +748,18 @@ fn status(by: &By, a: &Value) -> Said {
     if t.says((s + "\x1b\\").as_bytes()) { Ok(Value::Null) } else { Err(no("ended")) }
 }
 
+/// `script`: a command of one has failed, and the text is why.
 pub fn notify(by: &By, a: &Value) -> Said {
     let plain = |s: &str| -> String { s.chars().map(|c| if c.is_control() || c == ';' { ' ' } else { c }).take(500).collect() };
     let (title, says) = (plain(text(a, "title")), plain(text(a, "text")));
     let tab = a["tab"].as_str().or(by.tab.as_deref()).map(String::from);
     if has_desk() {
-        call("notify", json!({ "tab": tab, "title": title, "text": says }), SOON)?;
+        call("notify", json!({ "tab": tab, "title": title, "text": says, "script": a["script"] }), SOON)?;
     } else if let Some(t) = tab.as_deref().and_then(term) {
         t.says(b"\x07");
     }
     let name = tab.as_deref().and_then(|t| row(t, false).ok()).map(|r| r.name);
-    web::web().says(json!({ "t": "note", "tab": tab, "name": name, "title": title, "text": says }));
+    web::web().says(json!({ "t": "note", "tab": tab, "name": name, "title": title, "text": says, "script": a["script"] }));
     Ok(Value::Null)
 }
 
@@ -888,6 +915,13 @@ mod tests {
     fn what_may_be_typed() {
         assert_eq!(problem("npm test -- --watch=false"), None);
         assert!(["a\nb", "a\u{1b}[31m", "a\u{202e}b", "a\u{200b}b"].iter().all(|s| problem(s).is_some()) && problem(&"x".repeat(2001)).is_some());
+    }
+
+    #[test]
+    fn keys_as_others_write_them() {
+        for (n, is) in [("ctrl+c", "ctrl+c"), ("ctrl-c", "ctrl+c"), ("C-c", "ctrl+c"), ("^C", "ctrl+C"), ("M-b", "alt+b"), ("S-tab", "shift+tab"), ("ctrl-shift-up", "ctrl+shift+up"), ("up", "up"), ("^", "^")] {
+            assert_eq!(key(n), is);
+        }
     }
 
     #[test]

@@ -93,11 +93,21 @@ final class Scripts: NSObject {
             let f = DateFormatter()
             f.dateFormat = "HH:mm:ss"
             logs?((v["list"]?.list ?? []).map { l in
-                "\(f.string(from: Date(timeIntervalSince1970: Double(l["at"]?.int ?? 0))))  \(l["file"]?.string ?? "")  \(l["text"]?.string ?? "")"
+                let file = l["file"]?.string ?? "", text = l["text"]?.string ?? ""
+                return "\(f.string(from: Date(timeIntervalSince1970: Double(l["at"]?.int ?? 0))))  \(text.hasPrefix(file + ":") ? "" : file + "  ")\(text)"
             }.joined(separator: "\n"))
             logs = nil
-        case "saved": saved.removeValue(forKey: v["file"]?.string ?? "")?(v["why"]?.string)
+        case "saved": saved.removeValue(forKey: v["file"]?.string ?? "")?(v["why"]?.string.map(Self.why))
         default: break
+        }
+    }
+    private static func why(_ s: String) -> String {
+        switch s {
+        case "large": L("太长")
+        case "taken": L("已经有这个文件")
+        case "changed": L("这个文件在别处改过了")
+        case "name": L("文件名要以 .lua 结尾，不能有 / 等符号")
+        default: s
         }
     }
     /// In a tab's editor.

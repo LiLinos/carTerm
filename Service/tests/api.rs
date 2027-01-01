@@ -324,6 +324,12 @@ fn red_machines() {
     a.lets_in(&b, "two");
     fs::write(a.home.join(".config/carterm/hosts.json"), r#"{ "prod": { "hostName": "127.0.0.1", "port": 9, "user": "me", "color": "red" } }"#).unwrap();
     let mut window = Desk::shows(&b);
+    // Whoever asked is stopped: nobody is asked any more.
+    let c = command(&a, "agent", &["run", "prod", "--", "echo x"]).spawn().unwrap();
+    window.hears("the question", |v| v["t"] == "asks" && v["list"].as_array().is_some_and(|l| !l.is_empty()));
+    std::process::Command::new("/bin/kill").args(["-INT", &c.id().to_string()]).status().unwrap();
+    window.hears("that it is gone", |v| v["t"] == "asks" && v["list"].as_array().is_some_and(|l| l.is_empty()));
+    done(c);
     let mut run = |n: i64| {
         let c = command(&a, "agent", &["run", "prod", "--", "echo x"]).spawn().unwrap();
         let q = window.hears("the question", |v| v["t"] == "asks" && v["list"].as_array().is_some_and(|l| !l.is_empty()))["list"][0].clone();
@@ -365,6 +371,22 @@ fn a_window() {
     window.says(json!({ "t": "stopwork", "id": w["list"][0]["id"] }));
     assert_eq!(c.wait().unwrap().code(), Some(1));
     window.hears("that it is over", |v| v["t"] == "works" && !v["list"][0]["ended"].is_null() && v["list"][0]["stopped"] == true);
+}
+
+/// What a tab was opened for is in front there, and Ctrl-C ends that alone: its shell comes after it.
+#[test]
+fn a_command_of_its_own() {
+    let o = One::new("fc");
+    let id = ok(&o, &["open", "--", "sleep", "300"]).trim().to_string();
+    let tab = || serde_json::from_str::<Value>(&ok(&o, &["tabs", "--json"])).unwrap()[0].clone();
+    comes("what was asked for", || tab()["program"] == "sleep");
+    ok(&o, &["send", &id, "--key", "ctrl-z"]);
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(tab()["program"], "sleep");
+    ok(&o, &["send", &id, "--key", "ctrl-c"]);
+    comes("a shell", || tab()["at_prompt"] == true);
+    ok(&o, &["send", &id, "echo is-$((40 + 2))", "--enter"]);
+    comes("that it answers", || ok(&o, &["read", &id]).contains("is-42"));
 }
 
 #[test]

@@ -178,7 +178,7 @@ pub fn next(l: &TcpListener) -> io::Result<TcpStream> {
 
 /// The page's files: these and no others.
 fn file(path: &str) -> Option<(String, &'static str)> {
-    const SCRIPTS: &str = "early app keys link screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk files file git commits ports listeners text prose sheet settings sw lib/xterm-headless lib/addon-unicode11";
+    const SCRIPTS: &str = "early app keys link screen links fold typing pictures shapes rows keyboard talk hand lines find pane desk files file git commits ports listeners text prose sheet settings agents sw lib/xterm-headless lib/addon-unicode11";
     const FONTS: &str = "Regular Bold Italic BoldItalic";
     let p = path.strip_prefix('/')?;
     let kind = match p {
@@ -215,12 +215,17 @@ struct Heard {
 
 /// What a page says about what programs do here (§24.5, §24.7). true: it was that.
 fn program(p: &Arc<Peer>, t: &str, text: &str) -> bool {
-    let v: Value = match t { "answer" | "work" | "stopwork" | "script" => serde_json::from_str(text).unwrap_or_default(), _ => return false };
+    let v: Value = match t { "answer" | "work" | "stopwork" | "script" | "agents" => serde_json::from_str(text).unwrap_or_default(), _ => return false };
     let id = v["id"].as_str().unwrap_or("");
+    // With the number that it was asked by.
+    let (to, n) = (p.clone(), v["n"].clone());
+    let says = move |mut a: Value| { a["n"] = n; to.send(Message::text(a.to_string())) };
     match t {
         "answer" => crate::consent::answer(id, v["n"].as_i64().unwrap_or(-1)),
-        "work" => p.send(Message::text(json!({ "t": "work", "work": crate::works::one(id) }).to_string())),
-        "script" => { let p = p.clone(); crate::scripts::ui(&v, move |a| p.send(Message::text(a.to_string()))) }
+        "work" => says(json!({ "t": "work", "work": crate::works::one(id) })),
+        "script" => crate::scripts::ui(&v, says),
+        // Machines are asked for it.
+        "agents" => _ = thread::spawn(move || says(crate::api::agents(v["tab"].as_str().unwrap_or("")))),
         _ => _ = crate::works::stop(id),
     }
     true

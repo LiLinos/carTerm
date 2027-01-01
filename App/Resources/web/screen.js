@@ -451,10 +451,17 @@ export class Screen {
 
   // A line that was folded or wrapped is copied as one line, without the indent it has here.
   copy(e) {
+    const out = this.selected(true);
+    if (!out) return;
+    e.clipboardData.setData('text/plain', out);
+    e.preventDefault();
+  }
+  // several: only where it is of more than one row, '' else.
+  selected(several) {
     const s = getSelection();
-    if (!s.rangeCount) return;
+    if (!s.rangeCount) return '';
     const all = s.getRangeAt(0), rows = [...this.sheet.querySelectorAll('.row')].filter(r => all.intersectsNode(r));
-    if (rows.length < 2) return;
+    if (rows.length < 2) return several ? '' : String(s);
     let out = '';
     rows.forEach((r, i) => {
       const part = document.createRange();
@@ -463,8 +470,7 @@ export class Screen {
       if (r.contains(all.endContainer)) part.setEnd(all.endContainer, all.endOffset);
       out += i && !r.goesOn ? '\n' + part : i ? String(part).slice(r.indent) : part;
     });
-    e.clipboardData.setData('text/plain', out.replaceAll('\uFE0E', ''));
-    e.preventDefault();
+    return out.replaceAll('\uFE0E', '');
   }
 
   // For each row its web addresses, and the files it names.

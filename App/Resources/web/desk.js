@@ -34,6 +34,8 @@ export class Desk {
     this.status = el('span', 'status');
     // Beside the list's own while that is shut.
     this.gear = el('button', 'gear', page.icons.gear()); this.gear.onclick = () => page.settings();
+    // The commands of scripts, where there are any.
+    this.scripts = el('button', 'gear', page.icons.scripts()); this.scripts.onclick = () => page.scripts.open(this.scripts);
     this.zone = el('div', 'zone'); this.zone.hidden = true;
     host.append(this.zone);
     this.load(stage);
@@ -277,6 +279,8 @@ export class Desk {
     this.host.classList.toggle('several', all.length > 1);
     for (const c of [this.corner, this.shut]) c.title = c.ariaLabel = W.list + ' (Ctrl+Shift+B)';
     this.gear.title = this.gear.ariaLabel = W.sheet.settings;
+    this.scripts.title = this.scripts.ariaLabel = W.agent.scripts;
+    const runs = this.page.scripts.any();
     // Somebody waits for an answer in a tab that is not on the screen.
     this.corner.classList.toggle('waits', tabs.some(t => t.state === 'blocked' && !all.some(a => a.on === t.id)));
     for (const a of all) {
@@ -289,13 +293,13 @@ export class Desk {
       const known = a.leaves, was = known.get(a.on)?.classList.contains('on');
       a.leaves = new Map(l.map(t => { const s = JSON.stringify([t, W.close]), e = known.get(t.id); if (e?.sign === s) return [t.id, e]; const n = this.leaf(a, t); n.sign = s; return [t.id, n]; }));
       for (const [id, e] of a.leaves) e.classList.toggle('on', id === a.on);
-      const sign = [...a.leaves.keys(), left, right, W.add].join();
+      const sign = [...a.leaves.keys(), left, right, runs, W.add].join();
       if (sign !== a.sign) {
         a.sign = sign;
         const plus = el('button', 'plus', this.page.icons.plus());
         a.row = el('div', 'leaves');
         plus.title = plus.ariaLabel = W.add; plus.onclick = () => { this.focus(a); this.page.add(); };
-        a.strip.replaceChildren(...(left ? [this.corner] : []), a.row, plus, el('div', 'free'), ...(right ? [this.status, this.gear] : []));
+        a.strip.replaceChildren(...(left ? [this.corner] : []), a.row, plus, el('div', 'free'), ...(right ? [this.status, ...(runs ? [this.scripts] : []), this.gear] : []));
       }
       const now = [...a.leaves.values()];
       if (now.length !== a.row.children.length || now.some((e, i) => a.row.children[i] !== e)) a.row.replaceChildren(...now);

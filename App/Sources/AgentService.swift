@@ -170,7 +170,7 @@ final class AgentService {
             let s = try tab(a)
             if let w = window(of: s) { w.close(s) } else { DeviceTabs.shared.close(s) }
         case "notify":
-            let s = try? tab(a), title = a["title"]?.string ?? ""
+            let s = try? tab(a), title = a["script"]?.string.map { L("脚本命令“\($0)”出错") } ?? a["title"]?.string ?? ""
             NotificationPresenter.shared.post(title: title.isEmpty ? s?.plainTitle ?? "carTerm" : title, body: a["text"]?.string ?? "", session: s?.id)
             s?.markAttention()
         case "hosts": return .array(await machines())
@@ -553,7 +553,7 @@ final class Asks {
         #endif
         let a = NSAlert(), answers = q.answers
         a.messageText = q.text
-        a.informativeText = [q.from.isEmpty ? nil : L("来自标签页“\(q.from)”"), q.red ? L("这台机器标记为红色（生产机）。") : nil].compactMap { $0 }.joined(separator: "\n")
+        a.informativeText = [q.kind == "ask" && !q.by.isEmpty ? q.by : nil, q.from.isEmpty ? nil : L("来自标签页“\(q.from)”"), q.red ? L("这台机器标记为红色（生产机）。") : nil].compactMap { $0 }.joined(separator: "\n")
         if !q.detail.isEmpty {
             let scroll = NSTextView.scrollableTextView()
             guard let text = scroll.documentView as? NSTextView else { return }
