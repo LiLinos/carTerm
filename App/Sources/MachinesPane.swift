@@ -9,6 +9,10 @@ final class MachinesPane: NSViewController, NSTableViewDataSource, NSTableViewDe
     private let list = NSTableView(), place = NSView()
     private let remove = NSButton(title: "−", target: nil, action: nil)
     private var keys: [String] = []
+    /// One that is not in the list of machines, opened from its tab: here while it is shown.
+    private var guest: String?
+    /// The table looks for a row to select by itself as it is filled anew: that is no click.
+    private var isListing = false
     private var form: MachineForm?
     private var observers: [NSObjectProtocol] = []
     private var window: NSWindow? { view.window }
@@ -51,12 +55,20 @@ final class MachinesPane: NSViewController, NSTableViewDataSource, NSTableViewDe
     /// The list as it is now, and the form with it, unless something is being written there.
     private func reload() {
         let now = form?.key
-        keys = Machines.keys
-        list.reloadData()
+        if now != guest { guest = nil }
+        relist()
         if let now, keys.contains(now) {
             mark(now)
             if form?.isOld == true, form?.isDirty == false { open(now, form?.shown) }
         } else { open(keys.first ?? Machines.mac, nil) }
+    }
+    private func relist() {
+        let all = Machines.keys
+        keys = all + [guest].compactMap { $0 }.filter { !all.contains($0) }
+        isListing = true
+        list.reloadData()
+        if let now = form?.key { mark(now) }
+        isListing = false
     }
     private func mark(_ key: String) {
         if let i = keys.firstIndex(of: key), list.selectedRow != i { list.selectRowIndexes([i], byExtendingSelection: false); list.scrollRowToVisible(i) }
@@ -66,8 +78,12 @@ final class MachinesPane: NSViewController, NSTableViewDataSource, NSTableViewDe
     /// With what is unsaved settled first.
     func show(_ key: String, page: MachineForm.Page? = nil) {
         _ = view
-        guard keys.contains(key) else { return }
-        leave { [weak self] in self?.open(key, page); self?.focus() }
+        leave { [weak self] in
+            guard let self else { return }
+            if !keys.contains(key) { guest = key; relist() }
+            open(key, page)
+            focus()
+        }
     }
     private func open(_ key: String, _ page: MachineForm.Page?) {
         form?.view.removeFromSuperview()
@@ -87,8 +103,7 @@ final class MachinesPane: NSViewController, NSTableViewDataSource, NSTableViewDe
         f.begin(page, focus: false)
     }
     private func reloadAfter(_ name: String, _ page: MachineForm.Page?) {
-        keys = Machines.keys
-        list.reloadData()
+        relist()
         open(keys.contains(name) ? name : keys.first ?? Machines.mac, page)
     }
     private func focus() { window?.makeFirstResponder(list) }
@@ -139,19 +154,20 @@ final class MachinesPane: NSViewController, NSTableViewDataSource, NSTableViewDe
     func numberOfRows(in tableView: NSTableView) -> Int { keys.count }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? { SettingsCell(keys[row]) }
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        guard form?.isDirty == true, keys[row] != form?.key else { return true }
+        guard !isListing, form?.isDirty == true, keys[row] != form?.key else { return true }
         let key = keys[row]
         DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.show(key) } }
         return false
     }
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard keys.indices.contains(list.selectedRow), keys[list.selectedRow] != form?.key else { return }
+        guard !isListing, keys.indices.contains(list.selectedRow), keys[list.selectedRow] != form?.key else { return }
         open(keys[list.selectedRow], form?.shown)
     }
 
     #if DEBUG
     var formForTests: MachineForm? { form }
     var keysForTests: [String] { keys }
+    var rowForTests: String { keys.indices.contains(list.selectedRow) ? keys[list.selectedRow] : "-" }
     #endif
 }
 

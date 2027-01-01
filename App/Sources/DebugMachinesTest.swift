@@ -99,6 +99,24 @@ extension DebugDesignTests {
             }
         }
 
+        // One that is not in the list (`user@host` typed into the palette): its tab opens its settings.
+        if let p = (NSApp.delegate as? AppDelegate)?.preferencesForTests?.machines {
+            let listed = p.keysForTests
+            MachineSettings.present("root@10.9.8.7"); await pause(0.4)
+            log("not in the list: settings of \(p.formForTests?.key ?? "-"), listed besides \(p.keysForTests.filter { !listed.contains($0) })")
+            MachineSettings.present("gpu-box")
+            NotificationCenter.default.post(name: AppContext.profilesDidChange, object: nil); await pause(0.3)
+            log("  then \(p.formForTests?.key ?? "-"), besides \(p.keysForTests.filter { !listed.contains($0) })")
+            // Changed while the list is filled anew, then saved: no question, and no other machine.
+            MachineSettings.present("debian_NAS"); await pause(0.3)
+            p.formForTests?.setFieldsForTests(host: "someone@192.168.1.20")
+            NotificationCenter.default.post(name: Hub.didChange, object: nil); await pause(0.3)
+            log("  being changed: \(p.formForTests?.key ?? "-") \(p.formForTests?.stateForTests ?? "-"), row \(p.rowForTests), asks \(p.view.window?.attachedSheet != nil)")
+            p.formForTests?.pressOKForTests(); await pause(0.4)
+            log("  saved: \(p.formForTests?.key ?? "-") \(p.formForTests?.stateForTests ?? "-"), row \(p.rowForTests), asks \(p.view.window?.attachedSheet != nil)")
+            MachineSettings.endForTests()
+        }
+
         // What the settings of this Mac do: its colours, and what a new tab runs.
         var mac = store.hostSettings(for: Machines.mac)
         (mac.themeID, mac.remoteCommand) = ("carterm-light", "/bin/sh -c 'echo started so 2026-12-30 /usr/lib; exec env PS1=\"%~ %% \" /bin/zsh -f'")
