@@ -1,6 +1,6 @@
 # S11：独立的 Linux 发行版的实验
 
-日期：2026-12-30。方案见技术方案 §23.12。**状态：前三项完成，都可行；第四项（WSL2）要一台 Windows，没做。**
+日期：2026-12-30。方案见技术方案 §23.12。**状态：前三项完成，都可行；第四项（WSL2）要一台 Windows，当时没做，后来在作者的 Windows 上做了（`docs/milestones/M16-report.md`）。**
 
 在哪里试的：一台一次性的 Debian 13（ARM64，systemd 257，OpenSSH 10.0），用 macOS 自带的虚拟化框架在临时目录里跑，镜像来自 cloud.debian.org 并核对过校验和。作者的机器和 debian_NAS 上什么都没有装、没有改。
 

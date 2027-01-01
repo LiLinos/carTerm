@@ -1,6 +1,6 @@
 # S10：后台在真实的 Linux 上
 
-日期：2026-12-30。编译在 Apple M4（macOS 27.3，Rust 1.101.0，Zig 0.17.1），运行在作者的 debian_NAS（Debian 13，内核 6.12，x86-64，N100 上的虚拟机，3 核 4 GB），经 Tailscale 连接。**状态：完成，可行；做法见技术方案 §23.7，等作者确认后开始做。**
+日期：2026-12-30。编译在 Apple M4（macOS 27.3，Rust 1.101.0，Zig 0.17.1），运行在作者的 debian_NAS（Debian 13，内核 6.12，x86-64，N100 上的虚拟机，3 核 4 GB），经 Tailscale 连接。**状态：完成，可行；做法见技术方案 §23.7；已按它做完（`docs/milestones/M12-report.md`）。**
 
 ## 要回答的问题
 
