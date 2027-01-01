@@ -70,6 +70,13 @@ extension DebugDesignTests {
                     for _ in 0..<150 where Hub.shared.names.first != t.value { await pause(0.1) }
                 }
                 answer = Hub.shared.names.first ?? "-"
+            // linked: the services of the network as this Mac lists them, and the rows of its machines.
+            case "linked":
+                let l = Linked.shared
+                answer = "services \(l.net?.services.map(\.name) ?? []), not used here \(l.others.map(\.name)), single \(l.isSingle), devices \(l.everyDevice.map(\.name)); cells \(c.sessionsForTests.cellsForTests.prefix(8).joined(separator: " | "))"
+            // expel <name>: a service that this Mac does not use is removed from here (§23.14).
+            case "expel":
+                if let m = Linked.shared.others.first(where: { $0.name == f[1] }) { answer = await Linked.shared.takeOut(m, along: true) ?? "done" } else { answer = "no such service" }
             // address <name> <where>: a machine joined by the address of its page (§23.13); then `server`.
             case "address": AppContext.shared.settings.saveHost(SavedHost(name: f[1], hostName: f[2], service: "x"))
             case "server":

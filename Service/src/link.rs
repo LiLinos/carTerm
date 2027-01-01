@@ -459,10 +459,22 @@ impl Link {
         let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
         self.add(Entry { what: "add".into(), key: key.into(), service, id: id.into(), name, ..Entry::default() })
     }
-    /// Takes a member away, for good. `keep`: of those it has let in, the ones that stay.
-    pub fn remove(&self, key: &str, keep: Vec<String>) -> io::Result<()> {
+    /// Takes a member away, for good. `keep`: of the devices that it has let in, the ones that
+    /// stay. The services that it has let in stay whatever is asked, this one among them: who
+    /// takes one service away has said nothing of the others, and a network would lose every
+    /// one that came by it (§23.14).
+    pub fn remove(&self, key: &str, mut keep: Vec<String>) -> io::Result<()> {
         if !is_key(key) || self.standing() != Standing::Member {
             return Err(io::ErrorKind::InvalidInput.into());
+        }
+        {
+            let s = self.state.lock().unwrap();
+            let now = s.list.members().members;
+            for r in s.list.all() {
+                if let Record::Add { key: k, service: true, by } = r && by == key && now.contains(k) && !keep.contains(k) {
+                    keep.push(k.clone());
+                }
+            }
         }
         self.add(Entry { what: "remove".into(), key: key.into(), keep, ..Entry::default() })
     }
@@ -749,6 +761,51 @@ mod tests {
             e.take(d.all());
         }
         assert_eq!((said(&d, first), said(&e, first), said(&d, second), said(&e, second)), ("circle #5b8def".to_string(), "circle #5b8def".to_string(), "square #5b8def".to_string(), "square #5b8def".to_string()));
+    }
+
+    /// The services that one has let in stay when it is taken away (§23.14), also the one that
+    /// takes it away; its devices go with it unless they are kept.
+    #[test]
+    fn the_services_that_one_let_in_stay_when_it_is_taken_away() {
+        let ((a, _da), (b, _db), (c, _dc)) = (one("nas"), one("mac"), one("pc"));
+        let (ka, kb, kc) = (a.key().unwrap(), b.key().unwrap(), c.key().unwrap());
+        let names = |l: &Link| {
+            let mut n: Vec<_> = l.members().iter().map(|m| m.name.clone()).collect();
+            n.sort();
+            n.join(" ")
+        };
+        // nas is the first one: a page of it lets mac and pc in, and it pairs a phone.
+        a.found().unwrap();
+        a.admit(&kb, true, &b.who().unwrap().0, "mac").unwrap();
+        b.join(a.all()).unwrap();
+        a.admit(&kc, true, &c.who().unwrap().0, "pc").unwrap();
+        c.join(a.all()).unwrap();
+        a.admit(PHONE, false, &sys::uuid(), "phone").unwrap();
+        for l in [&b, &c] {
+            l.take(a.all());
+            assert_eq!(names(l), "mac nas pc phone");
+        }
+        // mac takes nas away and keeps none of its devices.
+        b.remove(&ka, vec![]).unwrap();
+        assert_eq!((b.standing(), names(&b)), (Standing::Member, "mac pc".to_string()));
+        let kept: Vec<_> = b.all().into_iter().filter(|e| e.what == "remove").flat_map(|e| e.keep).collect();
+        assert!(kept.contains(&kb) && kept.contains(&kc) && !kept.iter().any(|k| k == PHONE), "{kept:?}");
+        // pc hears it from mac and is in as before; nas hears it and is by itself.
+        c.take(b.all());
+        assert_eq!((c.standing(), names(&c)), (Standing::Member, "mac pc".to_string()));
+        a.take(b.all());
+        assert_eq!(a.standing(), Standing::Alone);
+        // One that the asker keeps is kept as well, and named once.
+        let ((d, _dd), (e, _de)) = (one("one"), one("two"));
+        let (kd, ke) = (d.key().unwrap(), e.key().unwrap());
+        d.found().unwrap();
+        d.admit(&ke, true, &e.who().unwrap().0, "two").unwrap();
+        e.join(d.all()).unwrap();
+        d.admit(PHONE, false, &sys::uuid(), "phone").unwrap();
+        e.take(d.all());
+        e.remove(&kd, vec![PHONE.into(), ke.clone()]).unwrap();
+        assert_eq!((e.standing(), names(&e)), (Standing::Member, "phone two".to_string()));
+        assert_eq!(e.all().into_iter().filter(|x| x.what == "remove").map(|x| x.keep.len()).collect::<Vec<_>>(), [2]);
     }
 
     #[test]
