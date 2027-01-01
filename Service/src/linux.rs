@@ -8,6 +8,7 @@ use std::mem::{size_of, zeroed};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// To that name's program over TLS, for a line to another service (§23.14): the system's own
 /// `openssl` as a pipe, which checks the certificate and the name. We bring no TLS along (§2).
@@ -156,11 +157,21 @@ pub fn children(pid: i32) -> Vec<i32> {
     let threads = fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten();
     threads.filter_map(|t| fs::read_to_string(t.path().join("children")).ok()).flat_map(|s| s.split_whitespace().filter_map(|n| n.parse().ok()).collect::<Vec<_>>()).collect()
 }
+/// One of the numbers in its `stat`, counted from after its name: that, in brackets, may have
+/// anything in it.
+fn number(pid: i32, n: usize) -> Option<u64> {
+    String::from_utf8_lossy(&of(pid, "stat")?).rsplit_once(") ")?.1.split(' ').nth(n)?.parse().ok()
+}
+/// When it began.
+pub fn since(pid: i32) -> Option<SystemTime> {
+    let boot: u64 = fs::read_to_string("/proc/stat").ok()?.lines().find_map(|l| l.strip_prefix("btime "))?.trim().parse().ok()?;
+    // SAFETY: plain call.
+    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+    Some(UNIX_EPOCH + Duration::from_secs(boot + number(pid, 19)? / ticks))
+}
 /// The terminal it belongs to.
 pub fn tty(pid: i32) -> Option<String> {
-    let s = String::from_utf8_lossy(&of(pid, "stat")?).into_owned();
-    // Its name, in brackets, may have anything in it.
-    let n: u32 = s.rsplit_once(") ")?.1.split(' ').nth(4)?.parse().ok()?;
+    let n = u32::try_from(number(pid, 4)?).ok()?;
     let (major, minor) = (n >> 8 & 0xfff, n & 0xff | n >> 12 & 0xfff00);
     (136..144).contains(&major).then(|| format!("/dev/pts/{}", (major - 136) << 20 | minor))
 }

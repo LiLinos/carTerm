@@ -901,15 +901,20 @@ impl Away {
     /// (`TabPast` in the app). None: there was no answer, and the page asks again.
     fn past_there(&self, t: &Tab, a: &Value) -> Option<Value> {
         let place = |s: String, k: &str| s.replace(&format!("@{k}@"), &a[k].as_i64().map_or(-1, |n| n.max(0)).to_string());
-        let (status, found) = self.there(t, &["before", "after", "seen", "have"].into_iter().fold(own::built().past.clone(), place))?;
+        let not = a["not"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| said::is_session(s)).collect::<Vec<_>>().join(" ");
+        let script = own::built().past.replace("@not@", &not);
+        let (status, found) = self.there(t, &["before", "after", "seen", "have"].into_iter().fold(script, place))?;
         let mut v = match status {
             255 => return None,
             0 => match Rows::there(&found) {
                 Some(r) => json!({ "rows": r }),
                 None => {
-                    let (id, p) = said::there(&found)?;
+                    let (id, maybe, p) = said::there(&found)?;
                     let mut v = serde_json::to_value(p).expect("plain values");
                     v["id"] = id.into();
+                    if maybe {
+                        v["maybe"] = true.into();
+                    }
                     v
                 }
             },

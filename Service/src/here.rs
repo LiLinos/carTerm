@@ -30,6 +30,7 @@ struct Asked {
     after: Option<i64>,
     seen: Option<i64>,
     have: Option<i64>,
+    not: Vec<String>,
 }
 /// Where a terminal was tapped, with the rows around it.
 #[derive(Deserialize)]
@@ -107,14 +108,17 @@ fn tapped(at: &Place, tmux: impl Fn() -> Option<Tmux>, own: impl Fn() -> Option<
     })
 }
 
-/// Of Claude Code what was said, else what tmux has above its screen.
+/// Of Claude Code and Pi what was said, else what tmux has above its screen.
 fn past(a: &Asked, front: Option<&Process>, tmux: impl Fn() -> Option<Tmux>) -> Value {
     let Some(front) = front else { return json!({}) };
     let tmux = tmux();
-    if let Some(c) = Conversation::below(front.pid).or_else(|| Conversation::below(tmux.as_ref()?.process()?)) {
+    if let Some(c) = Conversation::below(front.pid, &a.not).or_else(|| Conversation::below(tmux.as_ref()?.process()?, &a.not)) {
         let p = c.read(a.before, a.after);
         let mut v = p.map_or(json!({}), |p| serde_json::to_value(p).expect("plain values"));
         v["id"] = c.id.into();
+        if c.maybe {
+            v["maybe"] = true.into();
+        }
         return v;
     }
     tmux.and_then(|t| t.rows(a.seen, a.have)).map_or(json!({}), |r| json!({ "rows": r }))

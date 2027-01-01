@@ -7,35 +7,39 @@ import TerminalEngine
 import WebRemote
 
 /// What a device shows above a tab's full-screen program (technical-design.md §21.13): of Claude
-/// Code a part of what was said; of anything else in tmux, rows that have gone off its top.
+/// Code and Pi a part of what was said; of anything else in tmux, rows that have gone off its top.
 @MainActor
 enum TabPast {
-    case said(String, Conversation.Piece?), rows(TmuxRows), nothing
+    case said(String, maybe: Bool, Conversation.Piece?), rows(TmuxRows), nothing
     /// As the service of a machine without ssh has answered.
     case given([String: JSONValue])
 
     /// On this Mac, of the program with that number and those below it.
     static func here(_ pid: Int32, _ p: PastPlace) async -> TabPast {
-        if let c = await conversation(pid) { return await said(c, p) }
+        if let c = await conversation(pid, p) { return await said(c, p) }
         guard let t = TerminalSurface.tmuxClient(from: pid) else { return .nothing }
         let script = TmuxRows.here(client: t.pid, command: [t.executable] + TmuxClientPanes.socket(of: t.args), p)
         return TmuxRows(await TimedProcess.run("/bin/sh", ["-c", script], timeout: 3).stdout).map { .rows($0) } ?? .nothing
     }
     static func said(_ c: Conversation, _ p: PastPlace) async -> TabPast {
-        .said(c.id, await Task.detached { c.read(before: p.before, after: p.after) }.value)
+        .said(c.id, maybe: c.maybe, await Task.detached { c.read(before: p.before, after: p.after) }.value)
     }
 
-    static func below(_ pid: Int32) -> Conversation? {
+    static func below(_ pid: Int32, _ p: PastPlace) -> Conversation? {
         TerminalSurface.first(from: pid) { pid in
-            let own = TerminalSurface.environment(of: pid, "CLAUDE_CONFIG_DIR").map { URL(fileURLWithPath: $0) }
-            return Conversation.of(pid, config: own ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"))
+            @MainActor func folder(_ name: String, _ own: String) -> URL {
+                TerminalSurface.environment(of: pid, name).map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(own)
+            }
+            if let c = Conversation.of(pid, config: folder("CLAUDE_CONFIG_DIR", ".claude")) { return c }
+            guard AgentPrograms.isPi(TerminalSurface.arguments(of: pid)), let place = TerminalSurface.directory(of: pid), let since = TerminalSurface.since(pid) else { return nil }
+            return Conversation.ofPi(config: folder("PI_CODING_AGENT_DIR", ".pi/agent"), place: place, since: since, not: p.not)
         }
     }
-    private static func conversation(_ pid: Int32) async -> Conversation? {
-        if let c = below(pid) { return c }
+    private static func conversation(_ pid: Int32, _ p: PastPlace) async -> Conversation? {
+        if let c = below(pid, p) { return c }
         guard let t = TerminalSurface.tmuxClient(from: pid) else { return nil }
         let r = await TimedProcess.run(t.executable, TmuxClientPanes.processes(client: t.args), timeout: 2)
-        return TmuxClientPanes.process(in: r.stdout, client: t.pid).flatMap(below)
+        return TmuxClientPanes.process(in: r.stdout, client: t.pid).flatMap { below($0, p) }
     }
 
     /// For a host, first the one, then the other. `find` calls `front <process> [<pane>]`.
@@ -47,12 +51,12 @@ enum TabPast {
     static func there(_ status: Int32, _ output: String, timedOut: Bool) -> TabPast? {
         if status == 255 || timedOut { return nil }
         guard status == 0 else { return .nothing }
-        return TmuxRows(output).map { .rows($0) } ?? Conversation.there(output).map { .said($0.id, $0.piece) }
+        return TmuxRows(output).map { .rows($0) } ?? Conversation.there(output).map { .said($0.id, maybe: $0.maybe, $0.piece) }
     }
 
     func reply(_ n: Int) -> WebReply {
         switch self {
-        case .said(let id, let p): .past(n, id, p)
+        case .said(let id, let maybe, let p): .past(n, id, maybe: maybe, p)
         case .rows(let r): .rows(n, r)
         case .nothing: .past(n, nil, nil)
         case .given(let a): .answer("past", n, a)
@@ -97,8 +101,8 @@ enum PageHelper {
         alarm(15)
         guard let q = try? JSONDecoder().decode(Question.self, from: FileHandle.standardInput.readDataToEndOfFile()), let r = WebRequest(q.said) else { return }
         switch r {
-        case .past(let n, _, let before, let after, let seen, let have):
-            if let p = await past(q, .init(before: before, after: after, seen: seen, have: have)) { FileHandle.standardOutput.write(p.reply(n).json) }
+        case .past(let n, _, let place):
+            if let p = await past(q, place) { FileHandle.standardOutput.write(p.reply(n).json) }
         case .folder(let n, let id, let was, _, let path, let tag):
             let asks = id != nil && was == nil, place = id == nil ? nil : await place(q)
             var r = WebFolder(n, host: q.host)

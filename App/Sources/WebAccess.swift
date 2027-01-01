@@ -605,11 +605,11 @@ final class WebViewer {
                 await t.leaveTmux()
                 WebAccess.shared.hasLeftTmux(t)
             }
-        case .past(let n, let id, let before, let after, let seen, let have):
+        case .past(let n, let id, let place):
             guard let t = tab(id) else { return }
             Task {
                 // No answer from a server: the page asks again.
-                if let p = await t.past(.init(before: before, after: after, seen: seen, have: have)) { peer.send(p.reply(n)) }
+                if let p = await t.past(place) { peer.send(p.reply(n)) }
             }
         case .reconnect(let id): if let t = tab(id), t.canReconnect, !WebAccess.shared.isReadOnly(t) { t.reconnect() }
         // Files (§22.11).

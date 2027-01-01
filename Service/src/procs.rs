@@ -323,7 +323,7 @@ fn script(words: &[String]) -> Option<String> {
     None
 }
 
-const AGENTS: &str = " claude codex gemini opencode aider goose amp crush droid auggie copilot cursor-agent qwen kimi kiro-cli grok agy openhands ";
+const AGENTS: &str = " claude codex gemini opencode aider goose amp crush droid auggie copilot cursor-agent qwen kimi kiro-cli grok agy openhands pi pi-coding-agent ";
 fn is_agent_name(s: &str) -> bool {
     let mut n = normal(s);
     for end in [".js", ".mjs", ".py", "-code", "-cli"] {
@@ -344,6 +344,10 @@ impl Process {
         }
         let Some(s) = self.args.iter().skip(1).find(|a| !a.starts_with('-')) else { return false };
         is_agent_name(s) || s.contains("node_modules/") && s.rsplit('/').skip(1).any(is_agent_name)
+    }
+    /// It names itself so, and hides what it was started with.
+    pub fn is_pi(&self) -> bool {
+        self.args.first().is_some_and(|a| normal(a) == "pi") || self.args.iter().any(|a| a.replace('\\', "/").contains("/pi-coding-agent/"))
     }
     /// A full-screen program of running text: its lines may be folded (§21.4).
     pub fn writes_text(&self) -> bool {
@@ -369,6 +373,7 @@ mod tests {
         }
         assert!(p("2.1.358", "claude --resume").is_agent() && p("node", "node /opt/homebrew/bin/codex").is_agent());
         assert!(p("node", "node /x/node_modules/@google/gemini-cli/dist/index.js").is_agent() && !p("node", "node server.js").is_agent());
+        assert!(p("node", "pi").is_agent() && p("node", "pi").is_pi() && p("node", r"node C:\x\node_modules\@earendil-works\pi-coding-agent\dist\cli.js").is_pi() && !p("node", "node pi.js").is_pi());
         assert!(p("less", "less x").writes_text() && !p("vim", "vim x").writes_text());
         assert!(is_shell("-zsh") && is_shell("login") && !is_shell("vim"));
     }

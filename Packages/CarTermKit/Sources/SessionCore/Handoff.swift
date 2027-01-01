@@ -165,7 +165,7 @@ public enum RunningText {
 public enum AgentPrograms {
     static let names: Set<String> = [
         "claude", "codex", "gemini", "opencode", "aider", "goose", "amp", "crush", "droid", "auggie", "copilot",
-        "cursor-agent", "qwen", "kimi", "kiro-cli", "grok", "agy", "openhands",
+        "cursor-agent", "qwen", "kimi", "kiro-cli", "grok", "agy", "openhands", "pi", "pi-coding-agent",
     ]
 
     /// `args`: its command line, which tells `node /opt/homebrew/bin/codex` from other scripts,
@@ -177,6 +177,11 @@ public enum AgentPrograms {
         // The script it runs: its name, or the package it is in (…/@google/gemini-cli/dist/index.js).
         guard let script = args.dropFirst().first(where: { !$0.hasPrefix("-") }) else { return false }
         return isName(script) || script.split(separator: "/").dropLast().contains { isName(String($0)) } && script.contains("node_modules/")
+    }
+
+    /// It names itself so, and hides what it was started with.
+    public static func isPi(_ args: [String]) -> Bool {
+        args.first.map(WorkActivity.normalize) == "pi" || args.contains { $0.contains("/pi-coding-agent/") }
     }
 
     /// `claude-code` and `gemini-cli` are what some call themselves.

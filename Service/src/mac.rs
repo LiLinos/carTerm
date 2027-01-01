@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::process::Command;
 use std::ptr::null_mut;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 unsafe extern "C" {
     fn CC_SHA1(p: *const c_void, n: u32, out: *mut u8) -> *mut u8;
@@ -218,18 +218,25 @@ pub fn copy_attributes(from: &CStr, to: &CStr) -> bool {
     }
 }
 
-/// The terminal it belongs to.
-pub fn tty(pid: i32) -> Option<String> {
-    // SAFETY: as above; the name is the library's.
+fn about(pid: i32) -> Option<libc::proc_bsdinfo> {
+    // SAFETY: a zeroed structure that is filled in, as large as is said.
     unsafe {
         let mut i: libc::proc_bsdinfo = zeroed();
         let size = size_of::<libc::proc_bsdinfo>() as c_int;
-        if libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut i).cast(), size) != size {
-            return None;
-        }
-        let n = devname(i.e_tdev as libc::dev_t, libc::S_IFCHR);
+        (libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut i).cast(), size) == size).then_some(i)
+    }
+}
+/// The terminal it belongs to.
+pub fn tty(pid: i32) -> Option<String> {
+    // SAFETY: plain call; the name is the library's.
+    unsafe {
+        let n = devname(about(pid)?.e_tdev as libc::dev_t, libc::S_IFCHR);
         (!n.is_null()).then(|| format!("/dev/{}", CStr::from_ptr(n).to_string_lossy()))
     }
+}
+/// When it began.
+pub fn since(pid: i32) -> Option<SystemTime> {
+    about(pid).map(|i| UNIX_EPOCH + Duration::new(i.pbi_start_tvsec, i.pbi_start_tvusec as u32 * 1000))
 }
 
 #[link(name = "icucore")]

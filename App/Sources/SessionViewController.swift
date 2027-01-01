@@ -1239,6 +1239,7 @@ final class SessionViewController: NSViewController {
     private func passed(_ what: String, _ p: PastPlace = .init(), to page: ServicePage) async -> [String: JSONValue]? {
         var a: [String: JSONValue] = ["t": .string(what), "n": .number(0), "tab": .string(id.uuidString)]
         for (k, n) in [("before", p.before), ("after", p.after), ("seen", p.seen), ("have", p.have)] { a[k] = n.map { .number(Double($0)) } }
+        if !p.not.isEmpty { a["not"] = .array(p.not.map { .string($0) }) }
         let i = page.at(["passed", String(decoding: (try? JSONEncoder().encode(a)) ?? Data(), as: UTF8.self)])
         let r = await TimedProcess.run(i.executable, i.arguments, timeout: 8)
         return r.status == 0 ? try? JSONDecoder().decode([String: JSONValue].self, from: Data(r.stdout.utf8)) : nil
@@ -1250,7 +1251,7 @@ final class SessionViewController: NSViewController {
         if let pane = tmuxWindow != nil ? tmuxActive : nil { return await pane.past(p) }
         guard isRunning else { return .nothing }
         guard let target else {
-            if isTmux, let c = tmuxPID.flatMap(TabPast.below) { return await TabPast.said(c, p) }
+            if isTmux, let c = tmuxPID.flatMap({ TabPast.below($0, p) }) { return await TabPast.said(c, p) }
             guard !isTmux, let front = surface?.foregroundProcess?.pid else { return .nothing }
             return await TabPast.here(front, p)
         }

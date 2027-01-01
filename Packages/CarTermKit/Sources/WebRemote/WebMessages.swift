@@ -32,7 +32,7 @@ public enum WebRequest: Equatable, Sendable {
     /// What was said in the tab's Claude Code (§21.13): the latest, or what comes before or after a
     /// place. `n` is answered.
     /// seen, have: of the rows that tmux keeps, how many there were, and how many are here (§21.13).
-    case past(n: Int, tab: UUID, before: Int?, after: Int?, seen: Int?, have: Int?)
+    case past(n: Int, tab: UUID, PastPlace)
     /// Files (§22.11). A folder: of a host, nil: this Mac; or, with `tab` and no `was`, where that
     /// tab is now. With `was` the answer only says so. `tag`: of what the page has.
     case folder(n: Int, tab: UUID?, was: String?, host: String?, path: String?, tag: String?)
@@ -113,7 +113,7 @@ public enum WebRequest: Equatable, Sendable {
     private struct Raw: Decodable {
         var t: String
         var stream: UInt8?, tab: String?, lines: Int?, n: Int?
-        var beside: Bool?, marks: Bool?, before: Int?, after: Int?, seen: Int?, have: Int?
+        var beside: Bool?, marks: Bool?, before: Int?, after: Int?, seen: Int?, have: Int?, not: [String]?
         var cols: Int?, rows: Int?, col: Int?, row: Int?
         var text: String?, enter: Bool?, key: String?, host: String?, like: String?, name: String?, at: Place?
         var path: String?, tag: String?, was: String?, from: From?, until: Int?, line: Int?, page: Int?, crlf: Bool?, over: Bool?, its: Taken?
@@ -166,7 +166,7 @@ public enum WebRequest: Equatable, Sendable {
             self = .take(n: n, tab: id, from: from, its: r.its ?? .init(), grid: .init(r.cols, r.rows))
         case "past":
             guard let id, let n = r.n else { return nil }
-            self = .past(n: n, tab: id, before: r.before, after: r.after, seen: r.seen, have: r.have)
+            self = .past(n: n, tab: id, .init(before: r.before, after: r.after, seen: r.seen, have: r.have, not: r.not ?? []))
         case "folder":
             guard let n = r.n, Self.isPath(r.path) else { return nil }
             self = .folder(n: n, tab: id, was: r.was, host: r.host, path: r.path, tag: r.tag)
@@ -378,8 +378,9 @@ public enum WebReply: Sendable {
     case typed(Int, Bool)
     /// Look at this tab: it was asked for, or has taken the place of the one in `stream`.
     case opened(UUID, stream: UInt8? = nil)
-    /// The session's name and the part asked for; nil: no Claude Code there.
-    case past(Int, String?, Conversation.Piece?)
+    /// The session's name, whether it may be another one, and the part asked for; nil: neither
+    /// Claude Code nor Pi there.
+    case past(Int, String?, maybe: Bool = false, Conversation.Piece?)
     /// Instead of that, what tmux keeps of the tab's pane.
     case rows(Int, TmuxRows)
     case folder(WebFolder)
@@ -396,7 +397,7 @@ public enum WebReply: Sendable {
     private struct Typed: Encodable { var t = "typed", n: Int, ok: Bool }
     private struct Opened: Encodable { var t = "opened", tab: String, stream: UInt8? }
     private struct Rows: Encodable { var t = "past", n: Int, rows: TmuxRows }
-    private struct Past: Encodable { var t = "past", n: Int, id: String?, from: Int?, to: Int?, items: [Conversation.Item]? }
+    private struct Past: Encodable { var t = "past", n: Int, id: String?, maybe: Bool?, from: Int?, to: Int?, items: [Conversation.Item]? }
 
     public var json: Data {
         let e = JSONEncoder()
@@ -416,7 +417,7 @@ public enum WebReply: Sendable {
         case .saved(let s): d = try? e.encode(s)
         case .said(let s): d = try? e.encode(s)
         case .answer(let what, let n, let a): d = try? e.encode(a.merging(["t": .string(what), "n": .number(Double(n))]) { _, b in b })
-        case .past(let n, let id, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, from: p?.from, to: p?.to, items: p?.items))
+        case .past(let n, let id, let maybe, let p): d = try? e.encode(Past(n: n, id: p == nil ? nil : id, maybe: maybe ? true : nil, from: p?.from, to: p?.to, items: p?.items))
         }
         return d ?? Data("{}".utf8)
     }

@@ -196,10 +196,6 @@ private final class MachineHead: NSView {
 extension SessionViewController {
     /// What is in front there has run since; of a server only its ssh is known.
     var runningSince: Date? {
-        guard let pid = liveSurface?.foregroundProcess?.pid else { return nil }
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec))
+        (liveSurface?.foregroundProcess?.pid).flatMap(TerminalSurface.since)
     }
 }

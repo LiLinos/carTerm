@@ -18,7 +18,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub use crate::plain::{Regex, sha1, sha256};
 pub use std::os::windows::io::{BorrowedHandle as BorrowedFd, OwnedHandle as OwnedFd};
@@ -670,6 +670,11 @@ fn began(pid: i32) -> u64 {
     // SAFETY: room for each.
     unsafe { GetProcessTimes(h.0, made, ended, kernel, user) };
     t[0]
+}
+pub fn since(pid: i32) -> Option<SystemTime> {
+    // In tenths of a microsecond since 1601.
+    let t = began(pid).checked_sub(116_444_736_000_000_000)?;
+    Some(UNIX_EPOCH + Duration::from_micros(t / 10))
 }
 pub fn name(pid: i32) -> Option<String> {
     let n = all().into_iter().find(|p| p.0 == pid)?.2;

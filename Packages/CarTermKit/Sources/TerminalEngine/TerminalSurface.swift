@@ -184,8 +184,8 @@ public final class TerminalSurface {
 
     /// Working directory of the terminal's foreground process (local shells; reads the
     /// process table, so it needs no shell integration).
-    public var foregroundDirectory: String? {
-        guard let pid = surfaceView.foregroundPID else { return nil }
+    public var foregroundDirectory: String? { surfaceView.foregroundPID.flatMap(Self.directory) }
+    public static func directory(of pid: Int32) -> String? {
         var info = proc_vnodepathinfo()
         let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
@@ -243,16 +243,22 @@ public final class TerminalSurface {
         return nil
     }
 
-    private static func terminal(of pid: Int32) -> String? {
+    private static func about(_ pid: Int32) -> proc_bsdinfo? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, let name = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) else { return nil }
-        return "/dev/" + String(cString: name)
+        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? info : nil
+    }
+    private static func terminal(of pid: Int32) -> String? {
+        about(pid).flatMap { devname(dev_t(bitPattern: $0.e_tdev), S_IFCHR) }.map { "/dev/" + String(cString: $0) }
+    }
+    /// When a process began.
+    public static func since(_ pid: Int32) -> Date? {
+        about(pid).map { Date(timeIntervalSince1970: TimeInterval($0.pbi_start_tvsec) + TimeInterval($0.pbi_start_tvusec) / 1_000_000) }
     }
 
     /// A process's argv (`KERN_PROCARGS2`: argc, the executable path, padding, argv, then the
     /// environment), or [] when it cannot be read.
-    static func arguments(of pid: Int32) -> [String] { strings(of: pid).args }
+    public static func arguments(of pid: Int32) -> [String] { strings(of: pid).args }
 
     /// What a process of this user was started with in its environment.
     public static func environment(of pid: Int32, _ name: String) -> String? {
@@ -270,8 +276,11 @@ public final class TerminalSurface {
         while i < size && buf[i] != 0 { i += 1 }        // executable path
         while i < size && buf[i] == 0 { i += 1 }        // padding
         var all: [String] = []
-        // The environment ends with an empty string.
-        while i < size, all.count < Int(argc) || buf[i] != 0 {
+        // The environment ends with an empty string. A program that has given itself a shorter name,
+        // as Pi does, leaves zeros between that and its environment.
+        while i < size {
+            if all.count == Int(argc) { while i < size && buf[i] == 0 { i += 1 } }
+            guard i < size, all.count < Int(argc) || buf[i] != 0 else { break }
             let start = i
             while i < size && buf[i] != 0 { i += 1 }
             all.append(String(decoding: buf[start..<i], as: UTF8.self))

@@ -1,13 +1,15 @@
-// A conversation with Claude Code, set for this screen's width (technical-design.md §21.13): the
-// Mac has a record of it. The terminal shows only what is not in there yet, right below.
+// A conversation with Claude Code or Pi, set for this screen's width (technical-design.md §21.13):
+// the Mac has a record of it. The terminal shows only what is not in there yet, right below.
 import { open as openable, disguise } from './links.js';
 import { Rows } from './rows.js';
 import { link as named } from './pictures.js';
 
-// A server is asked less often; least where no Claude Code was found.
-const EVERY = 1000, THERE = 2500, NONE = 5000, AHEAD = 4, ROWS = 12;
-// A line across Claude Code's screen: above and under what is typed, or over a question.
+// A server is asked less often; least where neither was found. What was another's may be this
+// one's a while later.
+const EVERY = 1000, THERE = 2500, NONE = 5000, AGAIN = 10000, AHEAD = 4, ROWS = 12;
+// A line across their screen: above and under what is typed, or over a question.
 const line = /[─━]{8,}/;
+const weigh = k => { let n = 0; for (const c of k) n += c > '\u2E80' ? 2 : 1; return n; };
 const el = (tag, name, ...inside) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...inside); return e; };
 
 export class Talk {
@@ -27,6 +29,9 @@ export class Talk {
   clear() {
     this.id = null; this.from = this.to = 0; this.waits = null; this.come = []; this.seen = -1; this.at = -Infinity;
     this.where = null; this.known = new Map(); this.gone = []; this.live = null;
+    // Sessions of Pi that are not what is on the screen, and when that was seen; `anew`: the end of
+    // another one is wanted.
+    this.not = new Map(); this.anew = false;
     this.list.replaceChildren(); this.index = null; this.box.hidden = true;
     this.rows.clear();
   }
@@ -39,9 +44,13 @@ export class Talk {
     const on = s.term.buffer.active.type === 'alternate' && !!this.list.firstChild;
     if (this.box.hidden === on) this.change(() => { this.box.hidden = !on; });
     if (this.come.length || this.waits && now - this.waits.at < 10000 || s.term.buffer.active.type !== 'alternate') return;
-    if ((this.seen !== s.version || this.rows.lost) && now - this.at > (!this.far() ? EVERY : this.id || this.rows.on ? THERE : NONE)) {
+    if (this.anew || (this.seen !== s.version || this.rows.lost) && now - this.at > (!this.far() ? EVERY : this.id || this.rows.on ? THERE : NONE)) {
+      if (this.pi && s.still && !this.fits(this.words_().all, false)) { this.other(this.id); this.change(() => this.none()); }
       this.seen = s.version; this.at = now;
-      this.send('after', this.id ? { after: this.to } : this.rows.ask(false));
+      for (const [id, at] of this.not) if (now - at > AGAIN) this.not.delete(id);
+      const not = this.not.size ? { not: [...this.not.keys()] } : {};
+      this.send('after', this.anew ? not : { ...this.id ? { after: this.to } : this.rows.ask(false), ...not });
+      this.anew = false;
     } else if (s.scroll.scrollTop < (on ? AHEAD : ROWS) * s.scroll.clientHeight) {
       if (on && this.from > 0) this.send('before', { before: this.from });
       else if (!on && !this.rows.end && !this.rows.lost) this.send('earlier', this.rows.ask(true));
@@ -49,7 +58,7 @@ export class Talk {
   }
   // Of all terminals on the page.
   static number = 0;
-  send(way, place) { const n = ++Talk.number; if (this.ask({ t: 'past', n, ...place })) this.waits = { n, way, at: performance.now(), last: this.rows.last }; }
+  send(way, place) { const n = ++Talk.number; if (this.ask({ t: 'past', n, ...place })) this.waits = { n, way, place, at: performance.now(), last: this.rows.last }; }
 
   async heard(m) {
     const asked = this.waits;
@@ -69,7 +78,10 @@ export class Talk {
   take(asked, m) {
     const way = asked.way;
     if (m.rows) this.rows.take(m.rows, m.rows.read, asked); else this.rows.clear();
-    if (!m.id) { this.id = null; this.list.replaceChildren(); this.box.hidden = true; this.index = null; return; }
+    // A place in one session means nothing in another.
+    if (m.id && m.id !== this.id && asked.place.after !== undefined) { this.anew = true; return; }
+    if (m.id?.startsWith('pi:') && m.id !== this.id && !this.fits(Talk.bare(m.items.map(i => i.s).join('\n')), m.maybe)) return this.other(m.id);
+    if (!m.id) return this.none();
     const parts = m.items.map(i => this.item(i)), W = this.words();
     if (m.id === this.id && way === 'before') { if (m.to === this.from) { this.list.prepend(...parts); this.from = m.from; } }
     else if (m.id === this.id && m.from === this.to) { this.list.append(...parts); this.to = m.to; if (parts.length) this.index = null; }
@@ -77,6 +89,22 @@ export class Talk {
     this.first.textContent = this.from > 0 ? W.fetching : W.begins;
     this.box.hidden = !this.list.firstChild;
   }
+
+  // Whether that is what Pi's screen shows. What may be another one's has to have a few words of
+  // it. The only one there is may have none, but not on a screen that is not full, where all of a
+  // conversation is: Pi has begun a new one, and writes no file before something is said.
+  fits(all, maybe) {
+    const s = this.screen, b = s.term.buffer.active, rows = [];
+    for (let y = 0; y < s.lines; y++) rows.push(b.getLine(y)?.translateToString(true) ?? '');
+    const above = rows.slice(0, box(rows, true)), same = above.map(Talk.bare).reduce((n, k) => n + (weigh(k) >= 12 && all.includes(k) ? weigh(k) : 0), 0);
+    return maybe ? same >= 40 : same > 0 || above.slice(-4).some(r => r.trim());
+  }
+  // It is another's, or none is written yet: the next one, if there is.
+  other(id) { this.not.set(id, performance.now()); this.anew = true; }
+
+  get pi() { return !!this.id?.startsWith('pi:'); }
+
+  none() { this.id = null; this.list.replaceChildren(); this.box.hidden = true; this.index = null; }
 
   set index(i) { this.index_ = i; this.again(); this.known?.clear(); }
   get index() { return this.index_; }
@@ -114,8 +142,8 @@ export class Talk {
     const items = [];
     let n = 0;
     for (let e = this.list.lastElementChild; e && n < 40000; e = e.previousElementSibling) {
-      // Told in other words on the screen.
-      if (e.matches('.tool, .cut')) continue;
+      // Told in other words on the screen, but by Pi.
+      if (e.matches(this.pi ? '.cut' : '.tool, .cut')) continue;
       const s = Talk.bare(e.textContent);
       n += s.length;
       items.unshift([e, s]);
@@ -142,7 +170,7 @@ export class Talk {
   }
 
   next(b, texts, was) {
-    const s = this.screen, last = box(texts), old = was ? [...was.past, ...was.rows] : [];
+    const s = this.screen, last = box(texts, this.pi), old = was ? [...was.past, ...was.rows] : [];
     // The question is held at the top while its answer goes by.
     const head = /^\s*❯/.test(texts[0]) && last > 1 ? 1 : 0, now = texts.slice(head, last);
     const by = was ? follows(old, now, was.past.length) : null, shown = by === null ? null : old.slice(by);
@@ -153,7 +181,7 @@ export class Talk {
       const r = by >= 0 ? shown?.[i] : null, line = b.getLine(i + head);
       return r?.text === text ? r : { text, bare: Talk.bare(text), line: line && new line.constructor(line._line.clone()) };
     });
-    const before = past.at(-1), goes = flows([before?.text ?? '', ...now], s.columns, r => s.term._core.unicodeService.getStringCellWidth(r));
+    const before = past.at(-1), goes = flows([before?.text ?? '', ...now], s.columns, r => s.term._core.unicodeService.getStringCellWidth(r), this.pi);
     rows.forEach((r, i) => { r.flow = goes.get(i + 1); });
     const n = this.join([...past, ...rows]), drop = Math.min(past.length, Math.max(n.rows, past.length - 3000));
     this.hide(n.after);
@@ -204,9 +232,9 @@ export class Talk {
     // Short lines that follow are not looked for by themselves.
     let { y, end } = best;
     for (let k = y + 1; k < last; k++) if (bare[k] && all.startsWith(bare[k], end) && (bare[k].length > 1 || !bare.slice(y + 1, k).some(Boolean))) { y = k; end += bare[k].length; }
-    // Up to one blank row between them.
+    // Up to one blank row between them, and not the end of a frame that Pi has around a command.
     let from = y + 1;
-    while (from + 1 < last && !rows[from].text.trim() && !rows[from + 1].text.trim()) from++;
+    while (from + 1 < last && !rows[from].text.trim() && !rows[from + 1].text.trim() || this.pi && from < last && across.test(rows[from].text)) from++;
     // Whatever comes after it is on the screen, unless that was scrolled up.
     const item = starts.findLast(s => s.at < end)?.item ?? null;
     return { rows: from, after: all.length - end <= 40 ? item : null };
@@ -215,10 +243,8 @@ export class Talk {
   find(k, all) {
     let p = this.known.get(k);
     if (p === undefined) {
-      let weight = 0;
-      for (const c of k) weight += c > '\u2E80' ? 2 : 1;
       if (this.known.size > 2000) this.known.clear();
-      this.known.set(k, p = weight < 12 ? -1 : all.lastIndexOf(k));
+      this.known.set(k, p = weigh(k) < 12 ? -1 : all.lastIndexOf(k));
     }
     return p;
   }
@@ -255,13 +281,13 @@ export function follows(a, c, stay) {
   return best;
 }
 
-// Rows that go on with what the row above them says: Claude Code breaks its lines itself, for the
-// Mac's width; on this screen they are whole again. By row: whether a blank belongs between.
+// Rows that go on with what the row above them says: these programs break their lines themselves, for
+// the Mac's width; on this screen they are whole again. By row: whether a blank belongs between.
 const lead = /^\s*(?:(?:[\p{S}\p{Pd}\p{Po}*]|\d+[.)])\s+)?/u, begins = /^\s*(?:[\p{S}\p{Pd}*]|\d+[.)])\s/u, drawn = /[\u2500-\u257F]/;
 // A row of a table or a figure.
 const framed = /[\u2502-\u254B].*[\u2502-\u254B]/;
-export function flows(rows, columns, width) {
-  const of = new Map(), last = box(rows);
+export function flows(rows, columns, width, pi) {
+  const of = new Map(), last = box(rows, pi);
   for (let y = 1; y < last; y++) {
     const a = rows[y - 1].trimEnd(), b = rows[y].trimEnd();
     if (!a || !b.trim() || drawn.test(a + b) || begins.test(b) || width(lead.exec(a)[0]) !== width(/^\s*/.exec(b)[0])) continue;
@@ -270,8 +296,14 @@ export function flows(rows, columns, width) {
   }
   return of;
 }
-// The row at which the box begins that one types in; without one, the end.
-function box(rows) {
+// The row at which the box begins that one types in; without one, the end. Pi has no sign in it:
+// it is between the last two lines across, and the upper one may say that it is at work.
+const across = /^─{2,}(?:─{18,}| .* ─+)$/;
+function box(rows, pi) {
+  if (pi) {
+    const under = rows.findLastIndex(r => across.test(r.trimEnd())), over = rows.findLastIndex((r, y) => y < under && across.test(r.trimEnd()));
+    return over < 0 ? rows.length : over;
+  }
   for (let y = rows.length - 1; y > 0; y--) if (/^\s*[❯>!#]/.test(rows[y]) && line.test(rows[y - 1])) return y - 1;
   return rows.length;
 }
