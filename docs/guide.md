@@ -202,7 +202,7 @@ When carTerm was opened from the home screen, iOS shows the page in a window ove
 
 The server needs Tailscale with the same account, and `sudo tailscale set --operator=$USER` run there once, which allows your user to serve web pages. If something is still missing, click the mark of that service on the Mac; its popover says what. After a restart of the server, the page starts by itself.
 
-**Adding and removing services on the page.** Services can be linked without a Mac. Tap the top row: it lists every service, and its last row is **Add a Service…**. Pick a computer under “Found in Tailscale” or enter its address, type the six digits that “Pair a new device” shows on that computer, and tap **Continue**. carTerm has to be installed on that computer, and the address is the one it has in Tailscale (`https://….ts.net`). Tap a service in the list to **Move Tabs…** or **Remove…** it, with the same sheet as on the Mac; one that is offline can be removed too. The service that the page itself comes from is removed on the page of another service, or on the Mac.
+**Adding and removing services on the page.** Services can be linked without a Mac. Tap the **+** beside the name of the service in the top row. (Tapping the name lists every service, and the last row there is **Add a Service…** too.) Pick a computer under “Found in Tailscale” or enter its address, type the six digits that “Pair a new device” shows on that computer, and tap **Continue**. carTerm has to be installed on that computer, and the address is the one it has in Tailscale (`https://….ts.net`). Tap a service in the list to **Move Tabs…** or **Remove…** it, with the same sheet as on the Mac; one that is offline can be removed too. The service that the page itself comes from is removed on the page of another service, or on the Mac.
 
 When a service is offline, the top row says which one, and the tabs it keeps move down and turn grey; they reattach by themselves when it is back. If you would rather not wait, tap the button next to a tab and a service that is online takes it: **Take over** where the program is still running, **Open again** where it has to log in again. Hold a tab (right-click on a computer) for **Move to**, which gives it to another service at any time.
 
@@ -268,7 +268,7 @@ It needs no administrator rights, downloads about 5 MB and runs on x86-64 and AR
 - `carterm update` checks the signature and needs OpenSSH 8.1 or newer for it. On an older system, run the command above again; it does the same.
 - The machines and settings are two text files that you can edit; see [Settings files](settings-file.md).
 - The interface for AI tools is only on the Mac. Bringing a port such as a database's to your own computer also takes the Mac's window; for web pages, use “Ports” at the top of the list.
-- To link several machines with carTerm into one list, tap the top row of the page and choose **Add a Service…**, or do it from a Mac; see [The service](#the-service-who-keeps-your-sessions).
+- To link several machines with carTerm into one list, tap the **+** beside the name of the service in the top row of the page, or do it from a Mac; see [The service](#the-service-who-keeps-your-sessions).
 
 ## On Windows
 
