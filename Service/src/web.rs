@@ -273,8 +273,12 @@ impl Web {
             machines.append(&mut others);
             before = 0;
         }
-        let nothing = Kit { mac: String::new(), mark: None, tabs, hosts: vec![], shell, env, colors: Value::Null, words: BTreeMap::new(), rules: None, shut: vec![], server: Some(Map::new()), machines };
-        self.away.take(Some(nothing));
+        let mut kit = Kit { mac: String::new(), mark: None, tabs, hosts: vec![], shell, env, colors: Value::Null, words: BTreeMap::new(), rules: None, shut: vec![], server: Some(Map::new()), machines };
+        // With its name and how it looks before anybody sees it: what this service says of itself
+        // to its network is read off it at any moment, and one without a name was told to all
+        // the others until the next time it said so (§23.14).
+        own::load().fill(&mut kit);
+        self.away.take(Some(kit));
         self.away.read(true);
         self.stays.store(true, SeqCst);
         let devices = self.state.lock().unwrap().devices.list.clone();
