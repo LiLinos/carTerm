@@ -66,7 +66,7 @@ const words = {
     sheet: {
       settings: '设置', look: '外观', theme: '配色', language: '语言', asDevice: '跟随这台设备', devices: '配对过的设备', thisOne: '这台设备', connected: '正连着', part: '移除', pairNew: '配对新设备…', runsOn: '运行在', sessions: n => `${n} 个会话`, version: '版本',
       check: '检查更新', checking: '正在检查…', newest: '已是最新', isNew: v => `有新版本 ${v}`, update: '更新', updating: v => `正在更新到 ${v}…`,
-      addTitle: '添加后台', found: '在 Tailscale 里找到的', url: '网址', digits: '数字', digitsHint: '那台电脑上“配对新设备”显示的 6 位', go: '继续', systems: { linux: 'Linux', windows: 'Windows', macOS: 'Mac' },
+      addTitle: '添加后台', found: '在 Tailscale 里找到的', url: '网址', digits: '数字', digitsHint: '“配对新设备”显示的 6 位', go: '继续', systems: { linux: 'Linux', windows: 'Windows', macOS: 'Mac' },
       notOurs: '那个网址不是 carTerm 的，或者那边的版本太旧。', unreachable: '连不上它。它开着吗？两边的 Tailscale 都连着吗？', wrongDigits: '数字不对。', noDigits: '那边没有在等：点一下“配对新设备”，用它显示的数字。',
       linked: '它已经和别的后台连在一起：先在那边把它移除，再添加到这里。', isHere: '它已经在这里了。', notAdded: '没有加上。', wasOut: m => `${m} 已被移除过，重新加入？`, rejoin: '重新加入', added: m => `已添加 ${m}`,
       removeTitle: m => `移除 ${m}`, moveTitle: m => `迁移 ${m} 的标签页`, ownTabs: '它自己的终端', staysThere: '保留在它上面', endsThere: '关机后结束', goOn: '连着别的机器 · 程序接着跑', again: '连着别的机器 · 要重新登录', moveTo: '迁移到', notKept: '不保留', keepsNone: '它现在没有保管标签页。',
@@ -133,7 +133,7 @@ const words = {
     sheet: {
       settings: 'Settings', look: 'Appearance', theme: 'Colors', language: 'Language', asDevice: 'Same as this device', devices: 'Paired devices', thisOne: 'This device', connected: 'Connected', part: 'Remove', pairNew: 'Pair a new device…', runsOn: 'Runs on', sessions: n => `${n} ${n === 1 ? 'session' : 'sessions'}`, version: 'Version',
       check: 'Check for updates', checking: 'Checking…', newest: 'Up to date', isNew: v => `${v} is available`, update: 'Update', updating: v => `Updating to ${v}…`,
-      addTitle: 'Add a Service', found: 'Found in Tailscale', url: 'Address', digits: 'Digits', digitsHint: 'The 6 digits that “Pair a New Device” shows there', go: 'Continue', systems: { linux: 'Linux', windows: 'Windows', macOS: 'Mac' },
+      addTitle: 'Add a Service', found: 'Found in Tailscale', url: 'Address', digits: 'Digits', digitsHint: '6 digits from “Pair a New Device”', go: 'Continue', systems: { linux: 'Linux', windows: 'Windows', macOS: 'Mac' },
       notOurs: 'That address is not carTerm’s, or the version there is too old.', unreachable: 'It cannot be reached. Is it on? Is Tailscale connected on both sides?', wrongDigits: 'Those are not the digits.', noDigits: 'Nothing is waiting there: click “Pair a New Device” and use the digits it shows.',
       linked: 'It is linked with other services already: remove it there first, then add it here.', isHere: 'It is here already.', notAdded: 'It was not added.', wasOut: m => `${m} was removed before. Add it again?`, rejoin: 'Add It Again', added: m => `${m} was added`,
       removeTitle: m => `Remove ${m}`, moveTitle: m => `Move the Tabs of ${m}`, ownTabs: 'Its own terminals', staysThere: 'Stay on it', endsThere: 'End when it shuts down', goOn: 'On other machines · programs go on', again: 'On other machines · new login', moveTo: 'Move to', notKept: 'Not kept', keepsNone: 'It keeps no tabs now.',
@@ -697,8 +697,31 @@ function paintPage(c) {
   for (const k in ui) s.setProperty('--' + k, ui[k]);
   // Each terminal of a computer has its own; what is beside them goes with the page.
   if (computer) s.setProperty('--bg', c.terminal.background);
-  document.querySelector('meta[name=theme-color]').content = bar(c);
+  const meta = document.querySelector('meta[name=theme-color]'), was = meta.content;
+  meta.content = bar(c);
   s.colorScheme = c.dark ? 'dark' : 'light';
+  if (was.toLowerCase() !== meta.content.toLowerCase()) barsAgain();
+}
+// Safari on a phone or tablet colours its own bars by the first picture of a page, and looks
+// again only after the page was not drawn for a moment. Not under a sheet, where that does
+// nothing, and not under a keyboard on the screen, which would go away with what it types into.
+let barsDue = false;
+async function barsAgain() {
+  if (!('standalone' in navigator) || barsDue) return;
+  barsDue = true;
+  const view = window.visualViewport, up = () => view && document.documentElement.clientHeight - view.height > 100 && view.scale < 1.01, frame = () => new Promise(r => requestAnimationFrame(r));
+  for (;;) {
+    const sheet = document.querySelector('dialog[open]');
+    if (sheet) await new Promise(r => sheet.addEventListener('close', r, { once: true }));
+    else if (up()) await new Promise(r => view.addEventListener('resize', r, { once: true }));
+    else break;
+  }
+  const had = document.activeElement, s = document.body.style;
+  s.visibility = 'hidden';
+  await frame(); await frame();
+  s.visibility = '';
+  barsDue = false;
+  if (had && had !== document.body && document.activeElement !== had) had.focus({ preventScroll: true });
 }
 
 function show() {
