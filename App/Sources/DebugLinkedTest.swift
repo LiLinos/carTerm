@@ -23,7 +23,7 @@ extension DebugDesignTests {
         func said() -> String { panel.cellsForTests.joined(separator: " | ") }
 
         // This Mac alone: as ever.
-        log("alone \(hub.isAlone): \(rows())")
+        log("alone \(hub.isAlone): \(rows()); a plus over the services \(panel.addForTests != nil)")
         log("cells: \(said())")
         log("tabs: \(center.tabBarForTests?.items.map { "\($0.machine ?? "-")/\($0.title)/\($0.mark.map { $0.glyph } ?? "-")" } ?? [])")
         await picture(w, "alone")
@@ -38,6 +38,29 @@ extension DebugDesignTests {
         log("keeper of gpu-01 as wanted \(hub.chosen(for: "gpu-01") ?? "-"), in use \(hub.target("gpu-01").flatMap(hub.keeper)?.value ?? "none yet: no key there")")
         log("who can keep gpu-01: \(HubMove.keepers(of: "gpu-01", in: w).items.map { ($0.state == .on ? "✓" : "") + ($0.title.isEmpty ? $0.attributedTitle?.string ?? "" : $0.title) })")
         log("what can be added: \(HubMove.menu(in: w) { _ in }.items.map { $0.isSeparatorItem ? "|" : $0.title })")
+        // The plus over the services, by a press in the window where it is drawn.
+        if let r = panel.addForTests {
+            let at = NSPoint(x: r.midX, y: r.midY)
+            func press(_ t: NSEvent.EventType) -> NSEvent? {
+                NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            var opened = "nothing"
+            // Posted on the main thread, before the menu waits for the mouse.
+            let o = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+                nonisolated(unsafe) let m = n.object as? NSMenu
+                MainActor.assumeIsolated {
+                    opened = "\((m?.items ?? []).map { $0.isSeparatorItem ? "|" : $0.attributedTitle?.string ?? $0.title })"
+                    m?.perform(#selector(NSMenu.cancelTrackingWithoutAnimation), with: nil, afterDelay: 0.1, inModes: [.eventTracking, .common])
+                }
+            }
+            // A list passes no press on to its buttons while its window is not the key one.
+            w.makeKey()
+            let hit = w.contentView?.superview?.hitTest(at)
+            if let down = press(.leftMouseDown), let up = press(.leftMouseUp) { NSApp.postEvent(up, atStart: true); w.sendEvent(down) }
+            await pause(0.3)
+            NotificationCenter.default.removeObserver(o)
+            log("\(opened == "nothing" ? "FAILED: " : "")the plus at \(Int(r.minX - panel.view.convert(panel.view.bounds, to: nil).minX)) of \(Int(panel.view.bounds.width)), \(Int(r.width))x\(Int(r.height)), under it \(hit.map { "\(type(of: $0)) \($0.toolTip ?? "")" } ?? "nothing"), opens \(opened)")
+        } else { log("FAILED: no plus over the services") }
         log("row menu of gpu-01: \(menuOfRow("gpu-01", panel))")
         log("row menu of nas: \(menuOfRow("nas", panel))")
 

@@ -338,6 +338,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         let id = NSUserInterfaceItemIdentifier("host")
         let cell = tableView.makeView(withIdentifier: id, owner: nil) as? HostCell ?? HostCell(id: id)
         cell.topInset = gap(row)
+        cell.adds = isGrouped && startsGroup(row) && kind(shown[row]) == 0
         let key = shown[row], c = AppContext.shared.container(named: key)
         if let d = device(key) {
             cell.configure(device: d.name, key: key, head: head(row))
@@ -413,6 +414,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
     /// What each row says, with the name of the group that it starts.
     var cellsForTests: [String] {
         (0..<shown.count).map { r in (head(r).map { "[\($0.name) \($0.count)] " } ?? "") + ((table.view(atColumn: 0, row: r, makeIfNecessary: true) as? HostCell)?.saidForTests ?? "?") }
+    }
+    /// Where the plus over the services is, in the window; nil: not shown.
+    var addForTests: NSRect? {
+        (0..<shown.count).lazy.compactMap { (self.table.view(atColumn: 0, row: $0, makeIfNecessary: false) as? HostCell)?.addForTests }.first
     }
     /// What a click on the row of each device offers.
     func devicesMenuForTests() -> [String] {
@@ -615,6 +620,15 @@ final class HostCell: NSTableCellView {
     private let keeper = SignButton(side: 7)
     private let count = NSTextField(labelWithString: "")
     private let headName = NSTextField(labelWithString: ""), headCount = NSTextField(labelWithString: "")
+    /// At the end of the services' heading: one more of them.
+    private let add = PanelHeader.iconButton("plus", L("添加后台…"), target: nil, action: #selector(addService))
+    private var headEnd: NSLayoutConstraint!
+    var adds = false {
+        didSet {
+            (add.isHidden, headEnd.constant) = (!adds, adds ? -29 : -10)
+            add.contentTintColor = Palette.current.inPanel(Palette.current.secondaryText)
+        }
+    }
     private var keeperWidth: NSLayoutConstraint!
     private var key = Machines.mac
     private var centres: [NSLayoutConstraint] = []
@@ -642,7 +656,12 @@ final class HostCell: NSTableCellView {
             l.font = Fonts.uiSmall
             l.isHidden = true
         }
-        for v in [left, detail, keeper, count, headName, headCount] as [NSView] {
+        headCount.lineBreakMode = .byTruncatingMiddle
+        headCount.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        add.target = self
+        add.isHidden = true
+        headEnd = headCount.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding()
+        for v in [left, detail, keeper, count, headName, headCount, add] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -659,11 +678,20 @@ final class HostCell: NSTableCellView {
             count.widthAnchor.constraint(equalToConstant: 18),
             count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(),
             headName.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), headName.topAnchor.constraint(equalTo: topAnchor, constant: 9),
-            headCount.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10).yielding(), headCount.firstBaselineAnchor.constraint(equalTo: headName.firstBaselineAnchor),
+            headEnd, headCount.firstBaselineAnchor.constraint(equalTo: headName.firstBaselineAnchor),
+            headCount.leadingAnchor.constraint(greaterThanOrEqualTo: headName.trailingAnchor, constant: 8).yielding(),
+            add.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5).yielding(), add.centerYAnchor.constraint(equalTo: headName.centerYAnchor),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
+
+    @objc private func addService() {
+        guard let w = window else { return }
+        let n = headCount.stringValue
+        HubMove.menu(in: w) { [weak self] in self?.headCount.stringValue = $0.isEmpty ? n : $0 }
+            .popUp(positioning: nil, at: NSPoint(x: 0, y: add.bounds.maxY + 4), in: add)
+    }
 
     func show(count n: Int) {
         let s = n > 0 ? "\(n)" : ""
@@ -750,6 +778,7 @@ final class HostCell: NSTableCellView {
     }
 
     #if DEBUG
+    var addForTests: NSRect? { add.isHidden ? nil : add.convert(add.bounds, to: nil) }
     var saidForTests: String {
         [mark.mark.map { ($0.isPlain ? "·" : $0.glyph) + (mark.isAway ? "○" : "") + (mark.onClick == nil ? "" : "!") } ?? "", name.stringValue, chip.isHidden ? nil : "(chip)", summary,
          keeper.isHidden ? nil : "by " + (keeper.mark?.glyph ?? "?") + (keeper.isAway ? "○" : ""), count.stringValue].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " ")
