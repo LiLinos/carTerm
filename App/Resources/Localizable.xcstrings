@@ -177,22 +177,6 @@
         }
       }
     },
-    "%@ 上改了这些，这台 Mac 也改？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "These were changed on %@. Change them on this Mac too?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 上改了这些，这台 Mac 也改？"
-          }
-        }
-      }
-    },
     "%@ 上的后台已经删掉，以后的会话由这台 Mac 保管" : {
       "localizations" : {
         "en" : {
@@ -397,22 +381,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 能登录的机器"
-          }
-        }
-      }
-    },
-    "%@ 还没登录过 %@，要在终端里输一次密码。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ has not logged in to %2$@ yet: the password is typed once in the terminal."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 还没登录过 %2$@，要在终端里输一次密码。"
           }
         }
       }
@@ -1027,54 +995,6 @@
         }
       }
     },
-    "1. 手机装 Tailscale，登录同一个账号" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1. Install Tailscale on the phone, same account"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1. 手机装 Tailscale，登录同一个账号"
-          }
-        }
-      }
-    },
-    "2. 用相机扫左边的码" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2. Scan the code with the camera"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2. 用相机扫左边的码"
-          }
-        }
-      }
-    },
-    "3. 点分享，选“添加到主屏幕”" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "3. Share, then “Add to Home Screen”"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "3. 点分享，选“添加到主屏幕”"
-          }
-        }
-      }
-    },
     "3000 转发服务器的 3000 端口；也可以写 8080:3000、db:5432、8080:db:5432、-R 9000:localhost:3000、-D 1080" : {
       "localizations" : {
         "en" : {
@@ -1087,22 +1007,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "3000 转发服务器的 3000 端口；也可以写 8080:3000、db:5432、8080:db:5432、-R 9000:localhost:3000、-D 1080"
-          }
-        }
-      }
-    },
-    "4. 从图标打开，输入“配对新设备”的数字" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "4. Open the icon, enter the digits of “Pair a device”"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "4. 从图标打开，输入“配对新设备”的数字"
           }
         }
       }
@@ -1199,6 +1103,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "HTTP 代理"
+          }
+        }
+      }
+    },
+    "Mac 的名字会出现在公开的证书记录里" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name of this Mac appears in the public certificate logs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 的名字会出现在公开的证书记录里"
           }
         }
       }
@@ -2003,22 +1923,6 @@
         }
       }
     },
-    "一起拿走" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Take them out as well"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一起拿走"
-          }
-        }
-      }
-    },
     "上一个区域" : {
       "localizations" : {
         "en" : {
@@ -2739,22 +2643,6 @@
         }
       }
     },
-    "不勾：这些设备留下，照旧能连别的后台。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unticked: these devices stay and reach the other services as before."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不勾：这些设备留下，照旧能连别的后台。"
-          }
-        }
-      }
-    },
     "不匹配" : {
       "localizations" : {
         "en" : {
@@ -3043,18 +2931,18 @@
         }
       }
     },
-    "两边的机器合成一份列表，在哪边改都一样" : {
+    "两边的机器列表合成一份；私钥和密码留在这台 Mac" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The machines of both become one list, whichever side changes it"
+            "value" : "The machines of both become one list; private keys and passwords stay on this Mac"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "两边的机器合成一份列表，在哪边改都一样"
+            "value" : "两边的机器列表合成一份；私钥和密码留在这台 Mac"
           }
         }
       }
@@ -3123,98 +3011,6 @@
         }
       }
     },
-    "交出 %@ 的标签页" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hand On the Tabs of %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交出 %@ 的标签页"
-          }
-        }
-      }
-    },
-    "交出去" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hand On"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交出去"
-          }
-        }
-      }
-    },
-    "交出去以后再关机。它保管着 %lld 个标签页：" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Hand them on, then shut it down. It keeps %lld tab:"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Hand them on, then shut it down. It keeps %lld tabs:"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交出去以后再关机。它保管着 %lld 个标签页："
-          }
-        }
-      }
-    },
-    "交出标签页…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hand On Its Tabs…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交出标签页…"
-          }
-        }
-      }
-    },
-    "交给" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hand To"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交给"
-          }
-        }
-      }
-    },
     "交给 agent ↩" : {
       "localizations" : {
         "en" : {
@@ -3259,22 +3055,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "交给 agent（%lld 条）↩"
-          }
-        }
-      }
-    },
-    "交过去的是名字、地址、用户、端口、跳板机、颜色和配色。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What goes there: names, addresses, users, ports, jump hosts, colors and themes."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交过去的是名字、地址、用户、端口、跳板机、颜色和配色。"
           }
         }
       }
@@ -3423,22 +3203,6 @@
         }
       }
     },
-    "从这台 Mac 交过去" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go there from this Mac"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从这台 Mac 交过去"
-          }
-        }
-      }
-    },
     "从远程主机下载的文件放在这里" : {
       "localizations" : {
         "en" : {
@@ -3451,22 +3215,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从远程主机下载的文件放在这里"
-          }
-        }
-      }
-    },
-    "从那边加进来" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Come from there"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从那边加进来"
           }
         }
       }
@@ -3631,66 +3379,50 @@
         }
       }
     },
-    "会在 %@ 上加一把 %@ 的公钥，由它替你登录。" : {
+    "会在 %@ 上加一把 %@ 的公钥。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A public key of %2$@ is added on %1$@, so that it can log in for you."
+            "value" : "A public key of %2$@ is added on %1$@."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会在 %1$@ 上加一把 %2$@ 的公钥，由它替你登录。"
+            "value" : "会在 %1$@ 上加一把 %2$@ 的公钥。"
           }
         }
       }
     },
-    "会在 %@ 上放什么" : {
+    "会在 %@ 上部署的内容" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "What Goes on %@"
+            "value" : "What Is Deployed on %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会在 %@ 上放什么"
+            "value" : "会在 %@ 上部署的内容"
           }
         }
       }
     },
-    "会在上面放什么？" : {
+    "会在它上面放一个约 8 MB 的程序" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "What goes there?"
+            "value" : "Puts a program of about 8 MB on it"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会在上面放什么？"
-          }
-        }
-      }
-    },
-    "会在那台机器上放一个小程序（约 8 MB），由它拿着终端" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Puts a small program (about 8 MB) on that machine, which holds the terminals"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会在那台机器上放一个小程序（约 8 MB），由它拿着终端"
+            "value" : "会在它上面放一个约 8 MB 的程序"
           }
         }
       }
@@ -3787,6 +3519,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "会话的每个窗口显示为一个标签；关闭标签只是断开，会话和里面的程序留在主机上。"
+          }
+        }
+      }
+    },
+    "会部署哪些内容？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What is deployed?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会部署哪些内容？"
           }
         }
       }
@@ -4197,6 +3945,22 @@
         }
       }
     },
+    "保留在它上面" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stay on it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留在它上面"
+          }
+        }
+      }
+    },
     "保管 %lld 个标签页" : {
       "localizations" : {
         "en" : {
@@ -4403,22 +4167,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允许本机终端里的 agent 操作服务器"
-          }
-        }
-      }
-    },
-    "先在那台电脑上装好 carTerm，不用开 ssh。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install carTerm on that computer first. No ssh needed."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "先在那台电脑上装好 carTerm，不用开 ssh。"
           }
         }
       }
@@ -4735,22 +4483,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关掉后标签上仍会标出来"
-          }
-        }
-      }
-    },
-    "关机以前，把它保管的标签页交给别的后台" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Before it shuts down, hand the tabs it keeps to another service"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关机以前，把它保管的标签页交给别的后台"
           }
         }
       }
@@ -5267,6 +4999,22 @@
         }
       }
     },
+    "别处改了这些，这台 Mac 也改？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These were changed elsewhere. Change them on this Mac too?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "别处改了这些，这台 Mac 也改？"
+          }
+        }
+      }
+    },
     "刷新" : {
       "localizations" : {
         "en" : {
@@ -5471,22 +5219,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加到机器列表才能存密码"
-          }
-        }
-      }
-    },
-    "加回来" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add It Back"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加回来"
           }
         }
       }
@@ -6175,22 +5907,6 @@
         }
       }
     },
-    "只走你自己的 Tailscale，配对过的设备才能连。Mac 的名字会出现在公开的证书记录里。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only over your own Tailscale, only paired devices. The name of this Mac appears in the public certificate logs."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只走你自己的 Tailscale，配对过的设备才能连。Mac 的名字会出现在公开的证书记录里。"
-          }
-        }
-      }
-    },
     "可以在废纸篓中恢复。" : {
       "localizations" : {
         "en" : {
@@ -6287,22 +6003,6 @@
         }
       }
     },
-    "合上盖子仍会睡眠" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It still sleeps with the lid closed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "合上盖子仍会睡眠"
-          }
-        }
-      }
-    },
     "合并到 ~/.gemini/settings.json 的最外层" : {
       "localizations" : {
         "en" : {
@@ -6379,6 +6079,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同时写入 ~/.tmux.conf（目录跟随在 tmux 里需要）"
+          }
+        }
+      }
+    },
+    "同时移除" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove them as well"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时移除"
+          }
+        }
+      }
+    },
+    "同时移除经它加入的 %lld 台设备" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also remove the %lld device that it let in"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also remove the %lld devices that it let in"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时移除经它加入的 %lld 台设备"
           }
         }
       }
@@ -6495,18 +6239,18 @@
         }
       }
     },
-    "后台不能放到 %@" : {
+    "后台不能部署到 %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The service cannot go to %@"
+            "value" : "The service cannot be deployed on %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "后台不能放到 %@"
+            "value" : "后台不能部署到 %@"
           }
         }
       }
@@ -6943,22 +6687,6 @@
         }
       }
     },
-    "和普通终端一样。选一台常开的，Mac 合上盖子以后那边的连接还在。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As in any terminal. With a machine that is always on, the connection stays when the lid of the Mac is closed."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "和普通终端一样。选一台常开的，Mac 合上盖子以后那边的连接还在。"
-          }
-        }
-      }
-    },
     "响铃" : {
       "localizations" : {
         "en" : {
@@ -7055,18 +6783,18 @@
         }
       }
     },
-    "在 %@ 上放一个后台？" : {
+    "在 %@ 上部署后台？" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Put a service on %@?"
+            "value" : "Deploy a service on %@?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 %@ 上放一个后台？"
+            "value" : "在 %@ 上部署后台？"
           }
         }
       }
@@ -7541,22 +7269,6 @@
         }
       }
     },
-    "在那台电脑的 carTerm 里：设置 ▸ 配对新设备" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In carTerm there: Settings ▸ Pair a new device"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在那台电脑的 carTerm 里：设置 ▸ 配对新设备"
-          }
-        }
-      }
-    },
     "地址" : {
       "localizations" : {
         "en" : {
@@ -7957,18 +7669,30 @@
         }
       }
     },
-    "它会替你登录勾选的机器，别选多人共用的" : {
+    "它保管的 %lld 个标签页保留在它上面。" : {
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It logs in to the ticked machines for you: not for a machine that several people share"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The %lld tab that it keeps stays on it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The %lld tabs that it keeps stay on it."
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "它会替你登录勾选的机器，别选多人共用的"
+            "value" : "它保管的 %lld 个标签页保留在它上面。"
           }
         }
       }
@@ -7985,98 +7709,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它保管的标签页变灰，它回来后自动接上"
-          }
-        }
-      }
-    },
-    "它变回单机。它保管着 %lld 个标签页，选它们去哪里：" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "It is on its own again. It keeps %lld tab. Choose where it goes:"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "It is on its own again. It keeps %lld tabs. Choose where they go:"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它变回单机。它保管着 %lld 个标签页，选它们去哪里："
-          }
-        }
-      }
-    },
-    "它变回单机，不再和别的后台连在一起" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It is on its own again, linked to no other service"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它变回单机，不再和别的后台连在一起"
-          }
-        }
-      }
-    },
-    "它变回单机，不再和别的后台连在一起。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It is on its own again, linked to no other service."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它变回单机，不再和别的后台连在一起。"
-          }
-        }
-      }
-    },
-    "它和勾选的机器上的标签页由它保管，Mac 关机也不断" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It keeps its own tabs and those of the ticked machines, also while the Mac is off"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它和勾选的机器上的标签页由它保管，Mac 关机也不断"
-          }
-        }
-      }
-    },
-    "它和它能登录的机器上的标签页由它保管，Mac 关机也不断" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It keeps its own tabs and those of the machines it can log in to, also while the Mac is off"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它和它能登录的机器上的标签页由它保管，Mac 关机也不断"
           }
         }
       }
@@ -8113,18 +7745,18 @@
         }
       }
     },
-    "它已经和别的后台连在一起。先在那边把它拿出来，再加到这里。" : {
+    "它已经和别的后台连在一起。先在那边把它移除，再添加到这里。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It is linked with other services already. Take it out there first, then add it here."
+            "value" : "It is linked with other services already. Remove it there first, then add it here."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "它已经和别的后台连在一起。先在那边把它拿出来，再加到这里。"
+            "value" : "它已经和别的后台连在一起。先在那边把它移除，再添加到这里。"
           }
         }
       }
@@ -8189,6 +7821,22 @@
         }
       }
     },
+    "它已被移除，现在独立运行。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was removed and runs on its own now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它已被移除，现在独立运行。"
+          }
+        }
+      }
+    },
     "它有 %@，超过设置里的远程文件预览上限 %lld MB（设置 ▸ 文件）。" : {
       "localizations" : {
         "en" : {
@@ -8217,22 +7865,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它现在没有保管标签页。"
-          }
-        }
-      }
-    },
-    "它用自己的密钥能登录的机器，会话由它保管；其余的照旧由这台 Mac 连，要交给它，在“能登录的机器…”里勾。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Where it can log in with its own key, it keeps the sessions. This Mac still connects to the others itself; tick them in “Machines It Can Log In To…” to hand them over."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它用自己的密钥能登录的机器，会话由它保管；其余的照旧由这台 Mac 连，要交给它，在“能登录的机器…”里勾。"
           }
         }
       }
@@ -8297,22 +7929,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它自己的终端"
-          }
-        }
-      }
-    },
-    "它被拿走过，现在是单机。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It was taken out and is on its own now."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它被拿走过，现在是单机。"
           }
         }
       }
@@ -9369,38 +8985,6 @@
         }
       }
     },
-    "已经开着的标签页不动" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tabs that are open stay as they are"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已经开着的标签页不动"
-          }
-        }
-      }
-    },
-    "已经开着的标签页不动。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tabs that are open stay as they are."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已经开着的标签页不动。"
-          }
-        }
-      }
-    },
     "已结束" : {
       "localizations" : {
         "en" : {
@@ -9813,22 +9397,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所有者"
-          }
-        }
-      }
-    },
-    "手机和网页上也能看到它保管的标签页" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The tabs it keeps show on the phone and in browsers as well"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手机和网页上也能看到它保管的标签页"
           }
         }
       }
@@ -10441,54 +10009,6 @@
         }
       }
     },
-    "拿走" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Take Out"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拿走"
-          }
-        }
-      }
-    },
-    "拿走 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Take Out %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拿走 %@"
-          }
-        }
-      }
-    },
-    "拿走…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Take Out…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拿走…"
-          }
-        }
-      }
-    },
     "按下新的快捷键…（Esc 取消）" : {
       "localizations" : {
         "en" : {
@@ -10617,38 +10137,6 @@
         }
       }
     },
-    "接上去" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Join"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接上去"
-          }
-        }
-      }
-    },
-    "接上去…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Join…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接上去…"
-          }
-        }
-      }
-    },
     "接入" : {
       "localizations" : {
         "en" : {
@@ -10661,6 +10149,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接入"
+          }
+        }
+      }
+    },
+    "接入 %@ 上的后台？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join the service on %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接入 %@ 上的后台？"
           }
         }
       }
@@ -10713,18 +10217,34 @@
         }
       }
     },
-    "接到 %@ 上的后台？" : {
+    "接入…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Join the service on %@?"
+            "value" : "Join…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "接到 %@ 上的后台？"
+            "value" : "接入…"
+          }
+        }
+      }
+    },
+    "接入后台" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接入后台"
           }
         }
       }
@@ -11045,22 +10565,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改给它"
-          }
-        }
-      }
-    },
-    "放上去" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Put It There"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "放上去"
           }
         }
       }
@@ -13269,18 +12773,18 @@
         }
       }
     },
-    "机器列表和网页的配色在 ~/.config/carterm/ 里，拿走以后留着。" : {
+    "机器列表在 ~/.config/carterm/ 里，移除以后留着。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The list of machines and the page's colors are in ~/.config/carterm/ and stay there after Take Out…."
+            "value" : "The list of machines is in ~/.config/carterm/ and stays there after Remove…."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "机器列表和网页的配色在 ~/.config/carterm/ 里，拿走以后留着。"
+            "value" : "机器列表在 ~/.config/carterm/ 里，移除以后留着。"
           }
         }
       }
@@ -13533,22 +13037,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "标签页由谁保管"
-          }
-        }
-      }
-    },
-    "标签页都由它保管，它关机就全部断开。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It keeps all tabs: they all end when it shuts down."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "标签页都由它保管，它关机就全部断开。"
           }
         }
       }
@@ -14493,6 +13981,22 @@
         }
       }
     },
+    "没有移除成功" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It Could Not Be Removed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有移除成功"
+          }
+        }
+      }
+    },
     "没有记录（shell 集成会让 bash 每条命令后写入历史）" : {
       "localizations" : {
         "en" : {
@@ -14601,22 +14105,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有配上。"
-          }
-        }
-      }
-    },
-    "没来得及交就关了机：这些标签页变灰，能接手的照样可以在别的后台上接手。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shut down before they were handed on: these tabs turn grey, and those that can be taken over still can be, on another service."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没来得及交就关了机：这些标签页变灰，能接手的照样可以在别的后台上接手。"
           }
         }
       }
@@ -15277,38 +14765,6 @@
         }
       }
     },
-    "用网址接上别的电脑" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add a Computer by Address"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用网址接上别的电脑"
-          }
-        }
-      }
-    },
-    "用网址接上别的电脑…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add a Computer by Address…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用网址接上别的电脑…"
-          }
-        }
-      }
-    },
     "由 %@ 保管" : {
       "localizations" : {
         "en" : {
@@ -15325,7 +14781,7 @@
         }
       }
     },
-    "由 %@ 接手" : {
+    "由 %@ 接管" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15336,12 +14792,12 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由 %@ 接手"
+            "value" : "由 %@ 接管"
           }
         }
       }
     },
-    "由这台 Mac 接手" : {
+    "由这台 Mac 接管" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15352,12 +14808,12 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由这台 Mac 接手"
+            "value" : "由这台 Mac 接管"
           }
         }
       }
     },
-    "由这台 Mac 接手 ⏎" : {
+    "由这台 Mac 接管 ⏎" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15368,39 +14824,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "由这台 Mac 接手 ⏎"
-          }
-        }
-      }
-    },
-    "留在它上面" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "stay on it"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留在它上面"
-          }
-        }
-      }
-    },
-    "留在它上面的标签页照旧在它那里用，别的后台不再看到。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tabs that stay on it are used there as before. The other services no longer see them."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留在它上面的标签页照旧在它那里用，别的后台不再看到。"
+            "value" : "由这台 Mac 接管 ⏎"
           }
         }
       }
@@ -15709,22 +15133,6 @@
         }
       }
     },
-    "私钥和密码留在这台 Mac" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Private keys and passwords stay on this Mac"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "私钥和密码留在这台 Mac"
-          }
-        }
-      }
-    },
     "移到上边的窗格或区域" : {
       "localizations" : {
         "en" : {
@@ -15869,18 +15277,34 @@
         }
       }
     },
-    "移除 %@…" : {
+    "移除 %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove %@…"
+            "value" : "Remove %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "移除 %@…"
+            "value" : "移除 %@"
+          }
+        }
+      }
+    },
+    "移除“%@”…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove “%@”…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除“%@”…"
           }
         }
       }
@@ -15897,6 +15321,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除“%@”？"
+          }
+        }
+      }
+    },
+    "移除…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除…"
           }
         }
       }
@@ -16013,34 +15453,34 @@
         }
       }
     },
-    "程序放不上去。" : {
+    "程序没有部署成功。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The program could not be put there."
+            "value" : "The program could not be deployed."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "程序放不上去。"
+            "value" : "程序没有部署成功。"
           }
         }
       }
     },
-    "程序放不上去（状态 %d）。" : {
+    "程序没有部署成功（状态 %d）。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The program could not be put there (status %d)."
+            "value" : "The program could not be deployed (status %d)."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "程序放不上去（状态 %d）。"
+            "value" : "程序没有部署成功（状态 %d）。"
           }
         }
       }
@@ -17573,22 +17013,6 @@
         }
       }
     },
-    "让一台常开的机器保管标签页，Mac 关机也不断" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A machine that is always on keeps tabs, also while the Mac is off"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "让一台常开的机器保管标签页，Mac 关机也不断"
-          }
-        }
-      }
-    },
     "让它能登录" : {
       "localizations" : {
         "en" : {
@@ -18129,6 +17553,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "输出："
+          }
+        }
+      }
+    },
+    "迁移" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "迁移"
+          }
+        }
+      }
+    },
+    "迁移 %@ 的标签页" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the Tabs of %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "迁移 %@ 的标签页"
+          }
+        }
+      }
+    },
+    "迁移到" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move To"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "迁移到"
+          }
+        }
+      }
+    },
+    "迁移标签页…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move Tabs…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "迁移标签页…"
           }
         }
       }
@@ -19681,6 +19169,38 @@
         }
       }
     },
+    "通过网址添加…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add by Address…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过网址添加…"
+          }
+        }
+      }
+    },
+    "通过网址添加后台" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a Service by Address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过网址添加后台"
+          }
+        }
+      }
+    },
     "那个网址不是 carTerm 的。" : {
       "localizations" : {
         "en" : {
@@ -19725,6 +19245,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "那台是 Windows 的 WSL2 时，Windows 的开始菜单和启动应用里各放一个 carTerm。"
+          }
+        }
+      }
+    },
+    "那台电脑上“配对新设备”显示的 6 位" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The 6 digits of “Pair a new device” on that computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那台电脑上“配对新设备”显示的 6 位"
           }
         }
       }
@@ -19825,18 +19361,34 @@
         }
       }
     },
-    "都在 ~/.carterm/ 里，不需要管理员权限，“拿走…”以后一起删掉：" : {
+    "部署" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All of it in ~/.carterm/, without administrator rights, and deleted again after Take Out…:"
+            "value" : "Deploy"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "都在 ~/.carterm/ 里，不需要管理员权限，“拿走…”以后一起删掉："
+            "value" : "部署"
+          }
+        }
+      }
+    },
+    "都在 ~/.carterm/ 里，不需要管理员权限，“移除…”以后一起删掉：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All of it in ~/.carterm/, without administrator rights, and deleted again after Remove…:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都在 ~/.carterm/ 里，不需要管理员权限，“移除…”以后一起删掉："
           }
         }
       }
@@ -19885,38 +19437,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "配对新设备"
-          }
-        }
-      }
-    },
-    "配对过的手机、平板和浏览器：%@\n点一下，可以移除其中一台。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paired phones, tablets and browsers: %@\nClick to remove one of them."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配对过的手机、平板和浏览器：%@\n点一下，可以移除其中一台。"
-          }
-        }
-      }
-    },
-    "配对过的设备，哪个后台都认" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paired devices, known to every service"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配对过的设备，哪个后台都认"
           }
         }
       }
@@ -19997,22 +19517,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重启"
-          }
-        }
-      }
-    },
-    "重启 Mac 后登录即可，不用先打开 carTerm" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After a restart of the Mac too, once you have logged in"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重启 Mac 后登录即可，不用先打开 carTerm"
           }
         }
       }
@@ -20189,6 +19693,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重命名（F2）"
+          }
+        }
+      }
+    },
+    "重新加入" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add It Again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新加入"
           }
         }
       }

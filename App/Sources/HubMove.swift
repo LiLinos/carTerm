@@ -43,7 +43,7 @@ enum HubMove {
         }
     }
 
-    /// Out of the network (§23.14 拿走), with a say about where its tabs go (图 3). It is by
+    /// Out of the network (§23.14 移除), with a say about where its tabs go (图 3). It is by
     /// itself from then on; this Mac does without it, and what this Mac alone has put there
     /// goes once nothing of this Mac's runs there (`ServerPrograms.clear`).
     static func take(_ host: String, in w: NSWindow) {

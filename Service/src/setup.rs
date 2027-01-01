@@ -83,7 +83,7 @@ fn help() {
         ("", say!("地址、会话、配对过的设备", "Addresses, sessions, paired devices")),
         (" pair", say!("配对一台新设备", "Pair a new device")),
         (" update", say!("更新到新版，正在运行的程序不断", "Update; what is running goes on")),
-        (" remove", say!("停止并删掉", "Stop it and take it away")),
+        (" remove", say!("停止并移除", "Stop it and take it away")),
     ];
     let n = l.iter().map(|(c, _)| me().len() + c.len()).max().unwrap_or(0);
     l.iter().for_each(|(c, what)| println!("  {:n$}   {what}", me().to_string() + c));
@@ -259,11 +259,11 @@ fn pair(waits: bool) -> io::Result<()> {
 pub fn farewell() -> io::Result<String> {
     let n = sessions()?;
     let mut all = vec![match n {
-        0 => say!("会删掉 {} 里的程序和配对过的设备。", "This takes away the program in {} and the paired devices.", ALL),
-        _ => say!("会结束 {} 个会话，删掉 {} 里的程序和配对过的设备。", "This ends {} sessions and takes away the program in {} and the paired devices.", n, ALL),
+        0 => say!("会删除 {} 里的程序和配对过的设备。", "This takes away the program in {} and the paired devices.", ALL),
+        _ => say!("会结束 {} 个会话，删除 {} 里的程序和配对过的设备。", "This ends {} sessions and takes away the program in {} and the paired devices.", n, ALL),
     }];
     if wsl::is_on() {
-        all.push(say!("Windows 开始菜单和启动应用里的 carTerm 也会拿掉。", "carTerm also goes from Windows' Start menu and startup apps."));
+        all.push(say!("Windows 开始菜单和启动应用里的 carTerm 也会一并移除。", "carTerm also goes from Windows' Start menu and startup apps."));
     }
     all.push(match cfg!(windows) {
         true => say!("机器列表和设置留在用户文件夹的 .config\\carterm 里。继续？", "The machines and settings stay in .config\\carterm of your user folder. Go on?"),
@@ -282,7 +282,7 @@ fn remove() -> io::Result<()> {
     }
     shell::quit()?;
     take_away();
-    println!("{}", say!("已删掉。", "It is gone."));
+    println!("{}", say!("已移除。", "It is gone."));
     Ok(())
 }
 pub fn take_away() {

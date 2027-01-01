@@ -10,7 +10,7 @@ final class HubJoin: NSWindowController {
 
     private let hub: SSHTarget, others: Int
     private let problem = NSTextField(wrappingLabelWithString: "")
-    private let cancel = NSButton(title: L("取消"), target: nil, action: nil), go = NSButton(title: L("接入"), target: nil, action: nil)
+    private let cancel = NSButton(title: L("取消"), target: nil, action: nil), go = NSButton(title: L("接入后台"), target: nil, action: nil)
     private let spinner = NSProgressIndicator()
 
     /// `givenUp`: they do not want it after all.
