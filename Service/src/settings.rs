@@ -1,5 +1,5 @@
-//! What is set on the page (technical-design.md §23.12): machines, how it looks, who may come
-//! in, and the service itself. A Mac with carTerm open answers the same questions itself
+//! What is set on the page (technical-design.md §23.12): machines, who may come in, and the
+//! service itself. How it looks is each device's own (§23.14). A Mac with carTerm open answers the same questions itself
 //! (`WebSettings` in the app).
 use crate::own::{self, Wrong};
 use crate::peer::Peer;
@@ -63,7 +63,7 @@ fn answer(web: &'static Web, p: &Arc<Peer>, a: &Asked) -> Result<Value, Wrong> {
         }
         "settings" => {
             let o = own::load();
-            Ok(json!({ "server": true, "name": o.name, "theme": o.theme, "themes": own::themes(), "devices": web.devices(p), "macs": crate::macs::load().macs.into_values().collect::<Vec<_>>(), "sessions": web.away.sessions(), "version": crate::setup::version(), "problems": o.problems }))
+            Ok(json!({ "server": true, "name": o.name, "devices": web.devices(p), "macs": crate::macs::load().macs.into_values().collect::<Vec<_>>(), "sessions": web.away.sessions(), "version": crate::setup::version(), "problems": o.problems }))
         }
         _ => set(web, a),
     }
@@ -80,19 +80,12 @@ fn machine(name: &str) -> Value {
     let shells = (kind == "here").then(|| [(String::new(), "PowerShell".into())].into_iter().chain(crate::session::shells().into_iter().map(|s| (s.1, s.0))).collect::<Vec<_>>());
     #[cfg(unix)]
     let shells = None::<()>;
-    json!({ "kind": kind, "entry": entry, "detail": its.map(|m| &m.detail), "others": others, "shells": shells, "themes": own::themes() })
+    json!({ "kind": kind, "entry": entry, "detail": its.map(|m| &m.detail), "others": others, "shells": shells })
 }
 
 fn set(web: &'static Web, a: &Asked) -> Result<Value, Wrong> {
     let value = a.value.as_deref().unwrap_or("");
     match a.what.as_str() {
-        "theme" => {
-            if own::built().is_theme(value) {
-                own::edit("settings.json", |s| { s.insert("theme".into(), value.into()); Ok(()) })?;
-                web.look_again();
-            }
-            Ok(json!({}))
-        }
         "part" => {
             web.part_with(value);
             Ok(json!({}))

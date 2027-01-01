@@ -2381,9 +2381,6 @@ final class SessionViewController: NSViewController {
     private var stripHeight: CGFloat { [transferHint, keyHint].first { !$0.isHidden }?.fittingSize.height ?? 0 }
     private func placeAboveStrips() { terminalBottom?.constant = -stripHeight }
 
-    /// The terminal's colours where they are this host's own (§18.2).
-    var ownColors: (Palette, TerminalTheme)? { ownPalette.map { ($0, AppContext.shared.style(for: target).config?.theme ?? Palette.currentTheme) } }
-
     // MARK: Files through the terminal (§6.6)
 
     /// The shell said it has no rz (upload) or sz (download).

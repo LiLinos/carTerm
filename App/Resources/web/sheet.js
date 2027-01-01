@@ -154,9 +154,12 @@ export class Sheet {
     if (m.why) return this.page.toast(this.why(m.why), 3000);
     const e = m.entry, kind = m.kind, is = {}, f = {};
     // What it is like now, as the fields have it.
-    const was = { hostName: e.hostName ?? '', port: e.port ?? '', user: e.user ?? '', alternates: (e.alternates ?? []).join(' '), proxyJump: e.proxyJump ?? '', color: e.color ?? null, theme: e.theme ?? null,
+    const was = { hostName: e.hostName ?? '', port: e.port ?? '', user: e.user ?? '', alternates: (e.alternates ?? []).join(' '), proxyJump: e.proxyJump ?? '', color: e.color ?? null,
       remoteCommand: e.remoteCommand ?? '', tmuxSession: e.tmuxSession ?? '', remoteLang: e.remoteLang ?? LANG };
     Object.assign(is, was);
+    // Its colours are this device's own (§23.14): kept here, and no service hears of them.
+    const paints = name ? this.page.theme(name) : null;
+    let paint = paints;
     const field = (k, label, o = {}) => { const r = this.field(label, is[k], { id: k, ...o }); f[k] = r.input; r.input.addEventListener('input', () => { is[k] = r.input.value; o.also?.(); }); if (m.locked) r.input.disabled = true; return r; };
     // One that may be chosen from a list instead: [[value, words]].
     const listed = (k, label, all, o = {}) => field(k, label, { ...o, end: all.length > 1 && !m.locked ? this.act(S.pick, () => this.choose(label, all, is[k], v => { is[k] = f[k].value = v; })) : null });
@@ -181,19 +184,21 @@ export class Sheet {
     };
     const save = async then => {
       const set = change(), to = called.trim() || (name || full({ ...e, ...set }).replace(/[[\]]/g, ''));
-      if (name && to === name && !Object.keys(set).length) return this.close();
+      const painted = () => { if (paint !== paints || to !== name && paints) { this.page.paint(null, name); this.page.paint(paint, to); } };
+      if (name && to === name && !Object.keys(set).length) { painted(); return this.close(); }
       if (was.color === 'red' && set.color !== undefined && kind !== 'here' && !await this.page.sure({ title: S.noRed(name), text: S.noRedText, ok: S.noRedDo })) return;
       this.busy(true); this.says('');
       const r = await this.page.ask({ t: 'keep', name: to, ...(name ? { was: name } : {}), set });
       if (this.view) this.busy(false);
       if (r.why) return this.says(this.why(r.why));
+      if (name) painted();
       this.close(); then?.(to);
     };
 
     if (!name) {
       // The name follows from the address, until there is one.
       const named = () => { f.name.placeholder = full(parse(is.hostName) ?? {}).replace(/[[\]]/g, '') || S.nameHint; };
-      const body = [this.head(''), field('hostName', S.address, { hint: 'user@host:port', kind: 'url', also: named }), names(S.name, S.nameHint), ...color(), this.head(S.ifNeeded), field('alternates', S.others, { hint: S.othersHint }), jump(), ...start(), this.note(S.password)];
+      const body = [this.head(''), field('hostName', S.address, { hint: 'user@host:port', kind: 'url', also: named }), names(S.name, S.nameHint), ...color(), this.head(S.ifNeeded), field('alternates', S.others, { hint: S.othersHint }), jump(), ...start()];
       const view = { title: S.addMachine, body, ok: { text: S.connect, act: () => (is.hostName.trim() ? save(n => this.page.open(n)) : (this.says(S.noAddress), f.hostName.focus())) } };
       this.show(view);
       return f.hostName.focus();
@@ -212,7 +217,7 @@ export class Sheet {
       ],
       look: () => [
         ...(kind === 'here' && this.page.server() ? [names(S.name)] : []), ...color(),
-        ...(kind === 'here' ? [] : [this.head(S.theme), this.themes(m.themes.filter(t => !t.light), is.theme, { id: null, name: S.asPage, colors: this.page.four() }, t => { is.theme = t; })]),
+        ...(kind === 'here' ? [] : [this.head(S.theme), this.themes(this.page.themes().slice(1), paint, { ...this.page.themes().find(t => t.id === this.page.theme()), id: null, name: S.asPage }, t => { paint = t; })]),
       ],
       start: () => [...start(), ...(kind === 'here' ? [] : [field('remoteLang', S.lang, { hint: S.noLang })])],
     };
@@ -247,15 +252,15 @@ export class Sheet {
     const draw = s => {
       const S = this.W.sheet;
       view.title = S.settings;
-      if (s.why) { view.body = [this.head(S.look), speech(), this.note(this.why(s.why))]; return; }
-      const theme = s.themes.find(t => t.id === s.theme), named = theme?.name || S.themes[s.theme] || '';
-      const paint = async t => { const r = await this.page.ask({ t: 'set', what: 'theme', value: t }); if (!r.why) s.theme = t; };
+      // The colours are this device's own (§23.14), whatever the service says.
+      const themes = this.page.themes(), on = this.page.theme(), named = themes.find(t => t.id === on)?.name || S.themes[on] || '';
+      const look = [this.head(S.look), this.row(S.theme, named, more(), () => this.show({ title: S.theme, body: [this.head(''), this.themes(themes, on, null, t => { this.page.paint(t); draw(s); })] })), speech()];
+      if (s.why) { view.body = [...look, this.note(this.why(s.why))]; return; }
       const device = d => this.row('', d.name, [d.me ? S.thisOne : d.here ? S.connected : this.page.when(d.seen), this.act(S.part, () => this.part(d, again), true)]);
       view.body = [
-        this.head(S.look), this.row(S.theme, named, more(), () => this.show({ title: S.theme, body: [this.head(''), this.themes(s.themes, s.theme, null, async t => { await paint(t); draw(s); }), ...(s.server ? [] : [this.note(S.notMac)])] })), speech(),
+        ...look,
         this.head(S.devices), ...s.devices.sort((a, b) => b.me - a.me || b.here - a.here || b.seen - a.seen).map(device), ...(s.macs ?? []).map(m => this.row('', m.name, this.page.when(m.seen))), this.row('', el('span', 'do', S.pairNew), null, () => this.pair(s.devices.length)),
         this.head(this.W.hub), this.row(S.runsOn, s.name, S.sessions(s.sessions)), this.version(s),
-        ...(s.server ? [] : [this.note(S.macHub)]),
       ];
       view.bad = s.server ? { text: S.stopIt, act: () => this.stop(s) } : null;
       if (this.view === view) this.draw();

@@ -27,22 +27,18 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var host: String?
         /// Its title is not the program's.
         public var named: Bool
-        /// Its host's own.
-        public var colors: WebColors.Terminal?
         public var status: String?
         /// How large the device wants it, columns and rows; only of those that go by one.
         public var grid: [Int]?
         /// Its terminal on a server that is a Mac, once it is known (§7.7).
         public var tty: String?
-        public init(id: UUID, web: WebTab, host: String?, named: Bool, colors: WebColors.Terminal?, status: String?, grid: [Int]?, tty: String? = nil) {
-            self.id = id; self.web = web; self.host = host; self.named = named; self.colors = colors; self.status = status; self.grid = grid; self.tty = tty
+        public init(id: UUID, web: WebTab, host: String?, named: Bool, status: String?, grid: [Int]?, tty: String? = nil) {
+            self.id = id; self.web = web; self.host = host; self.named = named; self.status = status; self.grid = grid; self.tty = tty
         }
     }
     public struct Host: Encodable, Equatable, Sendable {
         public var name: String
         public var web: WebHost
-        public var colors: WebColors.Terminal?
-        public var look: Look?
         /// Runs `command` there over the connection it has.
         public var reach: [String]
         /// Its files, over the same.
@@ -56,8 +52,8 @@ public struct WebAway: Encodable, Equatable, Sendable {
         public var launch: Launch?
         /// Runs `command` there in a terminal.
         public var see: Launch?
-        public init(web: WebHost, colors: WebColors.Terminal?, look: Look?, reach: [String], sftp: [String], lead: [String] = [], own: [String] = [], launch: Launch?, see: Launch? = nil) {
-            name = web.name; self.web = web; self.colors = colors; self.look = look; self.reach = reach; self.sftp = sftp; self.lead = lead; self.own = own; self.launch = launch; self.see = see
+        public init(web: WebHost, reach: [String], sftp: [String], lead: [String] = [], own: [String] = [], launch: Launch?, see: Launch? = nil) {
+            name = web.name; self.web = web; self.reach = reach; self.sftp = sftp; self.lead = lead; self.own = own; self.launch = launch; self.see = see
         }
     }
 
@@ -86,6 +82,8 @@ public struct WebAway: Encodable, Equatable, Sendable {
     public var shell: Launch
     /// The environment of all of them.
     public var env: [String: String]
+    /// Each device has its colours itself (§23.14). These two are for what is of before: a page
+    /// that had its colours from here, and a service that asked how a new tab looks.
     public var colors: WebColors
     public var look: Look
     /// In the Mac's language: here, ended, lost; blocked, permission, question, auth, error,

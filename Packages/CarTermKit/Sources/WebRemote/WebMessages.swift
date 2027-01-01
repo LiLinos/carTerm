@@ -364,8 +364,8 @@ public struct WebMarks: Codable, Equatable, Sendable {
 
 public enum WebReply: Sendable {
     case tabs(mac: String, mark: WebMark, tabs: [WebTab], hosts: [WebHost], colors: WebColors)
-    /// `more`: there is earlier history. `colors`: this host's own.
-    case screen(stream: UInt8, columns: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? = nil)
+    /// `more`: there is earlier history.
+    case screen(stream: UInt8, columns: Int, rows: Int, more: Bool, marks: WebMarks? = nil)
     /// Commands typed or ended since, and whether the shell waits for one.
     case commands(stream: UInt8, WebMarks)
     case gone(stream: UInt8)
@@ -385,7 +385,7 @@ public enum WebReply: Sendable {
     case answer(String, Int, [String: JSONValue])
 
     private struct Tabs: Encodable { var t = "tabs", mac: String, mark: WebMark, tabs: [WebTab], hosts: [WebHost], colors: WebColors }
-    private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, colors: WebColors.Terminal?, marks: WebMarks? }
+    private struct Screen: Encodable { var t = "screen", stream: UInt8, cols: Int, rows: Int, more: Bool, marks: WebMarks? }
     private struct Commands: Encodable { var t = "commands", stream: UInt8, commands: [WebMarks.Command], waiting: Int? }
     private struct Gone: Encodable { var t = "gone", stream: UInt8 }
     private struct Typed: Encodable { var t = "typed", n: Int, ok: Bool }
@@ -399,8 +399,8 @@ public enum WebReply: Sendable {
         let d: Data?
         switch self {
         case .tabs(let mac, let mark, let tabs, let hosts, let colors): d = try? e.encode(Tabs(mac: mac, mark: mark, tabs: tabs, hosts: hosts, colors: colors))
-        case .screen(let s, let c, let r, let more, let colors, let marks):
-            d = try? e.encode(Screen(stream: s, cols: c, rows: r, more: more, colors: colors, marks: marks))
+        case .screen(let s, let c, let r, let more, let marks):
+            d = try? e.encode(Screen(stream: s, cols: c, rows: r, more: more, marks: marks))
         case .commands(let s, let m): d = try? e.encode(Commands(stream: s, commands: m.commands, waiting: m.waiting))
         case .gone(let s): d = try? e.encode(Gone(stream: s))
         case .typed(let n, let ok): d = try? e.encode(Typed(n: n, ok: ok))

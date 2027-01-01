@@ -38,11 +38,9 @@ pub struct Kit {
     pub shell: Launch,
     /// The environment of all of them.
     pub env: BTreeMap<String, String>,
-    /// `light` in them: others by day.
+    /// For the pages of before, which had their colours from here; `light` in them: others by
+    /// day. A page has its own now (§23.14).
     pub colors: Value,
-    pub look: Look,
-    #[serde(default)]
-    pub light: Option<Look>,
     /// carTerm's words, in its language: here, ended, lost; attention, blocked, permission,
     /// question, auth, error, done, working. Without them the page has its own.
     pub words: BTreeMap<String, String>,
@@ -72,8 +70,6 @@ pub struct Tab {
     /// The user gave it its name.
     #[serde(default)]
     pub named: bool,
-    /// Its host has colours of its own.
-    pub colors: Option<Value>,
     /// Where ssh's wrapper writes how it ended.
     pub status: Option<String>,
     /// Opened on a device since; given another name there.
@@ -99,11 +95,6 @@ pub struct Tab {
 pub struct Host {
     pub name: String,
     pub web: Map<String, Value>,
-    pub colors: Option<Value>,
-    #[serde(default)]
-    pub look: Option<Look>,
-    #[serde(default)]
-    pub light: Option<Look>,
     /// Runs `COMMAND` there over the connection it has.
     #[serde(default)]
     pub reach: Vec<String>,
@@ -193,7 +184,9 @@ struct Asked {
     was: Option<String>,
     like: Option<String>,
     name: Option<String>,
-    /// The device is by day.
+    /// The colours of the device, for what a new tab says of itself; from a page of before:
+    /// whether it is day there.
+    theme: Option<String>,
     light: bool,
     /// About a repository (§22.12); in `git`: for a new tab.
     #[serde(flatten)]
@@ -347,7 +340,7 @@ impl Away {
             o.fill(k);
             // Tabs as well as what is still to be opened.
             for i in 0..k.tabs.len() {
-                let (mut web, colors) = k.told(&k.tabs[i].id, k.tabs[i].host.as_deref());
+                let mut web = k.told(&k.tabs[i].id, k.tabs[i].host.as_deref());
                 // One that is no longer in the list still is not this machine.
                 if let Some(h) = k.tabs[i].host.as_deref().filter(|_| !web.contains_key("shape")) {
                     web.extend(o.sign(h, None));
@@ -355,7 +348,6 @@ impl Away {
                 let t = &mut k.tabs[i];
                 ["shape", "color", "light", "readOnly", "place", "host"].iter().for_each(|w| _ = t.web.remove(*w));
                 t.web.extend(web);
-                t.colors = colors;
             }
             colour::set(k.rules.clone());
         }
@@ -494,10 +486,7 @@ impl Away {
         let lines = o.lines.clamp(0, 50_000) as usize;
         let taken = t.now.lock().unwrap().picture(&w, lines);
         let Some((b, more, z)) = taken else { return p.failed(w.stream, w.id, w.generation) };
-        let mut head = json!({ "t": "screen", "stream": w.stream, "cols": z.cols, "rows": z.rows, "more": more && !w.brief && lines < 50_000 });
-        if let Some(c) = tab.colors {
-            head["colors"] = c;
-        }
+        let head = json!({ "t": "screen", "stream": w.stream, "cols": z.cols, "rows": z.rows, "more": more && !w.brief && lines < 50_000 });
         p.picture(Wanted { brief: w.brief && more, ..w }, head.to_string().into_bytes(), &b);
     }
 
@@ -587,7 +576,7 @@ impl Away {
                 later(Box::new(move || _ = t.type_in(|c| match lines { Some(n) => c.wheel(n, x, y), None => c.click(x, y) })));
             }
             "new" => {
-                let Some(id) = self.start(a.host, a.like, a.cols.zip(a.rows), a.light, a.git) else { return false };
+                let Some(id) = self.start(a.host, a.like, a.cols.zip(a.rows), own::built().look(a.theme.as_deref(), a.light), a.git) else { return false };
                 // In its list first.
                 self.tell(&[], Some(p));
                 p.send(json(json!({ "t": "opened", "tab": id })));
@@ -636,7 +625,7 @@ impl Away {
             "take" => {
                 let (Some(n), p) = (a.n, p.clone()) else { return false };
                 thread::spawn(move || {
-                    let why = self.take_over(a.tab, a.from.as_deref().unwrap_or(""), a.its.unwrap_or_default(), a.cols.zip(a.rows), a.light, a.text.as_deref().unwrap_or("")).err();
+                    let why = self.take_over(a.tab, a.from.as_deref().unwrap_or(""), a.its.unwrap_or_default(), a.cols.zip(a.rows), own::built().look(a.theme.as_deref(), a.light), a.text.as_deref().unwrap_or("")).err();
                     p.send(json(json!({ "t": "take", "n": n, "why": why })));
                 });
             }
@@ -972,7 +961,7 @@ impl Away {
 
     /// A tab on this Mac or on a host, or where another one is; for one command about a
     /// repository, and gone with it. Returns its id.
-    fn start(&self, host: Option<String>, like: Option<String>, room: Option<(i64, i64)>, light: bool, git: Option<git::Asked>) -> Option<String> {
+    fn start(&self, host: Option<String>, like: Option<String>, room: Option<(i64, i64)>, look: Look, git: Option<git::Asked>) -> Option<String> {
         if git.as_ref().is_some_and(|g| !g.shows()) {
             return None;
         }
@@ -988,15 +977,15 @@ impl Away {
         let id = sys::uuid();
         let (c, r) = room.unwrap_or((100, 30));
         let grid = (c.clamp(20, 500) as u16, r.clamp(5, 300) as u16);
-        let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 }, light, git.as_ref())?;
-        let (mut web, colors) = k.told(&id, host.as_deref());
+        let status = k.run(&id, host.as_deref(), there, Size { cols: grid.0, rows: grid.1, width: grid.0 as u32 * 16, height: grid.1 as u32 * 34 }, look, git.as_ref())?;
+        let mut web = k.told(&id, host.as_deref());
         web.insert("loose".into(), true.into());
         let once = git.is_some();
         if let Some(g) = git {
             web.insert("once".into(), true.into());
             web.insert("title".into(), typable(&g.title).chars().take(80).collect::<String>().into());
         }
-        k.tabs.push(Tab { id: id.clone(), web, host, named: once, colors, status, new: true, again: false, renamed: once, tty: None, grid: Some(grid), times: 0 });
+        k.tabs.push(Tab { id: id.clone(), web, host, named: once, status, new: true, again: false, renamed: once, tty: None, grid: Some(grid), times: 0 });
         Some(id)
     }
 
@@ -1008,7 +997,8 @@ impl Away {
         let kit = self.kit.lock().unwrap();
         let Some(k) = kit.as_ref() else { return false };
         let cwd = cwd.filter(|d| host.is_none() && os::own(d).is_dir());
-        let begins = |k: &Kit| k.made(id, host, cwd, size, false, None).map(|(t, _)| t.begin_shown(all())).is_some();
+        // carTerm says how it looks once it shows it.
+        let begins = |k: &Kit| k.made(id, host, cwd, size, own::built().look(None, false), None).map(|(t, _)| t.begin_shown(all())).is_some();
         let Some(c) = command else { return begins(k) };
         // What carTerm itself has run is for the shell that every other system has; the rest is the
         // user's own, for the one that there is.
@@ -1080,13 +1070,13 @@ impl Away {
     /// service's own machine; `host`: there is no way from here to its machine; `none`.
     /// `its`: what whoever asks knows of the tab, as the service that keeps it told it. `room`:
     /// how large the screen is that asks. `line`: said below what the tab showed.
-    pub fn take_over(&'static self, tab: Option<String>, from: &str, its: Map<String, Value>, room: Option<(i64, i64)>, light: bool, line: &str) -> Result<(), &'static str> {
-        self.taken(tab, from, its, room, light, line)?;
+    pub fn take_over(&'static self, tab: Option<String>, from: &str, its: Map<String, Value>, room: Option<(i64, i64)>, look: Look, line: &str) -> Result<(), &'static str> {
+        self.taken(tab, from, its, room, look, line)?;
         crate::web::web().tabs_changed();
         crate::mesh::changed();
         Ok(())
     }
-    fn taken(&self, tab: Option<String>, from: &str, its: Map<String, Value>, room: Option<(i64, i64)>, light: bool, line: &str) -> Result<(), &'static str> {
+    fn taken(&self, tab: Option<String>, from: &str, its: Map<String, Value>, room: Option<(i64, i64)>, look: Look, line: &str) -> Result<(), &'static str> {
         let id = tab.filter(|t| t.len() == 36 && t.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).ok_or("none")?;
         let text = |k: &str| its.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
         let host = text("host").filter(|h| own::is_name(h)).ok_or("here")?.to_string();
@@ -1121,7 +1111,7 @@ impl Away {
             let there = format!(r#"cd {} 2>/dev/null; [ -e "$HOME/.hushlogin" ] || cat /run/motd.dynamic /etc/motd 2>/dev/null; exec "${{SHELL:-/bin/sh}}" -l"#, format!("'{}'", d.replace('\'', r"'\''")));
             argv.extend(["run".to_string(), format!("exec /bin/sh -c {}", git::quoted(&there))]);
         }
-        let (t, status) = with.made(&id, Some(&host), None, size, light, None).ok_or("host")?;
+        let (t, status) = with.made(&id, Some(&host), None, size, look, None).ok_or("host")?;
         // What it showed, and a line of the page's below it.
         if let Some(p) = given.as_ref().map(|g| &g.picture).filter(|p| hangs == "ssh" && !p.is_empty()) {
             let mut n = t.now.lock().unwrap();
@@ -1131,13 +1121,13 @@ impl Away {
             n.core.answers();
         }
         t.begin(all());
-        let (mut web, colors) = k.told(&id, Some(&host));
+        let mut web = k.told(&id, Some(&host));
         web.insert("loose".into(), true.into());
         let named = text("title").filter(|_| its.get("named").is_some_and(|n| n == true));
         if let Some(n) = named {
             web.insert("title".into(), typable(n).chars().take(80).collect::<String>().into());
         }
-        k.tabs.push(Tab { id, web, host: Some(host), named: named.is_some(), colors, status, new: true, again: false, renamed: named.is_some(), tty: None, grid: Some(grid), times });
+        k.tabs.push(Tab { id, web, host: Some(host), named: named.is_some(), status, new: true, again: false, renamed: named.is_some(), tty: None, grid: Some(grid), times });
         Ok(())
     }
 
@@ -1148,11 +1138,11 @@ impl Away {
             let k = kit.as_mut()?;
             let i = k.tabs.iter().position(|t| t.id == tab)?;
             let old = k.tabs[i].term().filter(|_| k.can_go_on(&k.tabs[i]))?;
-            let (size, ended, light) = { let n = old.now.lock().unwrap(); (n.size, n.ended.is_some(), !n.core.looks().dark) };
+            let (size, ended, look) = { let n = old.now.lock().unwrap(); (n.size, n.ended.is_some(), n.core.looks().clone()) };
             if !ended {
                 return None;
             }
-            let status = k.run(tab, k.tabs[i].host.clone().as_deref(), None, size, light, None)?;
+            let status = k.run(tab, k.tabs[i].host.clone().as_deref(), None, size, look, None)?;
             (k.tabs[i].status, k.tabs[i].again, k.tabs[i].tty) = (status, true, None);
             old
         };
@@ -1177,8 +1167,8 @@ impl Kit {
         self.env.clone()
     }
 
-    /// What a page is told of a tab on that machine, whatever happens in it; and its colours.
-    fn told(&self, id: &str, host: Option<&str>) -> (Map<String, Value>, Option<Value>) {
+    /// What a page is told of a tab on that machine, whatever happens in it.
+    fn told(&self, id: &str, host: Option<&str>) -> Map<String, Value> {
         let on = host.and_then(|n| self.hosts.iter().find(|h| h.name == n));
         let mut web = Map::from_iter([("id".to_string(), Value::from(id)), ("place".into(), host.map_or(self.word("here"), String::from).into())]);
         if let Some(h) = host {
@@ -1189,7 +1179,7 @@ impl Kit {
                 web.insert(n.into(), v.clone());
             }
         }
-        (web, on.and_then(|h| h.colors.clone()))
+        web
     }
     fn word(&self, k: &str) -> String {
         self.words.get(k).cloned().unwrap_or(k.into())
@@ -1211,8 +1201,8 @@ impl Kit {
         let mut new: Vec<_> = all().all().into_iter().filter(|t| !self.tabs.iter().any(|x| x.id == t.id)).filter(|t| { let n = t.now.lock().unwrap(); n.ended.is_none() && !n.closed }).collect();
         new.sort_by_key(|t| t.started);
         for t in new {
-            let (web, colors) = self.told(&t.id, t.host.as_deref());
-            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, colors, status: None, new: false, again: false, renamed: false, tty: None, grid: None, times: 0 });
+            let web = self.told(&t.id, t.host.as_deref());
+            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, status: None, new: false, again: false, renamed: false, tty: None, grid: None, times: 0 });
         }
     }
     fn can_go_on(&self, t: &Tab) -> bool {
@@ -1221,12 +1211,12 @@ impl Kit {
 
     /// Starts what a tab runs, and has the service look after it. Returns where ssh's status
     /// goes; None: it does not start.
-    fn run(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size, light: bool, git: Option<&git::Asked>) -> Option<Option<String>> {
-        let (t, status) = self.made(id, host, cwd, size, light, git)?;
+    fn run(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size, look: Look, git: Option<&git::Asked>) -> Option<Option<String>> {
+        let (t, status) = self.made(id, host, cwd, size, look, git)?;
         t.begin(all());
         Some(status)
     }
-    fn made(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size, light: bool, git: Option<&git::Asked>) -> Option<(Arc<Term>, Option<String>)> {
+    fn made(&self, id: &str, host: Option<&str>, cwd: Option<String>, size: Size, look: Look, git: Option<&git::Asked>) -> Option<(Arc<Term>, Option<String>)> {
         let on = match host {
             Some(n) => Some(self.hosts.iter().find(|h| h.name == n)?),
             None => None,
@@ -1260,8 +1250,7 @@ impl Kit {
             }
         };
         let mut now = Now::new(Core::new(size), size);
-        let of = |dark: &Look, day: &Option<Look>| day.clone().filter(|_| light).unwrap_or(dark.clone());
-        now.leave(0, on.and_then(|h| h.look.as_ref().map(|l| of(l, &h.light))).unwrap_or_else(|| of(&self.look, &self.light)));
+        now.leave(0, look);
         let t = Term::new(id.into(), host.map(String::from), pty, term::milliseconds(), now);
         all().add(&t);
         Some((t, status))

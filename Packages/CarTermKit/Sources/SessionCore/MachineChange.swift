@@ -7,9 +7,10 @@ extension SettingsValues {
     public enum MachineKind: Sendable { case own, file, here }
     /// How it is reached: of one in ~/.ssh/config that file says so.
     private static let address: Set<String> = ["hostName", "user", "port", "proxyJump"]
-    /// What this Mac itself starts with is never taken from elsewhere.
+    /// What this Mac itself starts with is never taken from elsewhere; and its colours are each
+    /// device's own (§23.14).
     static func settable(_ k: MachineKind) -> Set<String> {
-        let more: Set<String> = ["alternates", "color", "theme", "tmuxSession", "remoteCommand", "remoteLang"]
+        let more: Set<String> = ["alternates", "color", "tmuxSession", "remoteCommand", "remoteLang"]
         return switch k { case .own: address.union(more); case .file: more; case .here: ["color"] }
     }
     private static func key(_ name: String) -> String { name == SettingsStore.localBookmarksKey ? thisMac : name }

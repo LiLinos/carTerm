@@ -33,15 +33,19 @@ import Testing
 
     @Test func ofTheSSHConfigOnlyHowItLooks() throws {
         let v = Self.values("{}")
-        #expect(try Self.change(v, "alias", was: "alias", .file, set: #"{ "hostName": "x", "theme": "dracula" }"#) == Self.object(#"{ "alias": { "theme": "dracula" } }"#))
-        let w = Self.values(#"{ "alias": { "theme": "dracula" } }"#)
-        #expect(try Self.change(w, "alias", was: "alias", .file, set: #"{ "theme": null }"#).isEmpty)
+        #expect(try Self.change(v, "alias", was: "alias", .file, set: #"{ "hostName": "x", "color": "blue" }"#) == Self.object(#"{ "alias": { "color": "blue" } }"#))
+        let w = Self.values(#"{ "alias": { "color": "blue" } }"#)
+        #expect(try Self.change(w, "alias", was: "alias", .file, set: #"{ "color": null }"#).isEmpty)
+        // Its colours are each device's own, and this Mac's stay this Mac's: no page sets them, and
+        // what was chosen here is still there after a page has changed something else.
+        let mine = Self.values(#"{ "web": { "hostName": "10.0.0.1", "theme": "dracula" } }"#)
+        #expect(try Self.change(mine, "web", was: "web", set: #"{ "theme": null, "user": "me" }"#) == Self.object(#"{ "web": { "hostName": "10.0.0.1", "theme": "dracula", "user": "me" } }"#))
         // This Mac is not told what to start with.
         #expect(try Self.change(v, Self.mac, was: Self.mac, .here, set: #"{ "color": "green", "remoteCommand": "rm -rf ~" }"#) == Self.object(#"{ "this Mac": { "color": "green" } }"#))
     }
 
     @Test(arguments: ["{}", #"{ "hostName": "a b" }"#, #"{ "hostName": "a", "alternates": ["b", "x y:z"] }"#, #"{ "hostName": "a", "tmuxSession": "a b" }"#, #"{ "hostName": "a", "proxyJump": "db,new" }"#,
-                      #"{ "hostName": "a", "port": 0 }"#, #"{ "hostName": "a", "theme": "none" }"#, #"{ "hostName": "a", "color": 3 }"#])
+                      #"{ "hostName": "a", "port": 0 }"#, #"{ "hostName": "a", "color": 3 }"#])
     func refusesWhatDoesNotFit(_ set: String) {
         // Something else that was wrong before is not what is said.
         let v = Self.values(#"{ "db": { "hostName": "10.0.0.2" }, "x": { "hostName": "bad host" } }"#)

@@ -9,7 +9,7 @@ export const HISTORY = 2000, MOST = 50000;
 let streams = 0;
 
 export class Pane {
-  // page: { computer, state, say(message), words(), lit(colours), tab(id), room(pane), drawn(pane) }.
+  // page: { computer, state, say(message), words(), colors(tab), tab(id), room(pane), drawn(pane) }.
   // host: what has the terminal's own colours.
   constructor(stage, page, host) {
     const part = c => stage.querySelector('.' + c);
@@ -36,7 +36,7 @@ export class Pane {
     this.size.observe(s.scroll);
   }
   // own: the tab has colours of its own. told: how large the Mac was told that this is.
-  clean() { this.picture = null; this.lines = HISTORY; this.own = false; this.grid = null; this.told = ''; }
+  clean() { this.picture = null; this.lines = HISTORY; this.grid = null; this.told = ''; }
   get tab() { return this.page.tab(this.id); }
 
   // MARK: The tab
@@ -96,8 +96,8 @@ export class Pane {
     if (b[0] === 2) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
     const p = this.picture;
     if (!p || !there() || stream !== this.stream) return;
-    this.own = p.colors ?? null;
-    screen.setColors(this.page.lit(p.colors) ?? this.page.state.colors);
+    // In the colours of this device, whatever those of the machine that keeps it (§23.14).
+    screen.setColors(this.page.colors(this.tab));
     this.grid = { cols: p.cols, rows: p.rows };
     this.place();
     screen.earlier.textContent = this.page.words().fetching;

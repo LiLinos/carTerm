@@ -268,7 +268,7 @@ impl Web {
             machines.append(&mut others);
             before = 0;
         }
-        let nothing = Kit { mac: String::new(), mark: None, tabs, hosts: vec![], shell, env, colors: Value::Null, look: Default::default(), light: None, words: BTreeMap::new(), rules: None, shut: vec![], server: Some(Map::new()), machines };
+        let nothing = Kit { mac: String::new(), mark: None, tabs, hosts: vec![], shell, env, colors: Value::Null, words: BTreeMap::new(), rules: None, shut: vec![], server: Some(Map::new()), machines };
         self.away.take(Some(nothing));
         self.away.read(true);
         self.stays.store(true, SeqCst);
@@ -888,9 +888,10 @@ impl Web {
             ("GET" | "HEAD", _) if server => Response::status(404),
             ("GET" | "HEAD", p) => {
                 let page = self.state.lock().unwrap().on.as_ref().map(|c| c.page.clone());
-                let Some((body, kind)) = file(p).zip(page).and_then(|((name, kind), page)| Some((std::fs::read(format!("{page}/{name}")).ok()?, kind))) else {
-                    return Ok(Response::status(404));
-                };
+                // The colours are the service's to say, and each device's to choose from (§23.14):
+                // one more script of the page, which it has like the others.
+                let found = if p == "/themes.js" { Some((format!("export default {};\n", own::built().palettes()).into_bytes(), "text/javascript; charset=utf-8")) } else { file(p).zip(page).and_then(|((name, kind), page)| Some((std::fs::read(format!("{page}/{name}")).ok()?, kind))) };
+                let Some((body, kind)) = found else { return Ok(Response::status(404)) };
                 // The page asks each time whether it is still the one; fonts stay.
                 let tag = format!("\"{}\"", sys::hex(&sys::sha256(&body)[..8]));
                 let keep = if kind.starts_with("font/") { "public, max-age=604800" } else { "no-cache" };

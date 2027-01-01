@@ -455,7 +455,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 mesh::keeps(tabs);
                 let _ = line.json(&Tell::Done);
             }
-            (Ask::Adopt { tab, from, its, cols, rows, light, text }, None) => match web::web().away.take_over(Some(tab), &from, its, cols.zip(rows), light, &text) {
+            (Ask::Adopt { tab, from, its, cols, rows, light, text }, None) => match web::web().away.take_over(Some(tab), &from, its, cols.zip(rows), own::built().look(None, light), &text) {
                 Ok(()) => _ = line.json(&Tell::Done),
                 Err(why) => _ = line.json(&Tell::Failed { why: why.into() }),
             },

@@ -57,13 +57,18 @@ impl Built {
     fn theme(&self, id: &str) -> Option<&Theme> {
         self.themes.iter().find(|t| t.id == id)
     }
-    pub fn is_theme(&self, id: &str) -> bool {
-        self.automatic["id"] == id || self.theme(id).is_some()
+    /// Ours, by night and by day.
+    fn pair(&self) -> [&Theme; 2] {
+        ["dark", "light"].map(|k| self.theme(&self.automatic[k]).expect("there"))
     }
-    /// By night, or always; and by day, if that is another.
-    pub fn both(&self, id: &str) -> (&Theme, Option<&Theme>) {
-        let of = |k: &str| self.theme(&self.automatic[k]).expect("there");
-        self.theme(id).map_or_else(|| (of("dark"), Some(of("light"))), |t| (t, None))
+    /// What a terminal says of its colours to the programs in it: those of the device that
+    /// opened it (§23.14). A page of before says only whether it is day there.
+    pub fn look(&self, theme: Option<&str>, day: bool) -> Look {
+        theme.and_then(|t| self.theme(t)).unwrap_or(self.pair()[day as usize]).look.clone()
+    }
+    /// All of them, for a page to choose from and to go by: each device has its own (§23.14).
+    pub fn palettes(&self) -> Value {
+        json!({ "automatic": self.automatic, "themes": self.themes.iter().map(|t| json!({ "id": t.id, "name": t.name, "colors": t.colors, "marks": t.marks, "tags": t.tags })).collect::<Vec<_>>() })
     }
 }
 
@@ -81,7 +86,6 @@ pub struct Machine {
     /// Other addresses of the same machine.
     alternates: Vec<(String, Option<u16>)>,
     pub color: Option<String>,
-    theme: Option<String>,
     /// Run in place of the login shell.
     command: Option<String>,
     /// Of its sessions; ssh sends that of its own environment (`to`).
@@ -100,7 +104,6 @@ pub struct Own {
     /// This one, as the user calls it; its colour and what it starts with are those of its entry.
     pub name: String,
     pub(crate) me: Machine,
-    pub theme: String,
     pub machines: Vec<Machine>,
     /// What is wrong with the files, in Chinese and in English.
     pub problems: Vec<[String; 2]>,
@@ -141,7 +144,7 @@ pub fn machine(name: &str, v: &Value) -> Result<Machine, [&'static str; 2]> {
     if !is_name(name) {
         return Err(["名称只能包含字母、数字和 . _ - @ : % +，且不能以 - 开头", "a name has only letters, digits and . _ - @ : % +, and does not begin with -"]);
     }
-    let mut m = Machine { name: name.into(), user: text("user"), jump: text("proxyJump"), keys: text("identityFile").into_iter().collect(), color: text("color"), theme: text("theme"), ..Default::default() };
+    let mut m = Machine { name: name.into(), user: text("user"), jump: text("proxyJump"), keys: text("identityFile").into_iter().collect(), color: text("color"), ..Default::default() };
     if let Some(h) = text("hostName") {
         let h = h.trim_matches(['[', ']']).to_string();
         if !alnum(&h, ".-:%_") || h.starts_with('-') {
@@ -274,7 +277,6 @@ pub fn load() -> Own {
     };
     let (hosts, settings) = (read("hosts.json"), read("settings.json"));
     o.name = settings["name"].as_str().filter(|n| is_name(n)).map_or_else(hostname, String::from);
-    o.theme = settings["theme"].as_str().filter(|t| built().is_theme(t)).unwrap_or(&built().automatic["id"]).into();
     let mut colours = BTreeMap::new();
     for (name, v) in hosts.as_object().into_iter().flatten().filter(|(n, _)| !n.contains(' ') && !n.starts_with("docker:")) {
         match machine(name, v) {
@@ -343,7 +345,7 @@ pub fn edit(file: &str, change: impl FnOnce(&mut Map<String, Value>) -> Result<(
 }
 
 /// What a page may set of a machine. The rest is of the Mac that made it, and stays.
-const SET: [&str; 11] = ["hostName", "user", "port", "proxyJump", "alternates", "color", "theme", "tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms"];
+const SET: [&str; 10] = ["hostName", "user", "port", "proxyJump", "alternates", "color", "tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms"];
 /// Of those, what it takes to get there and to go on with what runs there: for another service
 /// of the network that takes a tab over (§23.14).
 const WAY: [&str; 9] = ["hostName", "user", "port", "proxyJump", "alternates", "tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms"];
@@ -415,15 +417,6 @@ fn change(all: &mut Map<String, Value>, was: Option<&str>, name: &str, set: Map<
         all.insert(name.into(), v);
     }
     Ok(())
-}
-
-/// For somebody to choose from: what each looks like in a few words.
-pub fn themes() -> Value {
-    let b = built();
-    let four = |t: &Theme| { let c = &t.colors["terminal"]; json!([c["background"], c["text"], c["ansi"][2], c["ansi"][4]]) };
-    let of = |k: &str| four(b.theme(&b.automatic[k]).expect("there"));
-    let first = json!({ "id": b.automatic["id"], "colors": of("dark"), "light": of("light") });
-    [first].into_iter().chain(b.themes.iter().map(|t| json!({ "id": t.id, "name": t.name, "colors": four(t) }))).collect()
 }
 
 /// Our key on a machine, over the connection that there is. The next login is by it, or else it
@@ -678,15 +671,13 @@ impl Machine {
 // What the page goes by.
 
 impl Own {
-    /// The sign of a machine: its shape by its name, its colour by its tag or its name.
+    /// The sign of a machine: its shape by its name, its colour by its tag or its name. The
+    /// colour is said in ours, by night and by day: a page finds its own by that (§23.14).
     pub fn sign(&self, name: &str, tag: Option<&String>) -> Map<String, Value> {
         let h = name.bytes().fold(2_166_136_261u32, |h, b| (h ^ b as u32).wrapping_mul(16_777_619));
-        let (dark, light) = built().both(&self.theme);
+        let [dark, light] = built().pair();
         let of = |t: &Theme| tag.and_then(|c| t.tags.get(c)).unwrap_or(&t.marks[(h >> 16) as usize % t.marks.len()]).clone();
-        let mut m = Map::from_iter([("shape".to_string(), Value::from(["circle", "square", "diamond", "triangle"][(h >> 8) as usize % 4])), ("color".into(), of(dark).into())]);
-        if let Some(l) = light {
-            m.insert("light".into(), of(l).into());
-        }
+        let mut m = Map::from_iter([("shape".to_string(), Value::from(["circle", "square", "diamond", "triangle"][(h >> 8) as usize % 4])), ("color".into(), of(dark).into()), ("light".into(), of(light).into())]);
         if tag.is_some_and(|c| c == "red") {
             m.insert("readOnly".into(), true.into());
         }
@@ -695,23 +686,16 @@ impl Own {
     /// All of it but the tabs, the environment, and what others have told of themselves.
     pub fn fill(&self, k: &mut Kit) {
         let (b, program) = (built(), program());
-        // `light` in it: the same by day.
-        let colours = |id: &str, of: fn(&Theme) -> &Value| {
-            let (dark, light) = b.both(id);
-            let mut c = of(dark).clone();
-            if let Some(l) = light {
-                c["light"] = of(l).clone();
-            }
-            c
-        };
-        let looks = |id: &str| { let (d, l) = b.both(id); (d.look.clone(), l.map(|l| l.look.clone())) };
         k.mac = self.name.clone();
         let mut its = self.sign(&self.name, self.me.color.as_ref());
         // Whoever is on the page is on this machine.
         its.remove("readOnly");
         k.server = Some(its);
-        k.colors = colours(&self.theme, |t| &t.colors);
-        (k.look, k.light) = looks(&self.theme);
+        // For the pages of before (0.20.0), which had their colours from here: ours, and in
+        // `light` those by day.
+        let [dark, light] = b.pair();
+        k.colors = dark.colors.clone();
+        k.colors["light"] = light.colors.clone();
         k.words = BTreeMap::from([("here".into(), self.name.clone())]);
         k.rules = Some(b.rules.clone());
         let entries = text_of("hosts.json").and_then(|t| jsonc::read(&t).ok()).unwrap_or_default();
@@ -719,13 +703,11 @@ impl Own {
             let to = |more: &[&str]| [program.as_str(), "to", &m.name].iter().chain(more).map(|s| s.to_string()).collect::<Vec<_>>();
             let mut web = self.sign(&m.name, m.color.as_ref());
             web.extend([("name".into(), m.name.clone().into()), ("detail".into(), m.detail.clone().into()), ("hangs".into(), m.hangs().into())]);
-            let theme = m.theme.as_ref().filter(|t| b.is_theme(t));
-            let (look, light) = theme.map(|t| looks(t)).map_or((None, None), |(d, l)| (Some(d), l));
             let runs = m.runs();
             let run = to(&runs.as_ref().map_or(vec![], |c| vec!["run", c]));
             let launch = |argv| (!web.contains_key("readOnly")).then(|| Launch { argv, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: os::said(Path::new(&home())), status: None });
             Host {
-                name: m.name.clone(), look, light, colors: theme.map(|t| colours(t, |t| &t.colors["terminal"])), reach: to(&["exec", crate::away::COMMAND]), sftp: to(&["files"]), lead: to(&[crate::away::COMMAND, crate::doors::WAY]), own: vec![],
+                name: m.name.clone(), reach: to(&["exec", crate::away::COMMAND]), sftp: to(&["files"]), lead: to(&[crate::away::COMMAND, crate::doors::WAY]), own: vec![],
                 launch: launch(run), see: launch(to(&["run", crate::away::COMMAND])),
                 web, way: way(entries.get(&m.name)),
             }
@@ -774,8 +756,10 @@ mod tests {
         let now = on(Some("web"), "web-01", json!({ "user": "me", "port": 2222, "color": null, "identityFile": "/etc/passwd", "proxy": {} }), false, false).unwrap();
         assert_eq!(now, json!({ "web-01": { "hostName": "10.0.0.1", "identityFile": "~/k", "user": "me", "port": 2222 }, "db": { "hostName": "10.0.0.2", "proxyJump": "a@web:23,web-01" }, "nas": {} }));
         // One of the ssh config is told how it looks, and not where it is.
-        assert_eq!(on(None, "alias", json!({ "hostName": "x", "theme": "dracula" }), false, true).unwrap()["alias"], json!({ "theme": "dracula" }));
-        assert!(on(Some("alias"), "alias", json!({ "theme": null }), false, true).unwrap().get("alias").is_none());
+        assert_eq!(on(None, "alias", json!({ "hostName": "x", "color": "blue" }), false, true).unwrap()["alias"], json!({ "color": "blue" }));
+        assert!(on(Some("alias"), "alias", json!({ "color": null }), false, true).unwrap().get("alias").is_none());
+        // Its colours are each device's own (§23.14): a page of before that still says them is not heard.
+        assert_eq!(on(Some("db"), "db", json!({ "theme": "dracula" }), false, false).unwrap()["db"], json!({ "hostName": "10.0.0.2", "proxyJump": "a@web:23,web-01" }));
         assert_eq!(on(Some("nas"), "home", json!({ "remoteCommand": "tmux new" }), true, false).unwrap()["home"], json!({ "remoteCommand": "tmux new" }));
         for (set, why) in [(json!({}), "no address"), (json!({ "hostName": "a b" }), "letters"), (json!({ "hostName": "a", "alternates": ["b", "x y"] }), "x y"), (json!({ "hostName": "a", "tmuxSession": "a b" }), "tmux"), (json!({ "hostName": "a", "proxyJump": "db,new" }), "itself"), (json!({ "hostName": "a", "port": 0 }), "port")] {
             assert!(on(None, "new", set.clone(), false, false).unwrap_err().contains(why), "{set}");
@@ -783,13 +767,12 @@ mod tests {
         assert!(on(None, "a b", json!({ "hostName": "a" }), false, false).is_err());
         // Nothing of those that were wrong has stayed.
         assert_eq!(all.keys().collect::<Vec<_>>(), ["db", "home", "web-01"]);
-        assert!(themes()[0]["light"][0] == "#ffffff" && themes().as_array().unwrap().len() == built().themes.len() + 1);
     }
 
     #[test]
     fn the_config_of_ssh() {
         let of = |n: &str, v: Value| machine(n, &v).unwrap();
-        let o = Own { name: "nas".into(), theme: "carterm".into(), machines: vec![of("web", json!({ "hostName": "10.0.0.1", "proxyJump": "gate,me@10.0.0.9" })), of("gate", json!({ "hostName": "gate.example", "port": 2222, "identityFile": "/h/k" })), of("alias", json!({}))], ..Default::default() };
+        let o = Own { name: "nas".into(), machines: vec![of("web", json!({ "hostName": "10.0.0.1", "proxyJump": "gate,me@10.0.0.9" })), of("gate", json!({ "hostName": "gate.example", "port": 2222, "identityFile": "/h/k" })), of("alias", json!({}))], ..Default::default() };
         let c = o.config("/h/.carterm/nas/ssh");
         let entry = |n: &str| c.split(&format!("\nHost {n}\n")).nth(1).unwrap().split("\nHost").next().unwrap().to_string();
         assert!(c.contains("\nHost web\n  HostName 10.0.0.1\n  Port 22\n  HostKeyAlias 10.0.0.1\n  ProxyJump gate,me@10.0.0.9\n") && c.contains("HostKeyAlias [gate.example]:2222\n"), "{c}");
@@ -802,15 +785,23 @@ mod tests {
 
     #[test]
     fn looks() {
-        let (d, l) = built().both("carterm");
-        assert_eq!((d.id.as_str(), l.unwrap().id.as_str()), ("carterm-dark", "carterm-light"));
-        assert!(built().both("dracula").1.is_none() && !built().is_theme("none"));
-        let o = Own { theme: "dracula".into(), ..Default::default() };
+        let b = built();
+        assert_eq!(b.pair().map(|t| t.id.as_str()), ["carterm-dark", "carterm-light"]);
+        // A terminal is as the device that opens it: in its theme; a page of before says the time of day.
+        assert!(b.look(Some("dracula"), true).dark && b.look(Some("dracula"), true).background == [40, 42, 54]);
+        assert!(!b.look(Some("solarized-light"), false).dark && b.look(None, false).dark && !b.look(None, true).dark && !b.look(Some("none"), true).dark);
+        // What a page chooses from: all of each, and which two are ours.
+        let p = b.palettes();
+        assert!(p["automatic"]["id"] == "carterm" && p["themes"].as_array().unwrap().len() == b.themes.len());
+        let dracula = p["themes"].as_array().unwrap().iter().find(|t| t["id"] == "dracula").unwrap();
+        assert!(dracula["name"] == "Dracula" && dracula["colors"]["terminal"]["background"] == "#282a36" && dracula["colors"]["ui"]["panel"].is_string() && dracula["marks"].as_array().unwrap().len() == 4 && dracula["tags"]["red"].is_string());
+        // The kit of before left the colours to us as well, and said how a terminal looks.
         let mut k: Kit = serde_json::from_value(json!({ "mac": "", "tabs": [], "hosts": [], "shell": { "argv": [], "cwd": "/" }, "env": {}, "colors": null, "look": { "foreground": [0, 0, 0], "background": [0, 0, 0], "dark": true, "name": "" }, "words": {} })).unwrap();
-        let o = Own { name: "nas".into(), theme: "carterm".into(), machines: vec![machine("web-01", &json!({ "hostName": "10.0.0.1", "theme": "dracula" })).unwrap(), machine("db", &json!({ "hostName": "10.0.0.2", "color": "red" })).unwrap()], ..o };
+        // A theme in a file of before is nobody's any more.
+        let o = Own { name: "nas".into(), machines: vec![machine("web-01", &json!({ "hostName": "10.0.0.1", "theme": "dracula" })).unwrap(), machine("db", &json!({ "hostName": "10.0.0.2", "color": "red" })).unwrap()], ..Default::default() };
         o.fill(&mut k);
-        assert!(k.colors["light"]["ui"].is_object() && k.light.is_some() && k.hosts[0].web["detail"] == "10.0.0.1" && k.hosts[0].light.is_none() && k.hosts[0].colors.as_ref().unwrap()["background"] == "#282a36");
-        assert!(k.hosts[1].launch.is_none() && k.hosts[1].colors.is_none());
+        assert!(k.colors["light"]["ui"].is_object() && k.colors["terminal"]["background"] == "#0a0a09" && k.hosts[0].web["detail"] == "10.0.0.1" && k.hosts[0].web["light"].is_string());
+        assert!(k.hosts[1].launch.is_none());
         // As `HostMark` in the app has them.
         assert_eq!(o.sign("web-01", None)["shape"], o.sign("web-01", Some(&"red".into()))["shape"]);
         assert_eq!(o.sign("web-01", Some(&"red".into()))["readOnly"], true);

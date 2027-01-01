@@ -367,18 +367,10 @@ final class WebAccess {
         tellAway()
     }
 
-    /// How the page looks: as this Mac, or by a theme of its own. The other way round nothing
-    /// follows: no device changes how this Mac looks (§23.12).
-    var pageTheme: String? {
-        get { Self.defaults.string(forKey: "webTheme") }
-        set { Self.defaults.set(newValue, forKey: "webTheme"); look(); tellAway() }
-    }
-    private var painted: (id: String, paint: PagePaint)?
-    fileprivate var paint: PagePaint {
-        guard let id = pageTheme else { return PagePaint(Palette.current, Palette.currentTheme) }
-        if painted?.id != id { painted = (id, PagePaint(id)) }
-        return painted!.paint
-    }
+    /// Each device has its colours itself (§23.14), and none changes how this Mac looks. What
+    /// is said of colours here, the signs of the machines, is in carTerm's own, by night and by
+    /// day: a page finds its own by that.
+    fileprivate let paint = PagePaint()
     private func webHost(_ name: String, _ t: SSHTarget) -> WebHost {
         WebHost(name: name, detail: summaries[name] ?? "", mark: paint.mark(name), readOnly: AgentService.shared.isProduction(t) ? true : nil)
     }
@@ -477,21 +469,19 @@ final class WebAccess {
             guard let t = ctx.target(for: h.name) else { return nil }
             var s = ctx.settings.hostSettings(for: h.name)
             s.remoteCommand = s.launchCommand.map(TmuxLaunch.plain)
-            let style = ctx.style(for: t), theme = style.config?.theme
-            let colors = theme.flatMap { x in style.palette.map { WebColors.Terminal($0, x) } }
             let l = TerminalLaunch(target: t, controlPath: ctx.controlPath, settings: s, exitStatusFile: status, sessionMarker: WebAway.sample)
             let ssh = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command)
             let see = SSHCommandLine.exec(t, controlPath: ctx.controlPath, command: WebAway.command, terminal: WebAway.sample)
             let files = SSHCommandLine.sftp(t, controlPath: ctx.controlPath, direct: ctx.registry.sftp(for: t).route == .direct)
             let lead = SSHCommandLine.lead(t, controlPath: ctx.controlPath, WebAway.command, WebAway.way).map { [$0.executable] + $0.arguments } ?? []
             let its = t.page?.at([])
-            return .init(web: h, colors: colors, look: theme.map(look), reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, lead: lead,
+            return .init(web: h, reach: [ssh.executable] + ssh.arguments, sftp: [files.executable] + files.arguments, lead: lead,
                          own: its.map { [$0.executable] + $0.arguments } ?? [], launch: h.readOnly == true ? nil : launch(l.command, l.environment, nil, status),
                          see: h.readOnly == true ? nil : .init(argv: [see.executable] + see.arguments, env: l.environment, cwd: NSHomeDirectory(), status: nil))
         }
         let own: [WebAway.Tab] = !tabs ? [] : Self.tabs.compactMap { s in
             guard !Linked.shared.isShownThere(s), let r = s.savedRun(times: false), let p = r.program else { return nil }
-            return .init(id: p.id, web: WebTab(s), host: r.host, named: r.name != nil || p.fixedTitle != nil, colors: s.ownColors.map { .init($0.0, $0.1) }, status: p.exitStatusFile,
+            return .init(id: p.id, web: WebTab(s), host: r.host, named: r.name != nil || p.fixedTitle != nil, status: p.exitStatusFile,
                          grid: s.deviceGrid.map { [$0.columns, $0.rows] }, tty: s.remoteTTY)
         }
         var words = ["here": DemoMode.localName, "ended": L("已结束"), "lost": L("已断开")]
@@ -781,7 +771,7 @@ final class WebViewer {
                 return
             }
             if p.isFullScreen { main.isLeftOut() }
-            let head = WebReply.screen(stream: stream.number, columns: p.columns, rows: p.rows, more: p.hasMore && !brief && l.lines < WebRequest.lines.upperBound, colors: l.tab.ownColors.map { WebColors.Terminal($0.0, $0.1) }, marks: marks(number, p))
+            let head = WebReply.screen(stream: stream.number, columns: p.columns, rows: p.rows, more: p.hasMore && !brief && l.lines < WebRequest.lines.upperBound, marks: marks(number, p))
             stream.ready(generation, p.data, brief: brief && p.hasMore, first: head.json)
         }
     }
@@ -840,19 +830,16 @@ extension NSColor {
     }
 }
 
-/// The colours of the page: the same always, or by night and by day.
+/// carTerm's own colours, by night and by day, whatever this Mac's are: some of them are the
+/// system's, and those differ by day and by night.
 @MainActor
 struct PagePaint {
     private let looks: [(palette: Palette, appearance: NSAppearance)]
     let colors: WebColors
 
-    init(_ p: Palette, _ t: TerminalTheme) { (looks, colors) = ([(p, NSApp.effectiveAppearance)], WebColors(p, t)) }
-    /// A theme's, whatever this Mac's is: some of its colours are the system's, and those differ
-    /// by day and by night.
-    init(_ id: String) {
-        let auto = id == TerminalTheme.automaticID, themes = auto ? [TerminalTheme.carTermDark, .carTermLight] : [TerminalTheme.named(id)]
+    init() {
         var both: [(Palette, NSAppearance)] = [], all: [WebColors] = []
-        for t in themes {
+        for t in [TerminalTheme.carTermDark, .carTermLight] {
             let a = NSAppearance(named: t.isDark ? .darkAqua : .aqua)!
             a.performAsCurrentDrawingAppearance {
                 let p = Palette(theme: t)
@@ -861,7 +848,7 @@ struct PagePaint {
             }
         }
         var c = all[0]
-        if auto { c.light = .init(all[1]) }
+        c.light = .init(all[1])
         (looks, colors) = (both, c)
     }
 

@@ -11,7 +11,8 @@ import WebRemote
 enum WebSettings {
     private static var context: AppContext { AppContext.shared }
     private static let home = DemoMode.home ?? NSHomeDirectory()
-    private static let themes = [TerminalTheme.automaticID] + TerminalTheme.builtIn.map(\.id)
+    /// Those that this Mac's own settings may name: the file is read with them.
+    private static let themes = Set([TerminalTheme.automaticID] + TerminalTheme.builtIn.map(\.id))
 
     static func answer(_ r: WebRequest, device: UUID) async -> WebReply? {
         func done(_ t: String, _ n: Int, _ why: String?) -> WebReply { .answer(t, n, why.map { ["why": .string($0)] } ?? [:]) }
@@ -22,8 +23,6 @@ enum WebSettings {
         case .settings(let n): return .answer("settings", n, settings(device))
         case .set(let n, let what, let value):
             switch what {
-            case "theme":
-                if value == "mac" || themes.contains(value) { WebAccess.shared.pageTheme = value == "mac" ? nil : value }
             case "part": if let d = WebAccess.shared.devices.first(where: { $0.id == UUID(uuidString: value) }) { WebAccess.shared.remove(d) }
             case "code":
                 guard value != "end" else { WebAccess.shared.hideCode(); break }
@@ -53,7 +52,7 @@ enum WebSettings {
 
     private static func machine(_ name: String) async -> [String: JSONValue] {
         let k = known(name) ?? ("", .own), entry = SettingsValues(context.settings).machine(k.key, home: home)
-        var a: [String: JSONValue] = ["kind": .string("\(k.kind)"), "entry": (try? JSON.object(entry).decode(JSONValue.self)) ?? [:], "themes": shown,
+        var a: [String: JSONValue] = ["kind": .string("\(k.kind)"), "entry": (try? JSON.object(entry).decode(JSONValue.self)) ?? [:],
                                       "others": .array(context.hostAliases().filter { $0 != name && context.target(for: $0)?.isSSH == true }.map { .string($0) })]
         if k.kind == .file, let t = context.target(for: name) {
             var s = DemoMode.summary(name)
@@ -81,7 +80,7 @@ enum WebSettings {
         }
         do {
             let old = SettingsValues(store), key = its.kind == .here ? its.key : name
-            let new = try old.changing(key, was: was == nil ? nil : its.key, its.kind, set: set, home: home, known: .init(themes: Set(themes), shortcuts: []))
+            let new = try old.changing(key, was: was == nil ? nil : its.key, its.kind, set: set, home: home, known: .init(themes: themes, shortcuts: []))
             if let was, was != name, let h = new.savedHosts.first(where: { $0.name == name }) {
                 // What else goes by its name goes along.
                 store.saveHost(h, replacing: was)
@@ -89,7 +88,6 @@ enum WebSettings {
                 Hub.shared.renamed(was, name)
             }
             context.adopt(new)
-            if new.hostSettings[key]?.themeID != old.hostSettings[was ?? key]?.themeID { NotificationCenter.default.post(name: AppContext.profilesDidChange, object: nil) }
             WebAccess.shared.machinesChanged(name, was ?? name)
             return nil
         } catch { return error.why }
@@ -105,23 +103,12 @@ enum WebSettings {
 
     // MARK: The page
 
-    /// What a theme looks like, in four colours.
-    private static func four(_ c: WebColors) -> JSONValue { .array([c.terminal.background, c.terminal.text, c.terminal.ansi[2], c.terminal.ansi[4]].map(JSONValue.string)) }
-    private static let shown: JSONValue = .array(themes.map { id in
-        let c = PagePaint(id).colors
-        var o: [String: JSONValue] = ["id": .string(id), "colors": four(c)]
-        if let l = c.light { o["light"] = four(l.colors) }
-        if !id.hasPrefix("carterm") { o["name"] = .string(TerminalTheme.named(id).name) }
-        return .object(o)
-    })
-
     private static func settings(_ device: UUID) -> [String: JSONValue] {
         let web = WebAccess.shared
         let devices = web.devices.map { d -> JSONValue in
             ["id": .string(d.id.uuidString), "name": .string(d.name), "seen": .number(d.seen.timeIntervalSince1970), "me": .bool(d.id == device), "here": .bool(web.isConnected(d))]
         }
-        guard case .array(let l) = shown else { return [:] }
-        return ["name": .string(DemoMode.localName), "theme": .string(web.pageTheme ?? "mac"), "themes": .array([["id": "mac", "colors": four(WebColors(Palette.current, Palette.currentTheme))]] + l),
+        return ["name": .string(DemoMode.localName),
                 "devices": .array(devices), "sessions": .number(Double(WebAccess.tabs.count { $0.isRunning })),
                 "version": .string(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")]
     }

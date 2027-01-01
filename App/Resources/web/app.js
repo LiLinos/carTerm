@@ -1,5 +1,6 @@
 // carTerm on a phone (technical-design.md §21): the tabs of the services of one network (§23.14),
 // and what one of them shows.
+import palettes from './themes.js';
 import { Screen } from './screen.js';
 import { Typing } from './typing.js';
 import { Viewer, from as picturesFrom } from './pictures.js';
@@ -64,16 +65,15 @@ const words = {
     sheet: {
       settings: '设置', look: '外观', theme: '配色', language: '语言', asDevice: '跟随这台设备', devices: '配对过的设备', thisOne: '这台设备', connected: '正连着', part: '移除', pairNew: '配对新设备…', runsOn: '运行在', sessions: n => `${n} 个会话`, version: '版本',
       check: '检查更新', checking: '正在检查…', newest: '已是最新', isNew: v => `有新版本 ${v}`, update: '更新', updating: v => `正在更新到 ${v}…`,
-      stopIt: '停止并删掉后台…', stopTitle: m => `停止并删掉 ${m} 上的后台？`, stopText: n => (n ? `${n} 个会话会结束。` : '') + '机器列表和设置留在那台机器上。', stopDo: '停止并删掉', stopped: '后台已经删掉', stoppedText: m => `要再用，在 ${m} 上重新安装。`,
-      macHub: '更新和停止都在 Mac 上做。', notMac: '只改网页，Mac 上的 carTerm 不变。',
+      stopIt: '停止并移除后台…', stopTitle: m => `停止并移除 ${m} 上的后台？`, stopText: n => (n ? `${n} 个会话会结束。` : '') + '机器列表和设置留在那台机器上。', stopDo: '停止并移除', stopped: '后台已移除', stoppedText: m => `要再用，在 ${m} 上重新安装。`,
       partTitle: n => `移除“${n}”？`, partText: '它要重新配对才能再打开。', partMe: '这是你正在用的设备，移除后要重新配对。',
       openThere: '在新设备的浏览器里打开', enterThere: '输入这 6 位数字', fiveMinutes: '5 分钟内有效', noWay: '后台那台机器上还没有打开 Tailscale。打开以后，在新设备的浏览器里输入这 6 位数字。',
-      addMachine: '添加机器', connect: '连接', settingsOf: '设置…', address: '地址', noAddress: '先填地址', name: '名称', nameHint: '不填就用地址', color: '颜色', colors: { auto: '自动', red: '红', orange: '橙', yellow: '黄', green: '绿', blue: '蓝', purple: '紫' }, ifNeeded: '需要时再填',
-      others: '备用地址', othersHint: '连不上时依次试', through: '经过', direct: '不经跳板机', pick: '选择', command: '命令', shell: '登录 shell', noTmux: '不用', password: '密码在接下来的终端里输入，不会存下来。', port: '端口', user: '用户', userHint: '默认', proxy: '代理', onMac: '在 Mac 上改', lang: '语言', noLang: '不设置',
-      pages: { reach: '连接', look: '外观', start: '启动' }, asPage: '跟随网页', ofConfig: m => `地址写在 ${m} 的 ~/.ssh/config 里，在那里改。`,
-      red: '红色是生产机，网页上只能看。', redMac: '红色是生产机，网页上只能看，要改回来得在 Mac 上。', locked: '红色的机器在 Mac 上改。', noRed: n => `“${n}”不再是红色？`, noRedText: '网页上就能在它上面打字、改文件了。', noRedDo: '改掉',
+      addMachine: '添加机器', connect: '连接', settingsOf: '设置…', address: '地址', noAddress: '先填地址', name: '名称', nameHint: '不填就用地址', color: '颜色', colors: { auto: '自动', red: '红', orange: '橙', yellow: '黄', green: '绿', blue: '蓝', purple: '紫' }, ifNeeded: '可选',
+      others: '备用地址', othersHint: '用空格分开', through: '经过', direct: '不经跳板机', pick: '选择', command: '命令', shell: '登录 shell', noTmux: '不用', port: '端口', user: '用户', userHint: '默认', proxy: '代理', onMac: '在 Mac 上改', lang: '语言', noLang: '不设置',
+      pages: { reach: '连接', look: '外观', start: '启动' }, asPage: '跟随网页', ofConfig: m => `地址在 ${m} 的 ~/.ssh/config 里。`,
+      red: '红色主机在网页上只读。', redMac: '红色主机在网页上只读，取消要在 Mac 上。', locked: '红色的机器在 Mac 上改。', noRed: n => `“${n}”不再是红色？`, noRedText: '网页上就能在它上面打字、改文件了。', noRedDo: '改掉',
       dropIt: '从列表删除…', drop: n => `从列表删除“${n}”？`, dropText: '开着的标签页不受影响。', dropDo: '删除',
-      themes: { carterm: '自动', 'carterm-dark': 'carTerm 深色', 'carterm-light': 'carTerm 浅色', mac: '跟随 Mac' },
+      themes: { carterm: '自动', 'carterm-dark': 'carTerm 深色', 'carterm-light': 'carTerm 浅色' },
       noPassword: h => `以后登录 ${h} 不用密码？`, no: '不用', good: '好', nowKey: h => `以后登录 ${h} 不用密码了`,
       why: { closed: m => `先在 ${m} 上打开 carTerm`, none: () => '没有得到回答，请再试一次', away: m => `连不上 ${m}` },
     },
@@ -127,15 +127,14 @@ const words = {
       settings: 'Settings', look: 'Appearance', theme: 'Colors', language: 'Language', asDevice: 'Same as this device', devices: 'Paired devices', thisOne: 'This device', connected: 'Connected', part: 'Remove', pairNew: 'Pair a new device…', runsOn: 'Runs on', sessions: n => `${n} ${n === 1 ? 'session' : 'sessions'}`, version: 'Version',
       check: 'Check for updates', checking: 'Checking…', newest: 'Up to date', isNew: v => `${v} is available`, update: 'Update', updating: v => `Updating to ${v}…`,
       stopIt: 'Stop and remove the service…', stopTitle: m => `Stop and remove the service on ${m}?`, stopText: n => (n ? `${n} ${n === 1 ? 'session' : 'sessions'} will end. ` : '') + 'The machines and settings stay on that computer.', stopDo: 'Stop and Remove', stopped: 'The service has been removed', stoppedText: m => `To use it again, install it on ${m} once more.`,
-      macHub: 'It is updated and stopped on the Mac.', notMac: 'Only for the page. carTerm on the Mac stays as it is.',
       partTitle: n => `Remove “${n}”?`, partText: 'It must be paired again to come back.', partMe: 'This is the device you are using. It must be paired again afterwards.',
       openThere: 'In the browser of the new device, open', enterThere: 'and enter these 6 digits', fiveMinutes: 'Valid for 5 minutes', noWay: 'Tailscale is not on yet on the machine with the service. Once it is, enter these 6 digits in the browser of the new device.',
-      addMachine: 'Add a machine', connect: 'Connect', settingsOf: 'Settings…', address: 'Address', noAddress: 'Enter an address first', name: 'Name', nameHint: 'Empty: the address', color: 'Color', colors: { auto: 'Automatic', red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' }, ifNeeded: 'Only if needed',
-      others: 'Others', othersHint: 'Tried when that fails', through: 'Through', direct: 'No jump host', pick: 'Choose', command: 'Command', shell: 'Login shell', noTmux: 'Not used', password: 'The password is entered in the terminal that opens next, and is not stored.', port: 'Port', user: 'User', userHint: 'Default', proxy: 'Proxy', onMac: 'Changed on the Mac', lang: 'Language', noLang: 'Not set',
-      pages: { reach: 'Connection', look: 'Appearance', start: 'Startup' }, asPage: 'Same as the page', ofConfig: m => `Its address is in ~/.ssh/config on ${m} and is changed there.`,
-      red: 'Red marks a production machine: view only on the page.', redMac: 'Red marks a production machine: view only on the page. Only the Mac can change that back.', locked: 'Red machines are changed on the Mac.', noRed: n => `“${n}” no longer red?`, noRedText: 'The page can then type in it and change its files.', noRedDo: 'Change',
+      addMachine: 'Add a machine', connect: 'Connect', settingsOf: 'Settings…', address: 'Address', noAddress: 'Enter an address first', name: 'Name', nameHint: 'Empty: the address', color: 'Color', colors: { auto: 'Automatic', red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' }, ifNeeded: 'Optional',
+      others: 'Others', othersHint: 'Separated by spaces', through: 'Through', direct: 'No jump host', pick: 'Choose', command: 'Command', shell: 'Login shell', noTmux: 'Not used', port: 'Port', user: 'User', userHint: 'Default', proxy: 'Proxy', onMac: 'Changed on the Mac', lang: 'Language', noLang: 'Not set',
+      pages: { reach: 'Connection', look: 'Appearance', start: 'Startup' }, asPage: 'Same as the page', ofConfig: m => `Its address is in ~/.ssh/config on ${m}.`,
+      red: 'Red machines are view only on the page.', redMac: 'Red machines are view only on the page. Only the Mac can change that back.', locked: 'Red machines are changed on the Mac.', noRed: n => `“${n}” no longer red?`, noRedText: 'The page can then type in it and change its files.', noRedDo: 'Change',
       dropIt: 'Remove from the list…', drop: n => `Remove “${n}” from the list?`, dropText: 'Its open tabs stay.', dropDo: 'Remove',
-      themes: { carterm: 'Automatic', 'carterm-dark': 'carTerm Dark', 'carterm-light': 'carTerm Light', mac: 'Same as the Mac' },
+      themes: { carterm: 'Automatic', 'carterm-dark': 'carTerm Dark', 'carterm-light': 'carTerm Light' },
       noPassword: h => `Log in to ${h} without a password from now on?`, no: 'No', good: 'Yes', nowKey: h => `${h} no longer asks for a password`,
       why: { closed: m => `Open carTerm on ${m} first`, none: () => 'No answer; try again', away: m => `${m} cannot be reached` },
     },
@@ -244,7 +243,8 @@ let away = 0, keyboard = null;
 // the one that keeps it. A new tab is opened by `main`; one that goes with what is looked at (a
 // machine of its list, a repository), by that one.
 function say(m, to) {
-  if (m.t === 'new') m.light = day.matches;
+  // How a new tab answers the programs in it: in this device's colours. `light`: for a service of before.
+  if (m.t === 'new') Object.assign(m, { theme: themeFor(m.host ?? state.tabs.find(t => t.id === m.like)?.host).id, light: day.matches });
   const p = to || m.stream == null ? null : panes().find(p => p.stream === m.stream);
   if (p && m.t === 'open') { p.at = linkOf(m.tab); p.left = null; }
   const l = to ?? (m.stream != null ? p?.at : m.tab || m.like ? linkOf(m.tab ?? m.like) : m.t === 'new' && !m.git && !m.host ? main() : cur());
@@ -254,7 +254,7 @@ function say(m, to) {
 // MARK: The terminals
 
 const page = {
-  computer, phone, kept, state, layout: { get: () => kept.get('desk', {}), set: v => kept.set('desk', v) }, say, room, show, coming: () => coming(), words: () => W, lit: c => lit(c), tab: id => (id?.startsWith('file:') ? docs.get(id) ?? (page.open ? docOf(placeOf(id)) : { id, title: nameOf(placeOf(id).path), file: true, loose: true }) : state.tabs.find(t => t.id === id)),
+  computer, phone, kept, state, layout: { get: () => kept.get('desk', {}), set: v => kept.set('desk', v) }, say, room, show, coming: () => coming(), words: () => W, colors: t => themeFor(t?.host).colors.terminal, tab: id => (id?.startsWith('file:') ? docs.get(id) ?? (page.open ? docOf(placeOf(id)) : { id, title: nameOf(placeOf(id).path), file: true, loose: true }) : state.tabs.find(t => t.id === id)),
   drawn: p => { if (p === pane) keyboard.place(); },
   // What only the window of a computer needs.
   front: p => { pane = p; keyboard?.to(p.screen); }, take: () => keyboard.take(), list: showList, listed: () => state.over,
@@ -334,9 +334,8 @@ function heard(l, m, life) {
     case 'tabs':
       // A service by itself says it in no language.
       for (const t of m.tabs) { born.delete(t.id); for (const k of ['words', 'broken']) if (t[k]) t[k] = W.said[t[k]] ?? t[k]; }
-      Object.assign(l, { tabs: m.tabs, hosts: m.hosts ?? [], mac: m.mac, mark: l.home ? m.mark : m.mark ?? l.mark, server: !!m.server, looks: m.colors, told: true });
+      Object.assign(l, { tabs: m.tabs, hosts: m.hosts ?? [], mac: m.mac, mark: l.home ? m.mark : m.mark ?? l.mark, server: !!m.server, told: true });
       if (l.home) { kept.set('mac', m.mac); kept.set('mark', m.mark); }
-      state.looks = home.looks ?? l.looks;
       merge();
       paintAll();
       $('app').hidden = false; $('pair').hidden = true;
@@ -485,7 +484,7 @@ async function take(t, to) {
   taken.set(t.id, { asks: true }); moving.add(t.id);
   show();
   const its = { title: t.title, host: t.host ?? k.host, hangs: t.hangs ?? k.hangs, times: Math.max(t.times ?? 0, k.times ?? 0), entry: k.entry, named: !!t.named };
-  const r = await to.question({ t: 'take', tab: t.id, from: from.id, its, ...room(), light: day.matches, text: W.relogin(called(from), called(to)) }, 40000, true);
+  const r = await to.question({ t: 'take', tab: t.id, from: from.id, its, ...room(), light: day.matches, theme: themeFor(t.host).id, text: W.relogin(called(from), called(to)) }, 40000, true);
   setTimeout(() => moving.delete(t.id), 10000);
   if (r.why) { taken.delete(t.id); toast(r.why === 'none' ? W.why.none() : r.why === 'away' ? W.cannot(called(to)) : W.cannotTake(called(to)), 3500); return show(); }
   // For a while the list says who has it now.
@@ -617,16 +616,31 @@ addEventListener('online', () => { for (const l of all()) { l.tries = 0; l.conne
 
 // MARK: What is shown
 
-// Some colours have others by day (§23.12): as the device has it.
-const day = matchMedia('(prefers-color-scheme: light)'), lit = c => (day.matches && c?.light ? c.light : c);
+// The colours are each device's own (§23.14): the theme chosen here, or else ours by the night and
+// the day of this device; and for the tabs of a machine the one chosen for it here. All of them
+// are the service's to say (`themes.js`); which one, only this device knows.
+const day = matchMedia('(prefers-color-scheme: light)'), themeOf = id => palettes.themes.find(t => t.id === id);
+const themed = id => themeOf(id) ?? themeOf(palettes.automatic[day.matches ? 'light' : 'dark']);
+// Of the page; of a machine by its name, null: as the page.
+const picked = () => kept.get('theme', null), own = name => (name && kept.get('themeOf', {})[name]) || null;
+const themeFor = name => themed(own(name) ?? picked());
 function paintAll() {
-  if (!state.looks) return;
-  paintPage(lit(state.looks));
-  // For the next time (early.js).
-  const its = c => ({ dark: c.dark, bar: bar(c), ui: { ...c.ui, bg: c.terminal.background } }), { light } = state.looks;
-  kept.set('looks', { ...its(state.looks), ...(light && { light: its(light) }) });
-  state.colors = lit(state.looks).terminal;
-  for (const p of panes()) if (p.own) { if (p.own.light) p.screen.setColors(lit(p.own)); } else p.screen.setColors(state.colors);
+  const c = themed(picked()).colors, its = t => ({ dark: t.colors.dark, bar: bar(t.colors), ui: { ...t.colors.ui, bg: t.colors.terminal.background } }), a = palettes.automatic;
+  paintPage(c);
+  // For the next time (early.js): by night and by day, where it goes by them.
+  kept.set('looks', themeOf(picked()) ? its(themeOf(picked())) : { ...its(themeOf(a.dark)), light: its(themeOf(a.light)) });
+  for (const p of panes()) if (p.id) p.screen.setColors(page.colors(p.tab));
+}
+// What a service says in ours, in the colours of this device: the colour of a sign.
+function tint(k) {
+  const t = themed(picked()), ours = themeOf(palettes.automatic.dark), i = ours.marks.indexOf(k.color), tag = Object.keys(ours.tags).find(n => ours.tags[n] === k.color);
+  return i >= 0 ? t.marks[i] : tag ? t.tags[tag] : (!t.colors.dark && k.light) || k.color;
+}
+// Chosen here. id: null, as the page or as the device; name: for a machine.
+function paintBy(id, name) {
+  if (name == null) kept.set('theme', id === palettes.automatic.id ? null : id);
+  else { const all = kept.get('themeOf', {}); if (id) all[name] = id; else delete all[name]; kept.set('themeOf', all); }
+  paintAll(); shown = ''; show();
 }
 day.addEventListener('change', () => { paintAll(); shown = ''; show(); });
 const bar = c => (computer ? c.ui.chrome : c.ui.panel);
@@ -737,7 +751,7 @@ function sign(t) {
   // A tab, where there are several services: by the one that keeps it (§23.14), hollow while that is away.
   const k = t.id && several() ? { ...markOf(serviceOf(t) ?? home), hollow: !!t.away } : t;
   if (!k.shape) { const s = svg('0 0 15 12', '', ['rect', { x: 2.4, y: 1, width: 10.2, height: 7.4, rx: 1.2 }], ['path', { d: 'M.6 10.6h13.8' }]); s.style.width = '15px'; s.style.strokeWidth = 1.2; if (k.hollow) s.style.opacity = .5; return s; }
-  const s = svg('0 0 12 12', '', shapes[k.shape] ?? shapes.circle), c = day.matches && k.light || k.color;
+  const s = svg('0 0 12 12', '', shapes[k.shape] ?? shapes.circle), c = tint(k);
   s.style.width = '12px';
   Object.assign(s.style, k.hollow ? { fill: 'none', stroke: c, strokeWidth: 1.3 } : { fill: c, stroke: 'none' });
   return s;
@@ -1157,7 +1171,9 @@ const setup = new Sheet({
   ask: (m, patience, once) => home.question(m, patience, once), wide, toast, words: () => W, zh: () => W === words.zh, sure: async q => await ask(q) !== null,
   signOf: name => { const h = name === home.mac ? home.mark : home.hosts.find(h => h.name === name); return h ? sign(h) : null; },
   server: () => home.server, name: () => home.mac, open: host => { if (host) say({ t: 'new', host, ...room() }, home); }, when: at => when(at, W),
-  four: () => { const t = lit(state.looks).terminal; return [t.background, t.text, t.ansi[2], t.ansi[4]]; },
+  // The colours, for somebody to choose from: each as four of a terminal; ours by night and by day.
+  themes: () => { const four = t => { const c = t.colors.terminal; return [c.background, c.text, c.ansi[2], c.ansi[4]]; }, a = palettes.automatic; return [{ id: a.id, colors: four(themeOf(a.dark)), light: four(themeOf(a.light)) }, ...palettes.themes.map(t => ({ id: t.id, name: t.name, colors: four(t) }))]; },
+  theme: name => (name == null ? picked() ?? palettes.automatic.id : own(name)), paint: paintBy,
   lang: () => kept.get('lang', ''), speak: l => { kept.set('lang', l); speak(itsLang); label(); shown = ''; show(); },
   updating: on => { renewing = on; }, renewed: renew, stopped: name => { for (const l of all()) l.end(); ended(W.sheet.stopped, W.sheet.stoppedText(name)); },
 }, $('setup'));
