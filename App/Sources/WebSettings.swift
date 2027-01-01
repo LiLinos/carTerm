@@ -41,9 +41,10 @@ enum WebSettings {
 
     // MARK: Machines
 
-    /// The key of its settings, and where it is written; nil: there is none of that name.
+    /// The key of its settings, and where it is written; nil: there is none of that name. One of
+    /// the ssh config of another machine (§23.14) is as one of this Mac's: where it is, is changed there.
     private static func known(_ name: String) -> (key: String, kind: SettingsValues.MachineKind)? {
-        if context.settings.savedHosts.contains(where: { $0.name == name }) { return (name, .own) }
+        if context.settings.savedHosts.contains(where: { $0.name == name }) { return (name, LinkedMachines.shared.owner(of: name) == nil ? .own : .file) }
         if context.configAliases().contains(name) { return (name, .file) }
         return name == DemoMode.localName ? (Machines.mac, .here) : nil
     }
@@ -58,8 +59,11 @@ enum WebSettings {
             var s = DemoMode.summary(name)
             if s == nil { s = await context.registry.effectiveConfig(for: t)?.summary }
             a["detail"] = s.map { .string($0) }
+            if let o = LinkedMachines.shared.owner(of: name), case .object(var e)? = a["entry"] { e["from"] = .string(o); a["entry"] = .object(e) }
         }
         if k.kind != .here, isLocked(name) { a["locked"] = true }
+        // One of the network's services runs on it: a page does not delete it as a machine.
+        if k.kind != .here, let id = Linked.shared.id(of: name) ?? LinkedMachines.shared.service(on: name), case .object(var e)? = a["entry"] { e["serviceId"] = .string(id); a["entry"] = .object(e) }
         return a
     }
 

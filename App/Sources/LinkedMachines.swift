@@ -57,6 +57,12 @@ final class LinkedMachines {
     func service(on machine: String) -> String? { kept.services[machine] }
     /// The machines that the others have as well.
     var shared: [String] { kept.echo.keys.sorted() }
+    /// The machine in whose ~/.ssh/config one of them stands, where that is another one than this
+    /// Mac: where it is, is changed there.
+    func owner(of machine: String) -> String? {
+        guard case .string(let o)? = Self.object(kept.echo[machine]?.told)?[SharedMachines.owner], o != DemoMode.localName else { return nil }
+        return o
+    }
 
     /// What the service on `hub` calls one of this Mac's machines.
     func name(of machine: String, on hub: SSHTarget) -> String {

@@ -676,7 +676,9 @@ function show() {
     group(h, tabs.filter(t => t.away && serviceOf(t) === l), ' away');
   }
   // The machines: the services, each with terminals of its own, and those that the one this page is from logs in to.
-  const l = !home.mac ? [] : [...(several() ? all().map(s => ({ ...markOf(s), name: called(s), hub: true, of: s.home ? '' : s.id })) : [home.mark && { ...home.mark, name: home.mac, hub: true }]), ...home.hosts].filter(Boolean);
+  // One that runs a service of the network is that service's row, not a machine beside it (§23.14).
+  const runs = new Map(home.hosts.filter(h => links.has(h.serviceId)).map(h => [h.serviceId, h.name]));
+  const l = !home.mac ? [] : [...(several() ? all().map(s => ({ ...markOf(s), name: called(s), hub: true, of: s.home ? '' : s.id, ...(runs.has(s.id) && { host: runs.get(s.id) }) })) : [home.mark && { ...home.mark, name: home.mac, hub: true }]), ...home.hosts.filter(h => !links.has(h.serviceId))].filter(Boolean);
   if (home.mac) parts.push(el('h3', '', W.hosts), ...l.map(h => host(h)), adding());
   const sign2 = JSON.stringify([tabs, l, all().map(s => [s.online, isAway(s), s.why, s.since]), [...taken].map(([id, t]) => [id, !!t.asks]), pane.id, state.held, W === words.zh]);
   // Not under a finger: the row that is held or pulled would be gone.
@@ -889,13 +891,21 @@ function host(h) {
   mark.append(sign(off ? { ...h, hollow: true } : h));
   inside.append(el('div', 'name', h.name), el('div', 'side', off ? W.offline : h.hub ? W.hub : h.readOnly ? W.readOnly : ''));
   b.append(mark, inside);
+  // A service that is away, on a machine that the one this page is from logs in to: from there.
+  const from = off && h.host ? h.host : null;
   // What it is can still be looked at: held, or with the right button.
-  b.disabled = off; b.ariaDisabled = off || !!h.readOnly;
-  // Of the others, the page that each has of its own.
-  if (s === home) b.dataset.host = h.name;
+  b.disabled = off && !from; b.ariaDisabled = b.disabled || !!h.readOnly;
+  // The settings of a machine are those that the service this page is from has of it.
+  if (s === home) b.dataset.host = h.name; else if (h.host) b.dataset.host = h.host;
   if (desk && h.detail) b.title = h.detail;
-  b.onclick = () => { if (!h.readOnly) say({ t: 'new', ...(h.hub ? {} : { host: h.name }), ...room() }, s); };
+  b.onclick = () => { if (from) connect(from); else if (h.hub) say({ t: 'new', ...room() }, s); else if (!h.readOnly) connect(h.name); };
   return b;
+}
+// A tab on a machine is opened at the service that keeps its tabs (§23.14), while that one is
+// there and knows the machine; else at the one this page is from.
+function connect(name) {
+  const k = links.get(home.hosts.find(h => h.name === name)?.keeper);
+  say({ t: 'new', host: name, ...room() }, k?.online && k.hosts.some(x => x.name === name && !x.readOnly) ? k : home);
 }
 $('gear').onclick = () => setup.settings();
 $('add').onclick = () => say({ t: 'new', ...room() });
@@ -1170,7 +1180,9 @@ async function follow(a, at, shown) {
 const setup = new Sheet({
   ask: (m, patience, once) => home.question(m, patience, once), wide, toast, words: () => W, zh: () => W === words.zh, sure: async q => await ask(q) !== null,
   signOf: name => { const h = name === home.mac ? home.mark : home.hosts.find(h => h.name === name); return h ? sign(h) : null; },
-  server: () => home.server, name: () => home.mac, open: host => { if (host) say({ t: 'new', host, ...room() }, home); }, when: at => when(at, W),
+  server: () => home.server, name: () => home.mac, open: host => { if (host) connect(host); }, when: at => when(at, W),
+  // One of the network's services runs on the machine.
+  member: id => !!id && (links.has(id) || id === home.id),
   // The colours, for somebody to choose from: each as four of a terminal; ours by night and by day.
   themes: () => { const four = t => { const c = t.colors.terminal; return [c.background, c.text, c.ansi[2], c.ansi[4]]; }, a = palettes.automatic; return [{ id: a.id, colors: four(themeOf(a.dark)), light: four(themeOf(a.light)) }, ...palettes.themes.map(t => ({ id: t.id, name: t.name, colors: four(t) }))]; },
   theme: name => (name == null ? picked() ?? palettes.automatic.id : own(name)), paint: paintBy,

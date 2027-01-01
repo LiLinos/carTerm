@@ -95,6 +95,10 @@ pub struct Machine {
     /// A small program of ours there has the terminals of its tabs, which go on when the
     /// connection to it is cut, or the service that keeps them is gone (§23.14).
     pub keeps: bool,
+    /// The service of the network that keeps its tabs, by its id (§23.14); None: whichever opens one.
+    pub keeper: Option<String>,
+    /// The service of the network that runs on it, by its id.
+    pub service: Option<String>,
     /// As it is shown: `user@address:port`.
     pub detail: String,
 }
@@ -178,6 +182,8 @@ pub fn machine(name: &str, v: &Value) -> Result<Machine, [&'static str; 2]> {
     };
     m.lang = match v["remoteLang"].as_str() { Some("") => None, Some(l) if alnum(l, "._-@") => Some(l.into()), _ => Some("C.UTF-8".into()) };
     m.keeps = v["keepsPrograms"] == true;
+    m.keeper = text("keeper").filter(|k| crate::link::is_id(k));
+    m.service = text("serviceId").filter(|k| crate::link::is_id(k));
     m.detail = m.says().unwrap_or_default();
     Ok(m)
 }
@@ -373,6 +379,10 @@ pub fn keep(was: Option<&str>, name: &str, set: Map<String, Value>) -> Result<()
     if is_taken || is_alias && was != Some(name) {
         return wrong(["已经有叫这个名字的机器了", "there is a machine of that name already"]);
     }
+    // One of the ssh config of another machine (§23.14): its name is the one it has there.
+    if was.is_some_and(|w| w != name && entry(w).contains_key("from")) {
+        return wrong(["它的名称在另一台机器的 ~/.ssh/config 里", "its name is in the ~/.ssh/config of another machine"]);
+    }
     edit("hosts.json", |all| change(all, was, name, set, is_here, is_alias))?;
     if is_here && name != now.name {
         edit("settings.json", |s| { s.insert("name".into(), name.into()); Ok(()) })?;
@@ -381,11 +391,13 @@ pub fn keep(was: Option<&str>, name: &str, set: Map<String, Value>) -> Result<()
 }
 
 /// The entry with that done to it, if ssh can use it so. One of the user's own ssh config says
-/// there where it is, and this machine is where it is.
+/// there where it is, one of another machine's (`from`, §23.14) says it there, and this machine
+/// is where it is.
 fn change(all: &mut Map<String, Value>, was: Option<&str>, name: &str, set: Map<String, Value>, is_here: bool, is_alias: bool) -> Result<(), Wrong> {
     let wrong = |w: [&str; 2]| Err(w.map(String::from));
     let mut m = was.and_then(|w| all.remove(w)).and_then(|v| v.as_object().cloned()).unwrap_or_default();
-    for (k, v) in set.into_iter().filter(|(k, _)| SET.contains(&k.as_str()) && !(is_alias && SET[..4].contains(&k.as_str()))) {
+    let elsewhere = is_alias || m.contains_key("from");
+    for (k, v) in set.into_iter().filter(|(k, _)| SET.contains(&k.as_str()) && !(elsewhere && SET[..4].contains(&k.as_str()))) {
         if v.is_null() || v == false || v == "" && k != "remoteLang" || v.as_array().is_some_and(Vec::is_empty) { m.remove(&k); } else { m.insert(k, v); }
     }
     if !is_here && !is_alias && !m.contains_key("hostName") {
@@ -703,6 +715,12 @@ impl Own {
             let to = |more: &[&str]| [program.as_str(), "to", &m.name].iter().chain(more).map(|s| s.to_string()).collect::<Vec<_>>();
             let mut web = self.sign(&m.name, m.color.as_ref());
             web.extend([("name".into(), m.name.clone().into()), ("detail".into(), m.detail.clone().into()), ("hangs".into(), m.hangs().into())]);
+            // For a page to know where a tab on it is opened, and that it is one of the services (§23.14).
+            for (k, id) in [("keeper", &m.keeper), ("serviceId", &m.service)] {
+                if let Some(id) = id {
+                    web.insert(k.into(), id.clone().into());
+                }
+            }
             let runs = m.runs();
             let run = to(&runs.as_ref().map_or(vec![], |c| vec!["run", c]));
             let launch = |argv| (!web.contains_key("readOnly")).then(|| Launch { argv, env: BTreeMap::from([("LC_CARTERM_SESSION".into(), crate::away::SAMPLE.into()), ("COLORTERM".into(), "truecolor".into()), ("TERM".into(), "xterm-256color".into())]), cwd: os::said(Path::new(&home())), status: None });
@@ -760,6 +778,7 @@ mod tests {
         assert!(on(Some("alias"), "alias", json!({ "color": null }), false, true).unwrap().get("alias").is_none());
         // Its colours are each device's own (§23.14): a page of before that still says them is not heard.
         assert_eq!(on(Some("db"), "db", json!({ "theme": "dracula" }), false, false).unwrap()["db"], json!({ "hostName": "10.0.0.2", "proxyJump": "a@web:23,web-01" }));
+
         assert_eq!(on(Some("nas"), "home", json!({ "remoteCommand": "tmux new" }), true, false).unwrap()["home"], json!({ "remoteCommand": "tmux new" }));
         for (set, why) in [(json!({}), "no address"), (json!({ "hostName": "a b" }), "letters"), (json!({ "hostName": "a", "alternates": ["b", "x y"] }), "x y"), (json!({ "hostName": "a", "tmuxSession": "a b" }), "tmux"), (json!({ "hostName": "a", "proxyJump": "db,new" }), "itself"), (json!({ "hostName": "a", "port": 0 }), "port")] {
             assert!(on(None, "new", set.clone(), false, false).unwrap_err().contains(why), "{set}");
@@ -767,6 +786,10 @@ mod tests {
         assert!(on(None, "a b", json!({ "hostName": "a" }), false, false).is_err());
         // Nothing of those that were wrong has stayed.
         assert_eq!(all.keys().collect::<Vec<_>>(), ["db", "home", "web-01"]);
+        // Where one of another machine's ssh config is, is changed there (§23.14); the rest here.
+        all.insert("far".into(), json!({ "hostName": "10.9.9.9", "from": "nas" }));
+        change(&mut all, Some("far"), "far", json!({ "hostName": "10.1.1.1", "user": "x", "color": "green" }).as_object().unwrap().clone(), false, false).unwrap();
+        assert_eq!(all["far"], json!({ "hostName": "10.9.9.9", "from": "nas", "color": "green" }));
     }
 
     #[test]
@@ -802,6 +825,11 @@ mod tests {
         o.fill(&mut k);
         assert!(k.colors["light"]["ui"].is_object() && k.colors["terminal"]["background"] == "#0a0a09" && k.hosts[0].web["detail"] == "10.0.0.1" && k.hosts[0].web["light"].is_string());
         assert!(k.hosts[1].launch.is_none());
+        // A page is told which services of the network keep a machine's tabs and run on it (§23.14), by their ids.
+        let (keeper, on) = ("0A0B0C0D-1111-2222-3333-444455556666", "0A0B0C0D-1111-2222-3333-444455557777");
+        let o = Own { name: "nas".into(), machines: vec![machine("desk", &json!({ "hostName": "10.0.0.3", "keeper": keeper, "serviceId": on })).unwrap(), machine("old", &json!({ "hostName": "10.0.0.4", "keeper": "somebody", "serviceId": 7 })).unwrap()], ..Default::default() };
+        o.fill(&mut k);
+        assert!(k.hosts[0].web["keeper"] == keeper && k.hosts[0].web["serviceId"] == on && !k.hosts[1].web.contains_key("keeper") && !k.hosts[1].web.contains_key("serviceId"));
         // As `HostMark` in the app has them.
         assert_eq!(o.sign("web-01", None)["shape"], o.sign("web-01", Some(&"red".into()))["shape"]);
         assert_eq!(o.sign("web-01", Some(&"red".into()))["readOnly"], true);

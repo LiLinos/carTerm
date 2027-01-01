@@ -372,7 +372,8 @@ final class WebAccess {
     /// day: a page finds its own by that.
     fileprivate let paint = PagePaint()
     private func webHost(_ name: String, _ t: SSHTarget) -> WebHost {
-        WebHost(name: name, detail: summaries[name] ?? "", mark: paint.mark(name), readOnly: AgentService.shared.isProduction(t) ? true : nil)
+        WebHost(name: name, detail: summaries[name] ?? "", mark: paint.mark(name), readOnly: AgentService.shared.isProduction(t) ? true : nil,
+                keeper: Hub.shared.chosen(for: name).flatMap { Linked.shared.id(of: $0) }, serviceId: Linked.shared.id(of: name) ?? LinkedMachines.shared.service(on: name))
     }
 
     /// Tabs of servers with a full-screen program on: what is in front there, once asked.

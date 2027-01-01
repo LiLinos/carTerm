@@ -204,15 +204,19 @@ export class Sheet {
       return f.hostName.focus();
     }
 
+    // Where it is stands in this service's list; else in an ssh config, here or on another machine (§23.14).
+    const ours = kind === 'own' && !e.from;
+    // One that runs a service of the network leaves the list when that service is removed.
+    const stays = this.page.member(e.serviceId);
     const pages = kind === 'here' ? (this.page.server() ? ['look', 'start'] : ['look']) : ['reach', 'look', 'start'];
     let at = pages[0];
     const parts = {
       reach: () => [
-        ...(kind === 'own' ? [
+        ...(ours ? [
           field('hostName', S.address, { kind: 'url', end: [el('span', '', S.port), (() => { const p = field('port', '', { hint: '22', kind: 'numeric' }).input; p.className = 'port'; return p; })()] }),
           field('alternates', S.others, { hint: S.othersHint }), field('user', S.user, { hint: S.userHint }), jump(),
           ...(e.proxy ? [this.row(S.proxy, S.onMac)] : []), names(S.name),
-        ] : [this.row(S.address, m.detail ?? ''), field('alternates', S.others, { hint: S.othersHint }), this.note(S.ofConfig(this.page.name()))]),
+        ] : [this.row(S.address, m.detail ?? ''), field('alternates', S.others, { hint: S.othersHint }), this.note(S.ofConfig(e.from ?? this.page.name()))]),
         ...(m.locked ? [this.note(S.locked)] : []),
       ],
       look: () => [
@@ -234,7 +238,7 @@ export class Sheet {
       if (r.why) return this.says(this.why(r.why));
       this.close();
     };
-    const view = { title: name, sign: this.page.signOf(name), ok: m.locked ? null : { text: W.save, act: () => save() }, bad: kind === 'own' && !m.locked ? { text: S.dropIt, act: drop } : null };
+    const view = { title: name, sign: this.page.signOf(name), ok: m.locked ? null : { text: W.save, act: () => save() }, bad: ours && !m.locked && !stays ? { text: S.dropIt, act: drop } : null };
     const draw = () => { view.body = [...(pages.length > 1 ? [seg()] : [this.head('')]), ...parts[at]()]; if (this.view === view) this.draw(); };
     draw();
     this.show(view);

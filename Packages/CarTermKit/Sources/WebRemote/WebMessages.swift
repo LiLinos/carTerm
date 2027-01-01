@@ -301,8 +301,13 @@ public struct WebHost: Codable, Equatable, Sendable {
     public var color: String
     public var light: String?
     public var readOnly: Bool?
-    public init(name: String, detail: String, mark: WebMark, readOnly: Bool?) {
+    /// The services of the network, by their ids (§23.14): the one that keeps its tabs (nil:
+    /// whichever opens one), and the one that runs on it.
+    public var keeper: String?
+    public var serviceId: String?
+    public init(name: String, detail: String, mark: WebMark, readOnly: Bool?, keeper: String? = nil, serviceId: String? = nil) {
         self.name = name; self.detail = detail; (shape, color, light) = (mark.shape, mark.color, mark.light); self.readOnly = readOnly
+        (self.keeper, self.serviceId) = (keeper, serviceId)
     }
 }
 

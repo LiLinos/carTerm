@@ -11,7 +11,7 @@ public enum SharedMachines {
     /// What this Mac has a setting for, of what all services have of a machine.
     static let settings = address + ["alternates", "color", "tmuxSession", "remoteCommand", "remoteLang", "keepsPrograms", "bookmarks"]
     /// Whose ~/.ssh/config has it.
-    static let owner = "from"
+    public static let owner = "from"
     /// The ids of the service that keeps a machine's tabs, and of the one that runs on it.
     static let keeper = "keeper", service = "serviceId"
 
