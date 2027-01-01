@@ -149,6 +149,10 @@ static RUNS: AtomicU64 = AtomicU64::new(0);
 /// `ssh-keygen` in the folder of our files, by their names only: so it finds them on every system.
 fn keygen(dir: &Path, words: &[&str], input: &[u8]) -> io::Result<(bool, Vec<u8>)> {
     let mut c = os::ssh("ssh-keygen", words);
+    // The key is a file of ours, so no agent is asked for it. On Windows, where the system's agent
+    // is off unless the user turns it on, the asking ended ssh-keygen before it had signed: it
+    // wrote to a connection that had closed (SIGPIPE).
+    c.env_remove("SSH_AUTH_SOCK");
     os::quietly(&mut c).current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = pty::alone(|| c.spawn())?;
     if let Some(mut i) = child.stdin.take() {
