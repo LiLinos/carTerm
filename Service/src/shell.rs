@@ -51,6 +51,8 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         ["cli", rest @ ..] => Ok(crate::cli::run(rest)),
         ["via", service, rest @ ..] => crate::client::via(service, rest),
         ["mcp"] => Ok(crate::mcp::run(crate::client::who())),
+        // Started by the service (§24.6).
+        ["scripts"] => Ok(crate::lua::run()),
         ["to", machine, rest @ ..] => session::to(machine, rest),
         // `as`: the Mac that uses it from now on, by its id and its name.
         ["settings", rest @ ..] => {
@@ -358,7 +360,7 @@ pub fn remove() {
     wsl::off();
     let (dir, all) = (folder(), os::ours());
     // `service.new`: what was being written when it was cut short.
-    for f in ["service", "service.lock", "starting.lock", "guard.lock", "service.log", "service.json", "service.new", "macs.json", "agent", "id", "service.link", "service.link.pub", "service.members", "service.members.new", "service.machines"] {
+    for f in ["service", "service.lock", "starting.lock", "guard.lock", "service.log", "service.json", "service.new", "macs.json", "agent", "id", "service.link", "service.link.pub", "service.members", "service.members.new", "service.machines", "service.scripts"] {
         let _ = fs::remove_file(dir.join(f));
     }
     for f in ["carterm-service", "version", "new"] {

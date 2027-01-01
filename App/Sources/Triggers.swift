@@ -76,6 +76,9 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private let notifyWhen = NSPopUpButton()
     private let markTab = NSButton(checkboxWithTitle: L("标记标签页"), target: nil, action: nil)
     private let bell = NSButton(checkboxWithTitle: L("响铃"), target: nil, action: nil)
+    /// Which command of a script (§24.6); there only when there are any.
+    private let script = NSPopUpButton()
+    private var scriptRow: NSGridRow?
     /// Which machines it is for: all, only some, all but some; and those.
     private let scope = NSPopUpButton(), machines = NSButton(title: "", target: nil, action: nil)
     private let log = NSTextView()
@@ -159,8 +162,8 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         for f in [name, pattern, sample] { f.delegate = self }
         problem.textColor = .systemRed
         for l in [problem, sampleResult] { l.font = .systemFont(ofSize: 11); l.lineBreakMode = .byTruncatingTail }
-        form = [name, pattern, sample, ignoreCase, instant, foreground, background, notify, notifyWhen, markTab, bell, scope]
-        for c in [ignoreCase, instant, foreground, background, notify, notifyWhen, markTab, bell] as [NSControl] {
+        form = [name, pattern, sample, ignoreCase, instant, foreground, background, notify, notifyWhen, markTab, bell, script, scope]
+        for c in [ignoreCase, instant, foreground, background, notify, notifyWhen, markTab, bell, script] as [NSControl] {
             c.target = self
             c.action = #selector(formChanged)
         }
@@ -186,8 +189,10 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
             [label(L("高亮：")), row([NSTextField(labelWithString: L("文字")), foreground, NSTextField(labelWithString: L("背景")), background])],
             [label(L("通知：")), row([notify, notifyWhen])],
             [label(L("其他：")), row([markTab, bell])],
+            [label(L("脚本：")), script],
             [label(L("用于：")), row([scope, machines])],
         ])
+        scriptRow = grid.cell(for: script)?.row
         grid.rowSpacing = 6
         grid.columnSpacing = 8
         grid.column(at: 0).xPlacement = .trailing
@@ -254,6 +259,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if t.notify != nil { parts.append(L("通知")) }
         if t.markTab { parts.append(L("标记")) }
         if t.bell { parts.append(L("响铃")) }
+        if t.run != nil { parts.append(L("脚本")) }
         return parts.isEmpty ? "—" : parts.joined(separator: " ")    // l10n: ignore
     }
     private static func places(_ t: Trigger) -> String {
@@ -279,6 +285,14 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         notifyWhen.selectItem(at: t?.notify == .always ? 1 : 0)
         markTab.state = t?.markTab == true ? .on : .off
         bell.state = t?.bell == true ? .on : .off
+        // One whose script is not there stays what it is.
+        var commands = Scripts.shared.commands.map(\.key)
+        if let r = t?.run, !commands.contains(r) { commands.append(r) }
+        script.removeAllItems()
+        script.addItem(withTitle: L("不运行"))
+        for c in commands { script.menu?.addItem(withTitle: Scripts.name(c), action: nil, keyEquivalent: "").representedObject = c }
+        script.selectItem(at: t?.run.flatMap(commands.firstIndex).map { $0 + 1 } ?? 0)
+        scriptRow?.isHidden = commands.isEmpty
         scope.selectItem(at: t?.only != nil ? 1 : t?.except != nil ? 2 : 0)
         showMachines()
         check()
@@ -362,6 +376,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         t.notify = notify.state == .on ? (notifyWhen.indexOfSelectedItem == 1 ? .always : .whenAway) : nil
         t.markTab = markTab.state == .on
         t.bell = bell.state == .on
+        t.run = script.selectedItem?.representedObject as? String
         rules[i] = t
         save()
         table.reloadData(forRowIndexes: [i], columnIndexes: IndexSet(0..<table.numberOfColumns))

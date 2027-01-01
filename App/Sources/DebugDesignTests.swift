@@ -24,6 +24,7 @@ enum DebugDesignTests {
         "agentWork": agentWork,
         "agentSetup": agentSetup,
         "agentAsks": agentAsks,
+        "scripts": scripts,
         "handoff": handoff,
         "waiting": waiting,
         "closing": closing,

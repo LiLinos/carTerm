@@ -1069,6 +1069,7 @@ final class SessionViewController: NSViewController {
             TriggerLog.shared.fired(f, in: place)
             if f.markTab { markAttention() }
             if f.bell { NSSound.beep() }
+            if let r = f.run { Scripts.shared.run("script." + r, tab: id, text: f.line) }
             if let n = f.notify, n == .always || !isSeen {
                 markAttention()
                 let more = f.alsoMatched > 0 ? L("（另有 \(f.alsoMatched) 次）") : ""

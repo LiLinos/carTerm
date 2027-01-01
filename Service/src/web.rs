@@ -214,12 +214,13 @@ struct Heard {
 }
 
 /// What a page says about what programs do here (§24.5, §24.7). true: it was that.
-fn program(p: &Peer, t: &str, text: &str) -> bool {
-    let v: Value = match t { "answer" | "work" | "stopwork" => serde_json::from_str(text).unwrap_or_default(), _ => return false };
+fn program(p: &Arc<Peer>, t: &str, text: &str) -> bool {
+    let v: Value = match t { "answer" | "work" | "stopwork" | "script" => serde_json::from_str(text).unwrap_or_default(), _ => return false };
     let id = v["id"].as_str().unwrap_or("");
     match t {
         "answer" => crate::consent::answer(id, v["n"].as_i64().unwrap_or(-1)),
         "work" => p.send(Message::text(json!({ "t": "work", "work": crate::works::one(id) }).to_string())),
+        "script" => { let p = p.clone(); crate::scripts::ui(&v, move |a| p.send(Message::text(a.to_string()))) }
         _ => _ = crate::works::stop(id),
     }
     true

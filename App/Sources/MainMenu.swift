@@ -107,6 +107,7 @@ enum MainMenu {
         let view = submenu(main, L("显示"))
         view.addItem(withTitle: L("命令面板…"), action: #selector(MainWindowController.showCommandPalette(_:)), keyEquivalent: "p")
             .keyEquivalentModifierMask = [.command, .shift]
+        view.addItem(Scripts.shared.menuItem)
         view.addItem(.separator())
         view.addItem(withTitle: L("显示/隐藏文件面板"), action: #selector(MainWindowController.toggleFilesPanel(_:)), keyEquivalent: "e")
             .keyEquivalentModifierMask = [.command, .control]

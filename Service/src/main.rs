@@ -26,6 +26,7 @@ mod jsonc;
 mod link;
 mod links;
 mod list;
+mod lua;
 mod machines;
 mod macs;
 mod mcp;
@@ -242,6 +243,7 @@ fn main() {
     if let Some(p) = PLACE.get() {
         link::link().begin(p.clone());
         web::web().begin(p.with_extension("json"));
+        scripts::begin();
     }
     #[cfg(unix)]
     setup::is_called_so(true);
@@ -269,7 +271,8 @@ fn main() {
 }
 
 fn is_idle() -> bool {
-    LINES.load(SeqCst) == 0 && !web::web().stays() && ALL.get().is_some_and(|a| a.terms.lock().unwrap().is_empty())
+    // The scripts end with the service, not the other way round.
+    LINES.load(SeqCst) == scripts::is_served() as usize && !web::web().stays() && ALL.get().is_some_and(|a| a.terms.lock().unwrap().is_empty())
 }
 
 /// Something is over: with no terminal and no connection for a second, all is.
@@ -355,6 +358,10 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>, mut from_id: Option<Str
             (Ask::Answer { n, v }, None) => api::answered(n, v),
             (Ask::Answered { id, n }, None) => consent::answer(&id, n),
             (Ask::StopWork { id }, None) => _ = works::stop(&id),
+            (Ask::Script(v), None) => match &from_id {
+                Some(id) => scripts::comes(id, &v.into()),
+                None => { let l = line.clone(); scripts::ui(&v.into(), move |a| _ = l.json(&a)) }
+            },
             // To another service of the network, which whoever is on this line talks to from now on.
             (Ask::Through { to }, None) if from_id.is_none() => {
                 if let Err(e) = mesh::through(&to, &line, &mut from) {

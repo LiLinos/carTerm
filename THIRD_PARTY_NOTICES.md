@@ -256,6 +256,11 @@ under the MIT License:
 | `itoa` 1.0.19 — David Tolnay | MIT or Apache 2.0 | https://github.com/dtolnay/itoa |
 | `zmij` 1.0.23 — David Tolnay | MIT | https://github.com/dtolnay/zmij |
 | `memchr` 2.8.4 — Copyright (c) 2015 Andrew Gallant | Unlicense or MIT | https://github.com/BurntSushi/memchr |
+| Lua 5.4.8 — Copyright (C) 1994-2025 Lua.org, PUC-Rio | MIT | https://www.lua.org |
+| `mlua` 0.11.6, `mlua-sys` 0.10.0 — Copyright (c) 2019-2021 A. Orlenko, 2017 rlua | MIT | https://github.com/mlua-rs/mlua |
+| `bstr` 1.14.0 — Copyright (c) 2018-2019 Andrew Gallant | MIT or Apache 2.0 | https://github.com/BurntSushi/bstr |
+| `parking_lot` 0.12.5, `parking_lot_core` 0.9.12, `lock_api` 0.4.14 — Copyright (c) 2016 The Rust Project Developers | MIT or Apache 2.0 | https://github.com/Amanieu/parking_lot |
+| `smallvec` 1.16.8, `scopeguard` 1.2.0, `cfg-if` 1.0.5, `num-traits` 0.2.19, `either` 1.19.0, `rustc-hash` 2.1.5 — The Servo Project Developers, Ulrik Sverdrup "bluss", Alex Crichton, The Rust Project Developers | MIT or Apache 2.0 | https://crates.io |
 
 The service for Linux and Windows also has these, under the MIT License too:
 

@@ -24,7 +24,8 @@ import TestSupport
         v.preferences.downloadDirectory = "/Users/me/Work/下载"
         v.preferences.openRules = [OpenRule(suffix: "md", action: .app("/Applications/Typora.app"), syncBack: true), OpenRule(suffix: "log", action: .editor),
                                    OpenRule(suffix: "png", action: .defaultApp)]
-        v.shortcuts.overrides = ["menu.newTab:": KeyCombo("t", command: true, control: true), "menu.close:#2": .unset, "terminal.clear_screen": KeyCombo("+", command: true)]
+        v.shortcuts.overrides = ["menu.newTab:": KeyCombo("t", command: true, control: true), "menu.close:#2": .unset, "terminal.clear_screen": KeyCombo("+", command: true),
+                                "script.work.lua/go on": KeyCombo("7", command: true)]
         let prod = Profile(name: "生产", themeID: "carterm-light", fontSize: 15)
         v.profiles = [prod, Profile(name: "空")]
         v.triggers = [Trigger(name: "", pattern: "Password:", instant: true, enabled: false, bell: true),
@@ -96,6 +97,7 @@ import TestSupport
               "shortcuts": {
                 "close#2": "",
                 "newTab": "ctrl+cmd+t",
+                "script.work.lua/go on": "cmd+7",
                 "terminal.clear_screen": "cmd++"
               },
               "triggers": [

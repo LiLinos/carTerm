@@ -103,6 +103,8 @@ pub enum Ask {
     /// another service of the network as well.
     Answered { id: String, n: i64 },
     StopWork { id: String },
+    /// … what its user says about the scripts, and what two services say of them (`scripts.rs`).
+    Script(serde_json::Map<String, serde_json::Value>),
     /// Whoever is on this line talks to that service of the network from now on. `Backs`: it has
     /// come here itself for that, since nobody connects from here (`mesh::through`).
     Through { to: String },

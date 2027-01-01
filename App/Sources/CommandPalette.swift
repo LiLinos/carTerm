@@ -9,7 +9,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
     static let shared = CommandPalette()
 
     enum Kind: Int {
-        case tab, command, host, quick, bookmark, recent
+        case tab, command, host, quick, bookmark, recent, script
         var symbol: String {
             switch self {
             case .tab: return "macwindow"
@@ -18,6 +18,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
             case .quick: return "bolt"
             case .bookmark: return "star"
             case .recent: return "clock"
+            case .script: return "scroll"
             }
         }
     }
@@ -143,6 +144,12 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
                     NSApp.sendAction(action, to: target, from: i)
                 })
             }
+        }
+        // Of the scripts (§24.6).
+        for x in ShortcutCenter.shared.scripts {
+            out.append(Item(kind: .script, title: x.title, label: L("脚本"), detail: ShortcutCenter.shared.combo(for: x)?.display ?? "", id: x.id, key: PaletteKey(x.title)) { [weak wc] in
+                Scripts.shared.run(x.id, tab: wc?.activeSession?.id)
+            })
         }
         // Hosts and containers.
         for alias in ctx.hostAliases() {

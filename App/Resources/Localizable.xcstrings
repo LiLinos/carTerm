@@ -387,112 +387,112 @@
     },
     "%@ 请求修改 %@ 上的文件 %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 请求修改 %2$@ 上的文件 %3$@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ wants to change a file on %2$@: %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求修改 %2$@ 上的文件 %3$@"
           }
         }
       }
     },
     "%@ 请求关闭标签页“%@”" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 请求关闭标签页“%2$@”"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ wants to close the tab “%2$@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求关闭标签页“%2$@”"
           }
         }
       }
     },
     "%@ 请求在 %@ 上启动任务“%@”（断开连接后继续运行）" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 请求在 %2$@ 上启动任务“%3$@”（断开连接后继续运行）"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ wants to start the job “%3$@” on %2$@ (it goes on without a connection)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求在 %2$@ 上启动任务“%3$@”（断开连接后继续运行）"
           }
         }
       }
     },
     "%@ 请求在 %@ 上执行命令" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 请求在 %2$@ 上执行命令"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ wants to run a command on %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求在 %2$@ 上执行命令"
           }
         }
       }
     },
     "%@ 请求在 %@ 上新建文件 %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 请求在 %2$@ 上新建文件 %3$@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ wants to create a file on %2$@: %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求在 %2$@ 上新建文件 %3$@"
           }
         }
       }
     },
     "%@ 请求在标签页“%@”里输入" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 请求在标签页“%2$@”里输入"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ wants to type in the tab “%2$@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求在标签页“%2$@”里输入"
           }
         }
       }
     },
     "%@ 请求覆盖 %@ 上的文件 %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 请求覆盖 %2$@ 上的文件 %3$@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ wants to overwrite a file on %2$@: %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 请求覆盖 %2$@ 上的文件 %3$@"
           }
         }
       }
@@ -2085,16 +2085,16 @@
     },
     "一个程序" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一个程序"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "A program"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一个程序"
           }
         }
       }
@@ -2853,16 +2853,16 @@
     },
     "不回答" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不回答"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Answer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不回答"
           }
         }
       }
@@ -3055,6 +3055,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不设置"
+          }
+        }
+      }
+    },
+    "不运行" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't Run"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不运行"
           }
         }
       }
@@ -4919,6 +4935,22 @@
         }
       }
     },
+    "其他后台上的也一起删除。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is deleted on the other services too."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他后台上的也一起删除。"
+          }
+        }
+      }
+    },
     "其他：" : {
       "localizations" : {
         "en" : {
@@ -6721,16 +6753,16 @@
     },
     "否" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "否"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "否"
           }
         }
       }
@@ -6939,6 +6971,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "命令面板…"
+          }
+        }
+      }
+    },
+    "命令面板里多一条命令，也可以在“快捷键”里给它配快捷键" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One more command in the command palette; it can have a shortcut too"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令面板里多一条命令，也可以在“快捷键”里给它配快捷键"
           }
         }
       }
@@ -8783,16 +8831,16 @@
     },
     "已写入" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已写入"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Written"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已写入"
           }
         }
       }
@@ -9833,6 +9881,22 @@
         }
       }
     },
+    "打开文件夹" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Folder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开文件夹"
+          }
+        }
+      }
+    },
     "打开方式" : {
       "localizations" : {
         "en" : {
@@ -10059,16 +10123,16 @@
     },
     "把 carterm 命令的用法写成 Pi 的一个 skill：~/.pi/agent/skills/carterm/SKILL.md" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "把 carterm 命令的用法写成 Pi 的一个 skill：~/.pi/agent/skills/carterm/SKILL.md"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Writes how the carterm command is used as a skill for Pi: ~/.pi/agent/skills/carterm/SKILL.md"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把 carterm 命令的用法写成 Pi 的一个 skill：~/.pi/agent/skills/carterm/SKILL.md"
           }
         }
       }
@@ -10747,16 +10811,16 @@
     },
     "支持 MCP 的都可以：用 stdio 运行，并传入环境变量 %@、%@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "支持 MCP 的都可以：用 stdio 运行，并传入环境变量 %1$@、%2$@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Anything that speaks MCP: run it over stdio, and pass on the environment variables %1$@ and %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支持 MCP 的都可以：用 stdio 运行，并传入环境变量 %1$@、%2$@"
           }
         }
       }
@@ -11177,6 +11241,22 @@
         }
       }
     },
+    "新命令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新命令"
+          }
+        }
+      }
+    },
     "新建" : {
       "localizations" : {
         "en" : {
@@ -11189,6 +11269,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建"
+          }
+        }
+      }
+    },
+    "新建…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建…"
           }
         }
       }
@@ -11461,6 +11557,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建端口转发（%@）"
+          }
+        }
+      }
+    },
+    "新建脚本" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Script"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建脚本"
           }
         }
       }
@@ -11867,16 +11979,16 @@
     },
     "是" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "是"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "是"
           }
         }
       }
@@ -12219,16 +12331,16 @@
     },
     "更新" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Update"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
           }
         }
       }
@@ -13127,16 +13239,16 @@
     },
     "来自标签页“%@”" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "来自标签页“%@”"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "From the tab “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自标签页“%@”"
           }
         }
       }
@@ -14317,6 +14429,22 @@
         }
       }
     },
+    "没有脚本" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Scripts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有脚本"
+          }
+        }
+      }
+    },
     "没有记录（shell 集成会让 bash 每条命令后写入历史）" : {
       "localizations" : {
         "en" : {
@@ -14489,6 +14617,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没能把公钥加到 %@"
+          }
+        }
+      }
+    },
+    "没能新建“%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” was not created"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能新建“%@”"
           }
         }
       }
@@ -17081,6 +17225,38 @@
         }
       }
     },
+    "脚本" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scripts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脚本"
+          }
+        }
+      }
+    },
+    "脚本：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Script:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脚本："
+          }
+        }
+      }
+    },
     "自动" : {
       "localizations" : {
         "en" : {
@@ -17957,6 +18133,22 @@
         }
       }
     },
+    "输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出"
+          }
+        }
+      }
+    },
     "输出太多时有 %lld 行没有参加匹配。" : {
       "localizations" : {
         "en" : {
@@ -18397,6 +18589,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还没有触发过。"
+          }
+        }
+      }
+    },
+    "还没有输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No output yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有输出"
           }
         }
       }

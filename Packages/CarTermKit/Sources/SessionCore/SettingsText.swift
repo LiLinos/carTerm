@@ -61,7 +61,7 @@ public struct SettingsValues: Equatable, Sendable {
     }
 
     static func shortcutID(_ name: String) -> String {
-        guard !name.hasPrefix("terminal."), !name.hasPrefix("menu.") else { return name }
+        guard !["terminal.", "menu.", "script."].contains(where: name.hasPrefix) else { return name }
         let parts = name.split(separator: "#", maxSplits: 1)
         return "menu.\(parts.first ?? ""):" + (parts.count > 1 ? "#\(parts[1])" : "")
     }
@@ -213,7 +213,8 @@ public struct SettingsValues: Equatable, Sendable {
             if case .object(let s) = v {
                 for name in s.keys {
                     let id = Self.shortcutID(name)
-                    guard known.shortcuts.contains(id) else { f.problems.append(L("shortcuts 里没有 \(name) 这个命令")); continue }
+                    // The scripts come later, and from other machines.
+                    guard known.shortcuts.contains(id) || id.hasPrefix("script.") else { f.problems.append(L("shortcuts 里没有 \(name) 这个命令")); continue }
                     guard case .string(let t)? = s[name], let c = KeyCombo(text: t) else { f.wrong("shortcuts.\(name)", s[name]!); continue }
                     map.overrides[id] = c
                 }
@@ -256,7 +257,7 @@ public struct SettingsValues: Equatable, Sendable {
             guard let pattern = r.string("pattern") else { return r.missing("pattern") }
             var t = Trigger(name: r.string("name") ?? "", pattern: pattern, ignoreCase: r.bool("ignoreCase") ?? false, instant: r.bool("instant") ?? false,
                             enabled: r.bool("enabled") ?? true, foreground: r.word("foreground"), background: r.word("background"),
-                            notify: r.word("notify"), markTab: r.bool("markTab") ?? false, bell: r.bool("bell") ?? false)
+                            notify: r.word("notify"), markTab: r.bool("markTab") ?? false, bell: r.bool("bell") ?? false, run: r.string("run"))
             func machines(_ k: String) -> [String]? { r.left[k] == nil ? nil : r.strings(k).map { $0 == Self.thisMac ? SettingsStore.localBookmarksKey : $0 }.sorted() }
             t.only = machines("only")
             t.except = machines("except").flatMap { $0.isEmpty ? nil : $0 }

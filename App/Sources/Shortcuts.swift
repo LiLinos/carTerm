@@ -23,7 +23,9 @@ final class ShortcutCenter {
         let originalMask: NSEvent.ModifierFlags
     }
 
-    private(set) var entries: [Entry] = []
+    var entries: [Entry] { own + scripts }
+    private var own: [Entry] = []
+    private(set) var scripts: [Entry] = []
 
     /// Items macOS puts into the menus itself (dictation, the character palette, the window
     /// list): not carTerm's commands. Its fn-key shortcuts (fn F, fn E, fn D) mark more of them.
@@ -47,7 +49,16 @@ final class ShortcutCenter {
                                    originalKey: item.keyEquivalent, originalMask: item.keyEquivalentModifierMask))
             }
         }
-        entries = found + Self.terminalEntries
+        own = found + Self.terminalEntries
+    }
+
+    /// The commands that scripts have added (§24.6), with their items in the menu.
+    func add(scripts items: [(id: String, item: NSMenuItem)]) {
+        scripts = items.map {
+            Entry(id: $0.id, title: $0.item.title, category: L("脚本"), defaultCombo: nil, terminalAction: nil, builtIn: [], item: $0.item, originalKey: "", originalMask: [])
+        }
+        let c = AppContext.shared
+        if scripts.contains(where: { c.settings.shortcuts.isChanged($0.id) }) { c.updateShortcuts(c.settings.shortcuts) }
     }
 
     /// Handled by the terminal alone: no menu item. Moving between split areas and tmux panes
@@ -269,7 +280,11 @@ final class ShortcutsPane: NSViewController, NSTableViewDataSource, NSTableViewD
         ])
         view = v
         reload()
+        observer = NotificationCenter.default.addObserver(forName: Scripts.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, self.recordingID == nil { self.reload(keeping: self.selected?.id) } }
+        }
     }
+    private var observer: NSObjectProtocol?
 
     /// The commands; one that is chosen is selected in the list.
     var entries: [SettingsEntry] {

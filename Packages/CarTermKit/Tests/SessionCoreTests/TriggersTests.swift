@@ -73,6 +73,14 @@ import SSHControl
         #expect(m.line("boom 5")[0].alsoMatched == 0)
     }
 
+    @Test func aScriptRunsOnceInAWhile() throws {
+        let t = Trigger(pattern: "boom", run: "work.lua/go")
+        #expect(t.acts && !t.highlights)
+        #expect(try JSONDecoder().decode(Trigger.self, from: JSONEncoder().encode(t)) == t)
+        let m = TriggerMatcher(triggers: [t])
+        #expect(m.line("boom 1").map(\.run) == ["work.lua/go"] && m.line("boom 2").map(\.run) == [nil])
+    }
+
     @Test func anUnfinishedLineFiresOnce() {
         let prompt = Trigger(name: "p", pattern: "Password:", instant: true, notify: .always)
         let whole = Trigger(name: "w", pattern: "Password:", markTab: true)

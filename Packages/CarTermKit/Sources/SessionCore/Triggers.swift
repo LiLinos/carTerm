@@ -56,6 +56,8 @@ public struct Trigger: Codable, Equatable, Identifiable, Sendable {
     public var notify: Notify?
     public var markTab: Bool
     public var bell: Bool
+    /// The command of a script (§24.6): its file, `/`, its name. It is given the line.
+    public var run: String?
     /// The machines it is for, or all but these, by the names their settings go by, in order;
     /// neither: all of them.
     public var only: [String]?
@@ -63,14 +65,14 @@ public struct Trigger: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: UUID = UUID(), name: String = "", pattern: String = "", ignoreCase: Bool = false, instant: Bool = false,
                 enabled: Bool = true, foreground: TriggerColor? = nil, background: TriggerColor? = nil, notify: Notify? = nil,
-                markTab: Bool = false, bell: Bool = false, only: [String]? = nil, except: [String]? = nil) {
+                markTab: Bool = false, bell: Bool = false, run: String? = nil, only: [String]? = nil, except: [String]? = nil) {
         self.id = id; self.name = name; self.pattern = pattern; self.ignoreCase = ignoreCase; self.instant = instant
         self.enabled = enabled; self.foreground = foreground; self.background = background; self.notify = notify
-        self.markTab = markTab; self.bell = bell; self.only = only; self.except = except
+        self.markTab = markTab; self.bell = bell; self.run = run; self.only = only; self.except = except
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, pattern, ignoreCase, instant, enabled, foreground, background, notify, markTab, bell, only, except
+        case id, name, pattern, ignoreCase, instant, enabled, foreground, background, notify, markTab, bell, run, only, except
     }
 
     /// Missing fields take their defaults: a list saved by an older version still loads.
@@ -87,6 +89,7 @@ public struct Trigger: Codable, Equatable, Identifiable, Sendable {
         notify = try? c.decodeIfPresent(Notify.self, forKey: .notify)
         markTab = try c.decodeIfPresent(Bool.self, forKey: .markTab) ?? false
         bell = try c.decodeIfPresent(Bool.self, forKey: .bell) ?? false
+        run = try? c.decodeIfPresent(String.self, forKey: .run)
         only = try? c.decodeIfPresent([String].self, forKey: .only)
         except = try? c.decodeIfPresent([String].self, forKey: .except)
     }
@@ -119,7 +122,7 @@ public struct Trigger: Codable, Equatable, Identifiable, Sendable {
     /// Colours the matched text.
     public var highlights: Bool { foreground != nil || background != nil }
     /// Does something beyond colouring: needs whole lines matched off the reader thread.
-    public var acts: Bool { notify != nil || markTab || bell }
+    public var acts: Bool { notify != nil || markTab || bell || run != nil }
 
     public func regex() throws -> NSRegularExpression {
         try NSRegularExpression(pattern: pattern, options: ignoreCase ? [.caseInsensitive] : [])
@@ -158,14 +161,15 @@ public struct TriggerFiring: Equatable, Sendable {
     public var notify: Trigger.Notify?
     public var markTab: Bool
     public var bell: Bool
-    /// Matches since the last notification or bell that were kept quiet ("另有 N 次").
+    public var run: String?
+    /// Matches since the last notification, bell or script that were kept quiet ("另有 N 次").
     public var alsoMatched: Int
 }
 
 /// Matches the lines of one terminal against the rules that act (§17.3). Not thread-safe: one
 /// per terminal, used from its `TriggerRunner`'s queue.
 public final class TriggerMatcher {
-    /// A rule's notifications and bells: one per this many seconds.
+    /// A rule's notifications, bells and scripts: one per this many seconds.
     public static let quiet: TimeInterval = 10
     /// A rule that takes longer than this on one line is switched off for this terminal.
     public static let slow: TimeInterval = 0.1
@@ -223,13 +227,14 @@ public final class TriggerMatcher {
             let t = rules[i].trigger
             var firing = TriggerFiring(trigger: t.id, name: t.name, line: String(text.prefix(Self.shownLength)), notify: nil,
                                        markTab: t.markTab, bell: false, alsoMatched: 0)
-            if t.notify != nil || t.bell {
+            if t.notify != nil || t.bell || t.run != nil {
                 let now = clock()
                 if let last = rules[i].lastAlert, now.timeIntervalSince(last) < Self.quiet {
                     rules[i].kept += 1
                 } else {
                     firing.notify = t.notify
                     firing.bell = t.bell
+                    firing.run = t.run
                     firing.alsoMatched = rules[i].kept
                     rules[i].kept = 0
                     rules[i].lastAlert = now

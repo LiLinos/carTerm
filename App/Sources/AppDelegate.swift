@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ShortcutCenter.shared.install(menu: menu)
         AppContext.shared.start()
         ShortcutCenter.shared.applyToMenu()
+        Scripts.shared.fitMenu()
         TerminalEngine.shared.onAppAction = { [weak self] action in
             switch action {
             case .quit: NSApp.terminate(nil)

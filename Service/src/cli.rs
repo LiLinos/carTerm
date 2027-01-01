@@ -6,7 +6,7 @@ use crate::client::{self, Client};
 use crate::files::{Disk, Look};
 use crate::remote::{self, From, Kept, State, Stop, There, Told};
 use crate::setup::say;
-use crate::{os, scripts};
+use crate::{lua, os};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, IsTerminal, Read, Write};
@@ -113,7 +113,7 @@ const GROUPS: [([&str; 2], &[Command]); 5] = [
         ("ask", "<question> [answer…]", ["弹出一个问题，打印选中的答案", "Ask the user, and print the answer that they choose"], &[("", ["没有写答案就是“是 / 否”，退出码 0 / 3；两分钟没有人回答也是 3", "without answers it is yes or no: exit code 0 / 3; 3 as well when nobody answers for two minutes"])]),
     ]),
     (["其他", "More"], &[
-        ("script", "[run <name>|check <file>|log]", ["脚本和它们的命令", "Scripts and their commands"], &[JSON]),
+        ("script", "[run <name> [text]|check <file>|log]", ["脚本和它们的命令", "Scripts and their commands"], &[("run", ["执行脚本加的一条命令，等它做完", "do a command of a script, and wait for its end"]), ("check", ["只看写得对不对，不运行", "only whether it can be read, without running it"]), ("log", ["脚本打印的和出的错", "what they have printed, and what went wrong"]), ("-f", ["log：有新的接着打印", "log: go on with what is new"]), JSON]),
         ("mcp", "", ["给 Claude Code 等的 MCP 服务端", "The MCP server for Claude Code and others"], &[]),
         ("skill", "", ["给 Pi 等读的用法说明", "How to use this, for Pi and others"], &[("--install pi|agents|claude", ["放到它读的地方", "put it where that one reads it"])]),
         ("completion", "zsh|bash|fish|powershell", ["命令补全", "Completion for a shell"], &[]),
@@ -260,7 +260,7 @@ type Did = Result<i32, No>;
 fn does(c: &str, mut a: Args) -> Did {
     // Each that is given too many words is told.
     let by = client::who();
-    let most = match c { "tabs" | "hosts" | "where" | "mcp" | "skill" => 0, "read" | "wait" | "select" | "close" | "run" | "jobs" | "ls" | "put" | "show" | "completion" | "open" => 1, "rename" | "cp" | "send" | "status" | "notify" => 2, "edit" => 3, _ => usize::MAX };
+    let most = match c { "tabs" | "hosts" | "where" | "mcp" | "skill" => 0, "read" | "wait" | "select" | "close" | "run" | "jobs" | "ls" | "put" | "show" | "completion" | "open" => 1, "rename" | "cp" | "send" | "status" | "notify" => 2, "edit" | "script" => 3, _ => usize::MAX };
     if a.plain.len() > most {
         return Err(usage(how(c)));
     }
@@ -322,7 +322,7 @@ fn does(c: &str, mut a: Args) -> Did {
             options.get(n).iter().for_each(|o| println!("{o}"));
             Ok(DONE)
         }
-        "script" => scripts::cli(&by, &a.plain.iter().map(String::as_str).collect::<Vec<_>>(), a.has("json")),
+        "script" => scripts(&by, a),
         "mcp" => Ok(crate::mcp::run(by)),
         "skill" => skill(&a),
         "completion" => completion(&a.need(c)?),
@@ -554,7 +554,7 @@ fn read(by: &By, mut a: Args) -> Did {
     Ok(over)
 }
 /// Without what is empty at its end.
-fn trimmed(s: &str) -> String {
+pub fn trimmed(s: &str) -> String {
     s.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim_end().trim_start_matches('\n').into()
 }
 
@@ -781,7 +781,7 @@ fn jobs(by: &By, mut a: Args) -> Did {
 // Files.
 
 /// `machine:path`; before the first `/` there is no machine in a path.
-fn split(s: &str) -> (&str, &str) {
+pub fn split(s: &str) -> (&str, &str) {
     match s.split_once(':') {
         Some((h, p)) if !h.is_empty() && !h.contains(['/', '\\']) && !(cfg!(windows) && h.len() == 1) => (h, p),
         _ => ("", s),
@@ -799,7 +799,7 @@ pub fn files(by: &By, host: &str) -> Result<Files, No> {
     let (disk, home) = t.disk()?;
     Ok(Files { name: t.name.clone(), disk, home, is_here: t.is_here })
 }
-fn at(by: &By, s: &str) -> Result<(Files, String), No> {
+pub fn at(by: &By, s: &str) -> Result<(Files, String), No> {
     let (h, p) = split(s);
     let f = files(by, h)?;
     let whole = remote::whole(&f.disk, if p.is_empty() { "~" } else { p }, &f.home)?;
@@ -884,14 +884,17 @@ pub fn tells(by: &By, kind: &str, f: &Files, path: &str, detail: &str) {
         Told::begins(Client::here(by).ok(), json!({ "kind": kind, "machine": f.name, "what": path }), &Stop::default()).ends(0, detail);
     }
 }
+pub fn writes(by: &By, f: &Files, path: &str, d: &[u8], force: bool) -> Result<(), No> {
+    may_write(by, f, path, force, &remote::capped(d, 2000))?;
+    let one = client::alone(by, &f.name, path);
+    f.disk.replace(path, d).map_err(|e| No("none", format!("{path}: {e}")))?;
+    one.wrote();
+    tells(by, "write", f, path, &bytes(d.len() as u64));
+    Ok(())
+}
 fn put(by: &By, to: &str, d: &[u8], force: bool) -> Did {
     let (f, path) = at(by, to)?;
-    may_write(by, &f, &path, force, &remote::capped(d, 2000))?;
-    let one = client::alone(by, &f.name, &path);
-    f.disk.replace(&path, d).map_err(|e| No("none", format!("{path}: {e}")))?;
-    one.wrote();
-    tells(by, "write", &f, &path, &bytes(d.len() as u64));
-    Ok(DONE)
+    writes(by, &f, &path, d, force).map(|()| DONE)
 }
 fn cp(by: &By, mut a: Args) -> Did {
     let (from, to) = (a.need("cp")?, a.need("cp")?);
@@ -964,6 +967,52 @@ fn show(by: &By, mut a: Args) -> Did {
     // From where this runs; there carTerm finds it by itself.
     let p = if h.is_empty() { remote::whole(&Disk::Here, p, &crate::tailscale::home())? } else { p.to_string() };
     show_there(by, h, &p, json!({ "edit": a.has("edit") })).map(|_| DONE)
+}
+
+// Scripts (§24.6).
+
+fn scripts(by: &By, mut a: Args) -> Did {
+    match (a.next().as_deref().unwrap_or("list"), a.next(), a.next()) {
+        ("list", None, _) => {
+            let v = Client::here(by)?.ask("scripts", Value::Null)?;
+            let all = v["list"].as_array().cloned().unwrap_or_default();
+            if a.has("json") {
+                println!("{}", v["list"]);
+                return Ok(DONE);
+            }
+            if all.is_empty() {
+                println!("{}", say!("没有脚本。写好的 .lua 文件放进 {}", "There are no scripts. Put .lua files into {}", v["folder"].as_str().unwrap_or("")));
+                return Ok(DONE);
+            }
+            let rows: Vec<Vec<String>> = all.iter().map(|s| {
+                let state = match s["state"].as_str() { Some("new") => say!("等用户在设置里允许", "waits for its user to allow it in the settings"), Some("off") => say!("停用", "off"), _ => say!("在运行", "runs") };
+                let commands = s["commands"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(&say!("、", ", "));
+                vec![s["file"].as_str().unwrap_or("").into(), state, commands, s["error"].as_str().unwrap_or("").into()]
+            }).collect();
+            table(&[say!("脚本", "SCRIPT"), say!("状态", "STATE"), say!("命令", "COMMANDS"), say!("最近的错误", "LAST ERROR")], &rows);
+            Ok(DONE)
+        }
+        ("run", Some(name), text) => Client::here(by)?.ask("script", json!({ "do": "run", "command": name, "tab": by.tab, "text": text })).map(|_| DONE),
+        ("check", Some(file), None) => {
+            let text = std::fs::read_to_string(os::own(&file)).map_err(|e| No("file", format!("{file}（{e}）")))?;
+            lua::check(file.rsplit(['/', '\\']).next().unwrap_or(""), &text).map(|()| DONE).map_err(|e| No("none", e))
+        }
+        ("log", None, _) => {
+            let (mut c, mut from) = (Client::here(by)?, 0);
+            loop {
+                let v = c.ask("script", json!({ "do": "log", "from": from }))?;
+                for l in v["list"].as_array().into_iter().flatten() {
+                    println!("{}  {}  {}", when(l["at"].as_i64().unwrap_or(0)), l["file"].as_str().unwrap_or(""), l["text"].as_str().unwrap_or(""));
+                }
+                from = v["next"].as_u64().unwrap_or(0);
+                if !a.has("f") {
+                    return Ok(DONE);
+                }
+                thread::sleep(Duration::from_millis(500));
+            }
+        }
+        _ => Err(usage(how("script"))),
+    }
 }
 
 // For other programs.

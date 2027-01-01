@@ -5,7 +5,7 @@ import AppKit
 enum SettingsPage: String, CaseIterable {
     case general, look, terminal, files, keys
     case machines, services, web
-    case agent
+    case agent, scripts
 
     var title: String {
         switch self {
@@ -18,6 +18,7 @@ enum SettingsPage: String, CaseIterable {
         case .services: L("后台（页名）")   // "后台", of more than one: "Services"
         case .web: L("网页访问")
         case .agent: "Agent"
+        case .scripts: L("脚本")
         }
     }
     var symbol: String {
@@ -31,6 +32,7 @@ enum SettingsPage: String, CaseIterable {
         case .services: "server.rack"
         case .web: "iphone"
         case .agent: "sparkles"
+        case .scripts: "scroll"
         }
     }
     /// The first of a group, which stands a little apart from what is above it.

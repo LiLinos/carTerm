@@ -82,6 +82,7 @@ final class AgentService {
         line = nil
         opens += 1
         Asks.shared.show([])
+        Scripts.shared.take(.null)
         if !isOver { again() }
     }
     /// The service was replaced by a newer one, or is gone: again in a moment.
@@ -129,6 +130,8 @@ final class AgentService {
         case "asks": Asks.shared.show((v["list"]?.list ?? []).compactMap(Asks.Question.init))
         case "works": BackgroundCommands.shared.take((v["list"]?.list ?? []).compactMap(ProgramWork.init))
         case "work": (v["work"].flatMap(ProgramWork.init)).map(BackgroundCommands.shared.goesOn)
+        case "scripts": Scripts.shared.take(v)
+        case "script": Scripts.shared.heard(v)
         case "allowed":
             v["host"]?.string.map { _ = allowedHosts.insert($0) }
             shareConnections()
@@ -138,6 +141,8 @@ final class AgentService {
 
     /// `n`: which answer, as it stands; -1: no.
     func answer(_ id: String, _ n: Int) { send(["t": "answered", "id": .string(id), "n": .number(Double(n))]) }
+    /// What the user says about the scripts (`Scripts`).
+    func script(_ what: String, _ a: [String: JSONValue] = [:]) { send(.object(a.merging(["t": "script", "do": .string(what)]) { $1 })) }
     func stopWork(_ id: UUID) { send(["t": "stopwork", "id": .string(id.uuidString)]) }
 
     // MARK: What it is asked

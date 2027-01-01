@@ -274,7 +274,7 @@ fn text<'a>(a: &'a Value, k: &str) -> &'a str {
 }
 
 pub fn does(verb: &str, by: &By, a: &Value, line: &Arc<Line>) -> Said {
-    if !by.is_person() && SAID.lock().unwrap()["off"] == true {
+    if by.is_agent() && SAID.lock().unwrap()["off"] == true {
         return Err(no("off"));
     }
     web::web().away.is_here();
@@ -309,6 +309,8 @@ pub fn does(verb: &str, by: &By, a: &Value, line: &Arc<Line>) -> Said {
         "hosts" => hosts(),
         "way" => way(text(a, "host"), a["files"] == true),
         "allow" => allow(by, a, line),
+        // Those of scripts come by the clock, and would push all others off the list.
+        "work" if by.who == "script" => Ok(json!({})),
         "work" => {
             let mut w: works::Work = serde_json::from_value(a["work"].clone()).unwrap_or_default();
             (w.by, w.tab) = (by.name.clone(), by.tab.clone());
@@ -323,7 +325,8 @@ pub fn does(verb: &str, by: &By, a: &Value, line: &Arc<Line>) -> Said {
         "file" => Ok(json!({ "writes": file(a, line) })),
         "show" => call("show", a.clone(), Duration::from_secs(120)),
         "watch" => {
-            events::watch(line, a["events"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect());
+            let which: Vec<String> = a["events"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+            events::watch(line, if which.is_empty() { events::ALL_OF_THEM.map(String::from).into() } else { which });
             Ok(Value::Null)
         }
         "scripts" | "script" => crate::scripts::does(verb, by, a, line),
@@ -438,7 +441,7 @@ impl Row {
 }
 
 /// By its whole id.
-fn row(id: &str, deep: bool) -> Result<Row, No> {
+pub fn row(id: &str, deep: bool) -> Result<Row, No> {
     if deep && !has_desk() {
         // Only that one is asked what runs there.
         let k = web::web().away.now().ok_or(no("desk"))?;
@@ -719,7 +722,7 @@ fn status(by: &By, a: &Value) -> Said {
     if t.says((s + "\x1b\\").as_bytes()) { Ok(Value::Null) } else { Err(no("ended")) }
 }
 
-fn notify(by: &By, a: &Value) -> Said {
+pub fn notify(by: &By, a: &Value) -> Said {
     let plain = |s: &str| -> String { s.chars().map(|c| if c.is_control() || c == ';' { ' ' } else { c }).take(500).collect() };
     let (title, says) = (plain(text(a, "title")), plain(text(a, "text")));
     let tab = a["tab"].as_str().or(by.tab.as_deref()).map(String::from);

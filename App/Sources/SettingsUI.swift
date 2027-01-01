@@ -285,6 +285,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
                 [none, agentConfirm],
                 [none, agentSetup],
             ])),
+            (.scripts, ScriptsPane()),
         ])
         self.pages = pages
         pages.onSelect = { [weak self] in self?.window?.title = $0.title }

@@ -18,9 +18,15 @@ type Watcher = (Weak<Line>, Vec<String>);
 static WATCH: Mutex<Vec<Watcher>> = Mutex::new(vec![]);
 static RUNS: AtomicBool = AtomicBool::new(false);
 
-/// `which`: empty: all.
+/// In place of what was told there before.
 pub fn watch(line: &Arc<Line>, which: Vec<String>) {
-    WATCH.lock().unwrap().push((Arc::downgrade(line), which));
+    let mut w = WATCH.lock().unwrap();
+    w.retain(|(l, _)| l.as_ptr() != Arc::as_ptr(line));
+    if which.is_empty() {
+        return;
+    }
+    w.push((Arc::downgrade(line), which));
+    drop(w);
     if !RUNS.swap(true, SeqCst) {
         thread::spawn(run);
     }
@@ -133,7 +139,7 @@ fn run() {
         for mut e in news {
             e["t"] = "event".into();
             let what = e["event"].as_str().unwrap_or("").to_string();
-            all.iter().filter(|(_, w)| w.is_empty() || w.contains(&what)).for_each(|(l, _)| _ = l.json(&e));
+            all.iter().filter(|(_, w)| w.contains(&what)).for_each(|(l, _)| _ = l.json(&e));
         }
     }
 }
