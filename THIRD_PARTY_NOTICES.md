@@ -257,6 +257,18 @@ under the MIT License:
 | `zmij` 1.0.23 — David Tolnay | MIT | https://github.com/dtolnay/zmij |
 | `memchr` 2.8.4 — Copyright (c) 2015 Andrew Gallant | Unlicense or MIT | https://github.com/BurntSushi/memchr |
 
+The service for Linux and Windows also has these, under the MIT License too:
+
+| Component | License | Source |
+|---|---|---|
+| `fancy-regex` 0.22.0 — Copyright 2015 The Fancy Regex Authors | MIT | https://github.com/fancy-regex/fancy-regex |
+| `regex-automata` 0.4.19, `regex-syntax` 0.8.12 — Copyright (c) 2014 The Rust Project Developers | MIT or Apache 2.0 | https://github.com/rust-lang/regex |
+| `aho-corasick` 1.1.5 — Copyright (c) 2015 Andrew Gallant | Unlicense or MIT | https://github.com/BurntSushi/aho-corasick |
+| `bit-set` 0.8.0, `bit-vec` 0.8.0 — Copyright (c) 2023 The Rust Project Developers | Apache 2.0 or MIT | https://github.com/contain-rs |
+| `libz-sys` 1.1.33 — Copyright (c) 2014 Alex Crichton, Copyright (c) 2020 Josh Triplett | MIT or Apache 2.0 | https://github.com/rust-lang/libz-sys |
+
+and zlib 1.4 — Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler, zlib License, https://zlib.net.
+
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

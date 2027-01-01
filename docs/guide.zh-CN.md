@@ -268,7 +268,7 @@ curl -fsSL https://github.com/LiLinos/carTerm/releases/latest/download/install.s
 - `carterm update` 会核对签名，要 OpenSSH 8.1 以上；更旧的系统重新运行上面的安装命令，效果一样。
 - 机器列表和设置是两个文本文件，可以直接改，格式见[设置文件](settings-file.md)。
 - AI 接口只在 Mac 上有。把数据库这类端口转到自己的电脑上，也只有 Mac 的窗口能做；看网页用列表顶上的“端口”。
-- 几台装了 carTerm 的机器要合成一个列表，目前由一台 Mac 来加，见[后台](#后台会话由谁保管)。
+- 几台装了 carTerm 的机器要合成一个列表，在网页最上面那一行里点 **添加后台…**，或者在 Mac 上加，见[后台](#后台会话由谁保管)。
 
 ## 装在 Windows 上
 

@@ -30,7 +30,7 @@ What I do every day is mostly connecting to servers and developing with AI CLIs,
 - **AI tools can use the servers you are connected to.** Claude Code or Codex in a local tab runs commands and edits files on them through [carTerm's MCP server](#connect-ai-tools). On hosts you tagged red, it has to ask you first.
 - **Carry on from your phone.** See the Mac's tabs in the browser of an iPhone or iPad, answer the Claude Code that is waiting, run a few commands, or fix a line in a file. The phone connects through your own Tailscale network; tabs kept by a service on a server are there while the Mac is off. It is off by default; [how to set it up](docs/guide.md#on-a-phone-or-tablet).
 - **It works without a Mac too.** Install carTerm on a Linux machine that is always on, and the browser of a phone, a tablet or any computer is a complete terminal ([how](docs/guide.md#on-linux-without-a-mac)). It can also be installed on Windows ([how](docs/guide.md#on-windows)).
-- **Updates don't interrupt anything.** While a new version is installed, ssh sessions, an unsaved vim or a half-finished AI task in your tabs keep running. Turn on a setting and they can stay after you quit, too, and come back with everything they printed.
+- **Updates don't interrupt anything.** While a new version is installed, ssh sessions, an unsaved vim or a half-finished AI task in your tabs keep running. When you quit, carTerm asks whether they should stay; those that do come back with everything they printed.
 
 ## As an everyday terminal
 

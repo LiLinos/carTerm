@@ -268,7 +268,7 @@ It needs no administrator rights, downloads about 5 MB and runs on x86-64 and AR
 - `carterm update` checks the signature and needs OpenSSH 8.1 or newer for it. On an older system, run the command above again; it does the same.
 - The machines and settings are two text files that you can edit; see [Settings files](settings-file.md).
 - The interface for AI tools is only on the Mac. Bringing a port such as a database's to your own computer also takes the Mac's window; for web pages, use “Ports” at the top of the list.
-- Putting several machines with carTerm into one list is done from a Mac for now; see [The service](#the-service-who-keeps-your-sessions).
+- To link several machines with carTerm into one list, tap the top row of the page and choose **Add a Service…**, or do it from a Mac; see [The service](#the-service-who-keeps-your-sessions).
 
 ## On Windows
 

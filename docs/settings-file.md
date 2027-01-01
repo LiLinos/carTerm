@@ -17,13 +17,13 @@ Two files, because dotfiles are often public: `hosts.json` has addresses and use
   **Only what differs from the default is written.**
 - **换台 Mac**：把文件（或指向它们的符号链接）放好再打开 carTerm，它会自己用上。那台 Mac 原来有的连接、快捷命令不会丢，会一起写进文件；同一项两边都有时以文件为准。
   **On another Mac**: put the files there (or links to them) and open carTerm; it finds them. Connections and quick commands that Mac already had are kept and written to the files; where both have a value, the file's counts.
-- **写错了不要紧**：设置窗口和状态栏会说明哪个文件第几行有问题，改好之前 carTerm 用原来的设置，也不动这个文件。
-  **Mistakes are safe**: the settings window and the status bar name the file and the line; until it is right carTerm keeps the settings it had and leaves the file alone.
+- **写错了不要紧**：设置窗口和标签栏右端会说明哪个文件第几行有问题，改好之前 carTerm 用原来的设置，也不动这个文件。
+  **Mistakes are safe**: the settings window and the right end of the tab bar name the file and the line; until it is right carTerm keeps the settings it had and leaves the file alone.
 - 可以写 `//` 和 `/* */` 注释，最后一项后面可以有逗号。
   `//` and `/* */` comments and a trailing comma are fine.
 
-不在文件里的，跟着每台 Mac 走：语言、窗口和面板的大小、最近的目录、自动更新，以及**本地程序能不能经 carTerm 操作服务器、要不要先问你**（否则程序可以自己改文件给自己放行）。
-Not in the files, as they belong to each Mac: language, window and panel sizes, recent folders, automatic updates, and **whether local programs may act on servers through carTerm and must ask first** (a program could otherwise grant itself that).
+不在文件里的，跟着每台 Mac 走：语言、窗口和面板的大小、最近的目录、自动更新，以及**本机终端里的 agent 能不能操作服务器、要不要先问你，哪些链接不再询问就打开**（否则程序可以自己改文件给自己放行）。
+Not in the files, as they belong to each Mac: language, window and panel sizes, recent folders, automatic updates, and **whether agents in this Mac's terminals may act on servers and must ask first, and which links open without asking** (a program could otherwise grant itself that).
 
 ## settings.json
 
@@ -50,7 +50,7 @@ Not in the files, as they belong to each Mac: language, window and panel sizes, 
 | `outputHighlighting` | `true` | 按内容给输出着色 · colour output by its content |
 | `highlightFullScreen` | `true` | 全屏程序里也着色 · in full-screen programs too |
 | `showLineGutter` | `true` | 时间戳与行号 · time and line number of each line |
-| `showServerLoad` | `true` | 状态栏显示服务器负载 · server load in the status bar |
+| `showServerLoad` | `true` | 标签栏右端显示服务器负载 · server load at the right end of the tab bar |
 | `optionAsAlt` | `false` | Option 当作 Alt：`true`、`"left"`、`"right"` · Option key sends Alt |
 | `copyOnSelect` | `true` | 选中即拷贝 · selecting copies |
 | `rightClickPaste` | `true` | 右键粘贴 · right click pastes |
@@ -97,7 +97,7 @@ One entry for each host. With `hostName` it is a connection made in carTerm; wit
 
 | 名字 Name | 说明 Meaning |
 |---|---|
-| `hostName` `user` `port` `identityFile` `proxyJump` | 同 ssh 配置；用网址接上的电脑，`hostName` 是那个网址，另有它的编号 `service` · as in ssh's config; for a computer added by its address, `hostName` is that address and `service` its id |
+| `hostName` `user` `port` `identityFile` `proxyJump` | 同 ssh 配置；通过网址添加的电脑，`hostName` 是那个网址，另有它的编号 `service` · as in ssh's config; for a computer added by its address, `hostName` is that address and `service` its id |
 | `proxy` | `{ "kind": "socks5", "value": "127.0.0.1:7890" }`；`kind`：`http`、`socks5`、`socks4`、`command` |
 | `color` | `red`（生产机，程序操作前先问 · production: programs must ask first）、`orange`、`yellow`、`green`、`blue`、`purple` |
 | `theme` `font` | 这台机器自己的配色、字体，写法同 settings.json · colours and font of its own, as in settings.json |
@@ -105,15 +105,16 @@ One entry for each host. With `hostName` it is a connection made in carTerm; wit
 | `tmuxSession` | tmux 集成的会话名 · session for tmux integration |
 | `remoteCommand` | 连接后运行的命令 · command to run |
 | `remoteLang` | 默认 `"C.UTF-8"`；`""` 不设置 · `""`: not set |
+| `keepsPrograms` | `true`：断线后程序继续运行 · `true`: programs keep running when the connection drops |
 | `alternates` | 备用地址 · other addresses of the same machine |
 | `forwards` | 端口转发，写法同 ssh：`"-L 5432:localhost:5432"`、`"-D 1080"`；连接后自动开启：`{ "forward": "-L …", "autoStart": true }` · port forwards as for ssh |
 | `bookmarks` | 收藏的目录：路径，或 `{ "name": …, "path": … }` · bookmarked folders |
-| `from` | carTerm 自己写的：这台机器的地址归哪台 Mac 的 `~/.ssh/config` 管，只在后台那边的文件里有 · written by carTerm, only in the file next to the service: the Mac whose `~/.ssh/config` has this machine's address |
+| `from` `keeper` `serviceId` | carTerm 自己写的，只在 Linux、Windows 那边的文件里有：这台机器的地址归哪台电脑的 `~/.ssh/config` 管，它的标签页由哪个后台保管，它上面运行着哪个后台 · written by carTerm, only in the files on Linux and Windows: the computer whose `~/.ssh/config` has this machine's address, the service that keeps its tabs, the service that runs on it |
 
-## Linux
+## Linux、Windows
 
-后台在 Linux 上时，那台机器的 `~/.config/carterm/` 里也是这两个文件，格式一样，直接改也立刻生效。只用到下面这些，其余的原样留着：
-With the service on Linux, the same two files are in `~/.config/carterm/` on that machine, and an edit takes effect at once there too. It uses only these and leaves everything else as it is:
+Linux、Windows 上的后台也用这两个文件，格式一样，直接改也立刻生效：Linux 上在 `~/.config/carterm/`，Windows 上在用户文件夹的 `.config\carterm`。几个后台连在一起时，机器列表各台保持一致，在哪里改都行。只用到下面这些，其余的原样留着：
+The service on Linux and Windows has the same two files, and an edit takes effect at once there too: in `~/.config/carterm/`, on Windows in `.config\carterm` of the user's folder. Services that are linked keep the list of machines alike, wherever it is changed. Only these are used, and everything else is left as it is:
 
-- `settings.json`：`theme`（网页的配色 · colours of the web page）、`name`（这台机器叫什么，默认是主机名 · what this machine is called; its host name by default）。
-- `hosts.json`：`hostName`、`user`、`port`、`identityFile`、`proxyJump`、`alternates`、`color`、`theme`、`tmuxSession`、`remoteCommand`、`remoteLang`。有 `proxy` 的机器只有 Mac 够得着 · machines with a `proxy` can only be reached from the Mac。
+- `settings.json`：`name`（这台机器叫什么，默认是主机名 · what this machine is called; its host name by default）。网页的配色归各台设备，不在这里 · each device has its own colours for the web page, and they are not here。
+- `hosts.json`：`hostName`、`user`、`port`、`identityFile`、`proxyJump`、`alternates`、`color`、`tmuxSession`、`remoteCommand`、`remoteLang`、`keepsPrograms`。有 `proxy` 的机器只有 Mac 够得着 · machines with a `proxy` can only be reached from the Mac。
