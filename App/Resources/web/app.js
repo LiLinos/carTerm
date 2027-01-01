@@ -24,6 +24,7 @@ const words = {
     hub: '后台', lost: '连不上', cannot: m => `连不上 ${m}`, hubOff: '后台在它上面。如果它关机了，会话已经断开，开机后要重新打开。', last: t => `上次连上：${t}`, tailscale: '这边的 Tailscale 也要开着',
     services: n => `${n} 个后台`, offline: '不在线', awayOne: m => `${m} 不在线`, awayMany: n => `${n} 个后台不在线`, awaySince: (m, t) => `${m} 不在线 · ${t} 起 · 回来后自动接上`, cannotAny: '连不上后台', noTabsAll: '没有打开的标签页',
     take: '接管', reopen: '重新打开', handOver: '迁移到', takenBy: m => `刚由 ${m} 接管`, cannotTake: m => `${m} 无法接管这个标签页`, reopenTitle: (t, m) => `在 ${m} 上重新打开“${t}”？`, reopenText: '正在运行的程序不会跟过去。', relogin: (from, to) => `以上是 ${from} 保管时的画面，以下由 ${to} 重新登录。`,
+    addService: '添加后台…', keeps: n => `保管 ${n} 个标签页`, offSince: t => `不在线 · ${t} 起`, moveTabs: '迁移标签页…', remove: '移除…',
     moved: '后台换了机器', movedText: '以后用新地址打开。在那里再配对一次，主屏幕上的图标也要重新添加。', goThere: '打开新地址',
     pick: '从左边选一个标签页', gone: '这个标签页已经关闭', loading: '正在取画面…', fetching: '正在取更早的内容…', begins: '对话从这里开始', compacted: '对话在这里压缩过',
     loadingPicture: '正在取图片…', noPicture: '这张图片显示不了',
@@ -65,6 +66,11 @@ const words = {
     sheet: {
       settings: '设置', look: '外观', theme: '配色', language: '语言', asDevice: '跟随这台设备', devices: '配对过的设备', thisOne: '这台设备', connected: '正连着', part: '移除', pairNew: '配对新设备…', runsOn: '运行在', sessions: n => `${n} 个会话`, version: '版本',
       check: '检查更新', checking: '正在检查…', newest: '已是最新', isNew: v => `有新版本 ${v}`, update: '更新', updating: v => `正在更新到 ${v}…`,
+      addTitle: '添加后台', found: '在 Tailscale 里找到的', url: '网址', digits: '数字', digitsHint: '那台电脑上“配对新设备”显示的 6 位', go: '继续', systems: { linux: 'Linux', windows: 'Windows', macOS: 'Mac' },
+      notOurs: '那个网址不是 carTerm 的，或者那边的版本太旧。', unreachable: '连不上它。它开着吗？两边的 Tailscale 都连着吗？', wrongDigits: '数字不对。', noDigits: '那边没有在等：点一下“配对新设备”，用它显示的数字。',
+      linked: '它已经和别的后台连在一起：先在那边把它移除，再添加到这里。', isHere: '它已经在这里了。', notAdded: '没有加上。', wasOut: m => `${m} 已被移除过，重新加入？`, rejoin: '重新加入', added: m => `已添加 ${m}`,
+      removeTitle: m => `移除 ${m}`, moveTitle: m => `迁移 ${m} 的标签页`, ownTabs: '它自己的终端', staysThere: '保留在它上面', endsThere: '关机后结束', goOn: '连着别的机器 · 程序接着跑', again: '连着别的机器 · 要重新登录', moveTo: '迁移到', notKept: '不保留', keepsNone: '它现在没有保管标签页。',
+      itsDevices: '经它加入的设备', along: '同时移除', removeDo: '移除', moveDo: '迁移', notRemoved: '没有移除成功。', more: n => `还有 ${n} 个`,
       stopIt: '停止并移除后台…', stopTitle: m => `停止并移除 ${m} 上的后台？`, stopText: n => (n ? `${n} 个会话会结束。` : '') + '机器列表和设置留在那台机器上。', stopDo: '停止并移除', stopped: '后台已移除', stoppedText: m => `要再用，在 ${m} 上重新安装。`,
       partTitle: n => `移除“${n}”？`, partText: '它要重新配对才能再打开。', partMe: '这是你正在用的设备，移除后要重新配对。',
       openThere: '在新设备的浏览器里打开', enterThere: '输入这 6 位数字', fiveMinutes: '5 分钟内有效', noWay: '后台那台机器上还没有打开 Tailscale。打开以后，在新设备的浏览器里输入这 6 位数字。',
@@ -85,6 +91,7 @@ const words = {
     hub: 'Service', lost: 'Unreachable', cannot: m => `${m} cannot be reached`, hubOff: 'The service runs on it. If it was shut down, the sessions have ended and must be opened again once it is on.', last: t => `Last reached: ${t}`, tailscale: 'Tailscale must be on here as well',
     services: n => `${n} services`, offline: 'Offline', awayOne: m => `${m} is offline`, awayMany: n => `${n} services are offline`, awaySince: (m, t) => `${m} is offline · since ${t} · comes back by itself`, cannotAny: 'No service can be reached', noTabsAll: 'No tabs are open',
     take: 'Take over', reopen: 'Open again', handOver: 'Move to', takenBy: m => `Just taken over by ${m}`, cannotTake: m => `${m} cannot take this tab`, reopenTitle: (t, m) => `Open “${t}” again on ${m}?`, reopenText: 'A program that is running there does not come along.', relogin: (from, to) => `Above: as ${from} had it. Below: a new login by ${to}.`,
+    addService: 'Add a Service…', keeps: n => `keeps ${n} ${n === 1 ? 'tab' : 'tabs'}`, offSince: t => `Offline since ${t}`, moveTabs: 'Move Tabs…', remove: 'Remove…',
     moved: 'The service has moved', movedText: 'From now on, open it at its new address. Pair again there, and add the icon to the Home Screen again.', goThere: 'Open the new address',
     pick: 'Choose a tab on the left', gone: 'This tab has been closed', loading: 'Getting the screen…', fetching: 'Getting what came before…', begins: 'The conversation begins here', compacted: 'The conversation was compacted here',
     loadingPicture: 'Getting the picture…', noPicture: 'This picture cannot be shown',
@@ -126,6 +133,11 @@ const words = {
     sheet: {
       settings: 'Settings', look: 'Appearance', theme: 'Colors', language: 'Language', asDevice: 'Same as this device', devices: 'Paired devices', thisOne: 'This device', connected: 'Connected', part: 'Remove', pairNew: 'Pair a new device…', runsOn: 'Runs on', sessions: n => `${n} ${n === 1 ? 'session' : 'sessions'}`, version: 'Version',
       check: 'Check for updates', checking: 'Checking…', newest: 'Up to date', isNew: v => `${v} is available`, update: 'Update', updating: v => `Updating to ${v}…`,
+      addTitle: 'Add a Service', found: 'Found in Tailscale', url: 'Address', digits: 'Digits', digitsHint: 'The 6 digits that “Pair a New Device” shows there', go: 'Continue', systems: { linux: 'Linux', windows: 'Windows', macOS: 'Mac' },
+      notOurs: 'That address is not carTerm’s, or the version there is too old.', unreachable: 'It cannot be reached. Is it on? Is Tailscale connected on both sides?', wrongDigits: 'Those are not the digits.', noDigits: 'Nothing is waiting there: click “Pair a New Device” and use the digits it shows.',
+      linked: 'It is linked with other services already: remove it there first, then add it here.', isHere: 'It is here already.', notAdded: 'It was not added.', wasOut: m => `${m} was removed before. Add it again?`, rejoin: 'Add It Again', added: m => `${m} was added`,
+      removeTitle: m => `Remove ${m}`, moveTitle: m => `Move the Tabs of ${m}`, ownTabs: 'Its own terminals', staysThere: 'Stay on it', endsThere: 'End when it shuts down', goOn: 'On other machines · programs go on', again: 'On other machines · new login', moveTo: 'Move to', notKept: 'Not kept', keepsNone: 'It keeps no tabs now.',
+      itsDevices: 'Devices that joined through it', along: 'Remove as well', removeDo: 'Remove', moveDo: 'Move', notRemoved: 'It was not removed.', more: n => `${n} more`,
       stopIt: 'Stop and remove the service…', stopTitle: m => `Stop and remove the service on ${m}?`, stopText: n => (n ? `${n} ${n === 1 ? 'session' : 'sessions'} will end. ` : '') + 'The machines and settings stay on that computer.', stopDo: 'Stop and Remove', stopped: 'The service has been removed', stoppedText: m => `To use it again, install it on ${m} once more.`,
       partTitle: n => `Remove “${n}”?`, partText: 'It must be paired again to come back.', partMe: 'This is the device you are using. It must be paired again afterwards.',
       openThere: 'In the browser of the new device, open', enterThere: 'and enter these 6 digits', fiveMinutes: 'Valid for 5 minutes', noWay: 'Tailscale is not on yet on the machine with the service. Once it is, enter these 6 digits in the browser of the new device.',
@@ -352,7 +364,7 @@ function heard(l, m, life) {
     case 'gone': gone(l, m.stream); break;
     case 'opened': born.set(m.tab, l); if (asked && performance.now() - asked.at < 20000) { asked.act(m.tab); if (!desk) { passed(m.tab); passing = { id: m.tab, ends: asked.ends }; } asked = null; } if (desk) { tuck(); desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
     case 'doors': l.doors = m; if (l === cur()) ports.told(m); break;
-    case 'git': case 'ports': case 'port': case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': case 'take': l.answer(m); break;
+    case 'git': case 'ports': case 'port': case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': case 'take': case 'admit': case 'records': case 'expel': case 'near': l.answer(m); break;
     case 'past': for (const p of panes()) if (p.at === l) p.talk.heard(m); break;
     case 'typed': typing.answered(m.n, m.ok); break;
     // After all that this page had missed.
@@ -477,20 +489,28 @@ function left(o) {
 // go when it hears of that. Its program goes on if it is held by the machine itself (tmux, or
 // the small program there); else there is a new login, and the user is asked first.
 const taken = new Map();
-async function take(t, to) {
+// sure: the user has said so already, in a table of several. What it gives back: why not, if so.
+async function take(t, to, sure) {
   const from = serviceOf(t) ?? home, k = (net()?.known?.[from.id]?.tabs ?? []).find(x => x.id === t.id) ?? {};
-  if (!to?.online || taken.get(t.id)?.asks) return;
-  if ((t.hangs ?? k.hangs) === 'ssh' && await ask({ title: W.reopenTitle(t.title, called(to)), text: W.reopenText, ok: W.reopen }) === null) return;
+  if (!to?.online || taken.get(t.id)?.asks) return W.cannotTake(called(to ?? home));
+  if (!sure && (t.hangs ?? k.hangs) === 'ssh' && await ask({ title: W.reopenTitle(t.title, called(to)), text: W.reopenText, ok: W.reopen }) === null) return null;
   taken.set(t.id, { asks: true }); moving.add(t.id);
   show();
   const its = { title: t.title, host: t.host ?? k.host, hangs: t.hangs ?? k.hangs, times: Math.max(t.times ?? 0, k.times ?? 0), entry: k.entry, named: !!t.named };
   const r = await to.question({ t: 'take', tab: t.id, from: from.id, its, ...room(), light: day.matches, theme: themeFor(t.host).id, text: W.relogin(called(from), called(to)) }, 40000, true);
   setTimeout(() => moving.delete(t.id), 10000);
-  if (r.why) { taken.delete(t.id); toast(r.why === 'none' ? W.why.none() : r.why === 'away' ? W.cannot(called(to)) : W.cannotTake(called(to)), 3500); return show(); }
+  if (r.why) {
+    const why = r.why === 'none' ? W.why.none() : r.why === 'away' ? W.cannot(called(to)) : W.cannotTake(called(to));
+    taken.delete(t.id);
+    if (!sure) toast(why, 3500);
+    show();
+    return why;
+  }
   // For a while the list says who has it now.
   taken.set(t.id, { by: to });
   setTimeout(() => { if (taken.get(t.id)?.by === to) taken.delete(t.id); show(); }, 30000);
   show();
+  return null;
 }
 // Those that could have it instead.
 const takers = t => (['tmux', 'kept', 'ssh'].includes(t.hangs) && !t.readOnly ? all().filter(l => l.online && l !== serviceOf(t)) : []);
@@ -498,17 +518,45 @@ const takers = t => (['tmux', 'kept', 'ssh'].includes(t.hangs) && !t.readOnly ? 
 // This page is not let in where it is from.
 function refused(s) { return s.moved ? hasMoved(s.moved) : askToPair(); }
 
-// Each service by itself: whether it is there, and how far away.
-$('machine').onclick = () => {
-  if (!several()) return;
-  showMenu(false);
-  dropMenu(all().map(l => {
-    const off = isAway(l), r = el('div', 'service' + (off ? ' off' : '')), mark = el('span', 'sign');
-    mark.append(sign({ ...markOf(l), hollow: off }));
-    r.append(mark, el('span', '', called(l)), el('em', '', l.online ? (l.latency != null ? W.ms(l.latency) : '') : off ? W.offline : W.reconnecting));
-    return r;
-  }), $('machine'), undefined, true);
+// Each service by itself: whether it is there, and how far away; from here another one is added (§23.14).
+const aService = (l, tag) => {
+  const off = isAway(l), r = el(tag, 'service' + (off ? ' off' : '')), mark = el('span', 'sign');
+  mark.append(sign({ ...markOf(l), hollow: off }));
+  r.append(mark, el('span', '', called(l)));
+  return r;
 };
+$('machine').onclick = () => {
+  if (!home.mac) return;
+  showMenu(false);
+  const rows = all().map(l => {
+    const r = aService(l, several() ? 'button' : 'div');
+    r.append(el('em', '', l.online ? (l.latency != null ? W.ms(l.latency) : '') : isAway(l) ? W.offline : W.reconnecting));
+    if (several()) r.onclick = () => card(l);
+    return r;
+  });
+  const add = el('button', 'service add'), plus = el('span', 'sign');
+  plus.append(svg('0 0 12 12', '', ['path', { d: 'M6 1v10M1 6h10' }]));
+  add.append(plus, el('span', '', W.addService));
+  add.onclick = () => { showMenu(false); addService(); };
+  dropMenu([...rows, el('hr'), add], $('machine'), undefined, true);
+};
+// When a service was last there, in words; '': not known.
+function lastThere(l) {
+  const n = net(), k = n?.known?.[l.id], at = l.told || !k?.ago ? l.since : (n.at ?? Date.now()) - k.ago * 1000, d = new Date(at);
+  return !at ? '' : d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(W.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : when(Math.round(at / 1000), W);
+}
+// One of them: what it keeps, and where that can go.
+function card(l) {
+  const off = isAway(l), c = el('div', 'card'), top = aService(l, 'div'), acts = el('div', 'acts'), since = off ? lastThere(l) : '';
+  const act = (text, does) => { const b = el('button', '', text); b.onclick = () => { showMenu(false); does(); }; return b; };
+  top.append(el('i', '', W.hub));
+  const says = off ? (since ? W.offSince(since) : W.offline) : [l.online && l.latency != null ? W.ms(l.latency) : null, W.keeps(state.tabs.filter(t => serviceOf(t) === l).length)].filter(Boolean).join(' · ');
+  // What it keeps goes to one that is there; the one that this page is from is taken out on another one's page.
+  if (l.online && all().some(x => x.online && x !== l)) acts.append(act(W.moveTabs, () => moveOut(l, false)));
+  if (!l.home) acts.append(act(W.remove, () => moveOut(l, true)));
+  c.append(top, el('p', '', says), acts);
+  dropMenu([c], $('machine'), undefined, true);
+}
 
 // What this screen has room for, with the keyboard down and nothing written: a tab opened on a
 // device is as large as that (§22.5).
@@ -700,10 +748,9 @@ function show() {
 let shown = '', looked = null;
 // Since when a service is away, as far as anybody knows: when its line here was cut, or when the others last heard it.
 function awayWords(l) {
-  const n = net(), k = n?.known?.[l.id], at = l.told || !k?.ago ? l.since : (n.at ?? Date.now()) - k.ago * 1000, d = new Date(at);
   if (l.why && l.why !== 'away') return W.cannot(called(l));
-  if (!at) return W.awayOne(called(l));
-  return W.awaySince(called(l), d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(W.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : when(Math.round(at / 1000), W));
+  const at = lastThere(l);
+  return at ? W.awaySince(called(l), at) : W.awayOne(called(l));
 }
 
 // Which service this is, or which there are; and what there is to say when none of them answers.
@@ -711,7 +758,7 @@ function showMachine() {
   const { mac } = home, many = several(), off = all().filter(isAway), lost = (many ? off.length > links.size : home.lost) && !(desk && state.tabs.length);
   const marks = many ? all().map(l => sign({ ...markOf(l), hollow: off.includes(l) })) : home.mark ? [sign(home.mark)] : [];
   if (!many && marks[0] && lost) Object.assign(marks[0].style, { fill: 'none', stroke: 'var(--warn)', strokeWidth: 1.3 });
-  $('machine').disabled = !many;
+  $('machine').disabled = !mac;
   $('mark').replaceChildren(...marks);
   $('mac').textContent = !many ? mac || 'carTerm' : off.length === 1 ? W.awayOne(called(off[0])) : off.length ? W.awayMany(off.length) : W.services(links.size + 1);
   $('machine').classList.toggle('many', many);
@@ -1190,6 +1237,105 @@ const setup = new Sheet({
   updating: on => { renewing = on; }, renewed: renew, stopped: name => { for (const l of all()) l.end(); ended(W.sheet.stopped, W.sheet.stoppedText(name)); },
 }, $('setup'));
 $('setup').classList.toggle('small', computer);
+
+// MARK: Services that come and go (§23.14)
+
+// Another service comes into the network, by the digits that are shown on its computer. The
+// page carries what the two say to each other: first the digits there, for which that one says
+// who it is; then the one that this page is from lets it in, and it takes that one's list.
+function addService() {
+  const S = W.sheet, found = el('div'), from = main();
+  const url = setup.field(S.url, '', { hint: 'https://….ts.net', kind: 'url' }), digits = setup.field(S.digits, '', { hint: S.digitsHint, kind: 'numeric' });
+  const post = async (at, body, patience = 12000) => { const r = await fetch(at + '/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(patience) }); return r.json(); };
+  const go = async () => {
+    const code = digits.input.value.replace(/\D/g, ''), said = url.input.value.trim().replace(/\/+$/, '');
+    let u = null;
+    try { u = new URL(/^https?:\/\//i.test(said) ? said : 'https://' + said); } catch { /* Said below. */ }
+    if (!said || !u) return (setup.says(S.notOurs), url.input.focus());
+    if (code.length !== 6) return (setup.says(S.wrongDigits), digits.input.focus());
+    setup.busy(true); setup.says('');
+    const done = why => { if (setup.view === view) { setup.busy(false); setup.says(why ?? ''); } };
+    // Its page is on the first of these that was free there.
+    const places = u.port || u.protocol === 'http:' ? [u.origin] : [u.origin, ...[8443, 10443].map(p => `https://${u.hostname}:${p}`)];
+    const ours = await Promise.all(places.map(p => post(p, {}, 5000).then(r => r.error === 'none', () => false))), at = places[ours.indexOf(true)];
+    if (!at) return done(await fetch(places[0] + '/api/session', { mode: 'no-cors', signal: AbortSignal.timeout(5000) }).then(() => true, () => false) ? S.notOurs : S.unreachable);
+    const it = await post(at, { code }).catch(() => ({ error: 'away' }));
+    if (it.error || !it.ticket) return done(it.error === 'wrong' ? S.wrongDigits : it.error === 'none' ? S.noDigits : S.notAdded);
+    // One that is by itself and yet in the list here was let in, and never heard of it: it is told now.
+    if (!it.alone) return done(all().some(l => l.id && l.id.toLowerCase() === String(it.id).toLowerCase()) ? S.isHere : S.linked);
+    const admit = again => from.question({ t: 'admit', key: it.key, id: it.id, name: it.name, again }, 20000, true);
+    let let_in = await admit(false);
+    if (let_in.why === 'taken out') {
+      if (await ask({ title: S.wasOut(it.name), ok: S.rejoin }) === null) return done();
+      let_in = await admit(true);
+    }
+    if (let_in.why || !let_in.records) return done(S.notAdded);
+    const joined = await post(at, { ticket: it.ticket, records: let_in.records }).catch(() => ({ error: 'away' }));
+    if (joined.error || !joined.records) return done(joined.error === 'linked' ? S.linked : S.notAdded);
+    await from.question({ t: 'records', records: joined.records }, 20000, true);
+    done();
+    setup.close(); toast(S.added(it.name), 3000);
+  };
+  const view = { title: S.addTitle, body: [found, setup.head(''), url, digits], ok: { text: S.go, act: go } };
+  setup.show(view);
+  // The computers of the tailnet that are there, but for the services: one of them, for its address.
+  from.question({ t: 'near' }, 15000, true).then(r => {
+    const here = new Set((net()?.services ?? []).map(s => { try { return new URL(s.url).hostname; } catch { return ''; } }));
+    const near = (r.near ?? []).filter(n => !here.has(new URL(n.url).hostname));
+    if (!near.length || setup.view !== view) return;
+    const rows = near.map(n => {
+      const dot = el('i', 'radio'), row = setup.row('', n.name, S.systems[n.system] ?? '', () => { for (const x of rows) x.firstChild.classList.toggle('on', x === row); url.input.value = n.url; setup.says(''); digits.input.focus(); });
+      row.prepend(dot);
+      return row;
+    });
+    found.replaceChildren(setup.head(S.found), ...rows);
+  });
+}
+
+// Where the tabs of a service go: before it is taken out of the network (`taking`), or before
+// its machine is shut down. As the table on the Mac (`HubHandSheet`): what runs on the service's
+// own machine stays there; what it keeps of other machines goes to a service that is there.
+function moveOut(l, taking) {
+  const S = W.sheet, its = state.tabs.filter(t => serviceOf(t) === l), far = t => !!t.host && !t.readOnly && !!t.hangs && t.hangs !== 'here';
+  const own = its.filter(t => !far(t)), goOn = its.filter(t => far(t) && t.hangs !== 'ssh'), again = its.filter(t => far(t) && t.hangs === 'ssh');
+  const to = all().filter(x => x.online && x !== l), devices = taking ? (net()?.devices ?? []).filter(d => String(d.by).toLowerCase() === l.id.toLowerCase()) : [];
+  const head = (s, side) => { const h = setup.head(s); h.classList.add('with'); h.append(side); return h; };
+  const choice = () => {
+    const box = el('label', 'pick', S.moveTo), pick = el('select');
+    for (const x of to) pick.append(new Option(called(x), x.home ? 'home' : x.id));
+    pick.append(new Option(taking ? S.staysThere : S.notKept, ''));
+    box.append(pick); box.pick = pick;
+    return box;
+  };
+  const rows = (tabs, least = 4) => {
+    // As in the table on the Mac: the machine, its sign, and what the tab is called where that says more.
+    const row = t => { const name = t.host ?? called(l), r = setup.row('', name, t.title === name ? '' : t.title), mark = el('span', 'sign'); mark.append(sign(t.host ? { ...t, id: null } : markOf(l))); r.prepend(mark); return r; };
+    return [...tabs.slice(0, least).map(row), ...(tabs.length > least ? [setup.note(S.more(tabs.length - least))] : [])];
+  };
+  const [a, b] = [choice(), choice()], along = el('input');
+  along.type = 'checkbox'; along.checked = true;
+  const all3 = el('label', 'pick', S.along); all3.prepend(along);
+  const body = [
+    ...(own.length ? [head(S.ownTabs, el('span', '', taking ? S.staysThere : S.endsThere)), ...rows(own)] : []),
+    ...(goOn.length ? [head(S.goOn, a), ...rows(goOn)] : []),
+    ...(again.length ? [head(S.again, b), ...rows(again)] : []),
+    ...(devices.length ? [head(S.itsDevices, all3), ...devices.slice(0, 4).map(d => setup.row('', d.name))] : []),
+  ];
+  const go = async () => {
+    const plan = [[goOn, a], [again, b]].flatMap(([tabs, c]) => { const x = c.pick.value === 'home' ? home : links.get(c.pick.value); return x ? tabs.map(t => [t, x]) : []; }), failed = [];
+    setup.busy(true); setup.says('');
+    for (const [t, x] of plan) { const why = await take(t, x, true); if (why) failed.push(`${t.title}：${why}`); }
+    if (!failed.length && taking) {
+      const by = all().find(x => x.online && x !== l), r = await by?.question({ t: 'expel', key: l.key, keep: along.checked ? [] : devices.map(d => d.key) }, 20000, true) ?? { why: 'away' };
+      if (r.why) failed.push(S.notRemoved);
+    }
+    if (setup.view === view) setup.busy(false);
+    if (failed.length) return setup.says(failed.join('\n'));
+    setup.close();
+  };
+  const view = { title: taking ? S.removeTitle(called(l)) : S.moveTitle(called(l)), sign: sign({ ...markOf(l), hollow: isAway(l) }), body: its.length || devices.length ? body : [setup.note(S.keepsNone)], ok: taking || goOn.length || again.length ? { text: taking ? S.removeDo : S.moveDo, act: go } : null };
+  setup.show(view);
+}
 // A password was asked for at its login: once, whether that is to go on.
 function offer(t) {
   const box = $('offer'), h = t && !t.over && !t.away && t.key, no = kept.get('passwords', []);

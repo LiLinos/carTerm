@@ -55,6 +55,10 @@ h1, h2 { font-weight: 600; }
 #machine.many { max-width: none; flex: 1 1 auto; } #machine.many #mark { flex: none; display: flex; align-items: center; gap: 6px; } #machine.many h1 { font-size: 15px; font-weight: 500; color: var(--dim); }
 #menu .service { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; } #menu .service .sign { flex: none; width: 14px; display: flex; justify-content: center; } #menu .service span:not(.sign) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #menu .service em { flex: none; font-style: normal; font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; } #menu .service.off span:not(.sign) { color: var(--dim); }
+#menu button.service { padding: 0 14px; } #menu .service.add { color: light-dark(#a16207, var(--accent)); } #menu .service.add svg { width: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+#menu .card { padding: 4px 0 14px; } #menu .card .service i { flex: none; padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: light-dark(#a16207, var(--accent)); font-style: normal; font-size: 12px; line-height: 18px; }
+#menu .card .service span:not(.sign) { flex: 0 1 auto; font-weight: 600; } #menu .card p { padding: 0 14px; font-size: 13.5px; color: var(--dim); font-variant-numeric: tabular-nums; } #menu .card .acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px 0; } #menu .card .acts:empty { display: none; }
+#menu .card .acts button { width: auto; height: 34px; padding: 0 14px; border-radius: 9px; background: var(--key); font-size: 14px; }
 /* The tabs of one that is away: grey, under its name, with what can be done about each. */
 #tabs h3.off { display: flex; align-items: center; gap: 8px; } #tabs h3.off .sign { flex: none; width: 14px; display: flex; justify-content: center; } #tabs h3.off svg { width: 11px !important; } #tabs h3.off .says { min-width: 0; overflow: hidden; } #tabs h3.off .parts { display: flex; flex-wrap: wrap; margin-left: -.95em; } #tabs h3.off .parts span { position: relative; padding-left: .95em; white-space: nowrap; } #tabs h3.off .parts span::before { content: '·'; position: absolute; left: .3em; }
 .group.away .grip { display: none; } .group.away .tab:active { background: none; } .group.away .name { color: var(--dim); } .group.away .sub { color: var(--faint); } .group.away .act[disabled] { opacity: .5; }
@@ -239,6 +243,7 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 #menu h3 { font-size: 12px; font-weight: 500; color: var(--faint); padding: 10px 14px 4px; }
 #menu button { display: flex; align-items: center; width: 100%; height: 44px; padding: 0 14px 0 36px; position: relative; }
 #menu.plain:not(:has(.size)) { width: 208px; } #menu.plain button { padding-left: 14px; }
+#menu.plain:has(.card) { width: min(300px, 100% - 32px); }
 #menu button:active { background: var(--hover); }
 #menu button[disabled] { color: var(--faint); }
 #menu .on::before { content: "✓"; position: absolute; left: 14px; color: var(--accent); }
@@ -342,6 +347,11 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 #setup .themes span { display: block; font-size: 12.5px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; } #setup code { font: 11.5px/17px var(--mono); } #setup code b { font-weight: 400; }
 #setup .digits { display: block; padding: 14px 0 6px; font: 600 38px/46px Term, monospace; letter-spacing: .06em; -webkit-user-select: text; user-select: text; } #setup .where { padding: 6px 0 4px; font-size: 16px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 #setup footer { display: none; } #setup .bad.line { border: 0; margin-top: 14px; }
+#setup h3.with { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; padding-bottom: 6px; } #setup h3.with > span { font-size: 13px; }
+#setup .pick { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; } #setup select { min-width: 0; max-width: 170px; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--key); color: var(--text); font: inherit; text-overflow: ellipsis; }
+#setup input[type=checkbox] { flex: none; width: 17px; height: 17px; accent-color: var(--accent); } #setup .line > .sign { flex: none; width: 14px; display: flex; justify-content: center; } #setup .line > .sign + .v { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#setup .line > .sign ~ .end { flex: 0 1 auto; min-width: 0; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#setup .radio { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--faint); } #setup .radio.on { border-color: var(--accent); background: radial-gradient(var(--accent) 46%, transparent 52%); }
 
 #picture { width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; background: rgb(0 0 0 / .86); color: #fff; touch-action: pan-x pan-y; }
 #picture::backdrop { background: none; }
@@ -518,6 +528,7 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 .desk #menu:has(.wide) { width: 300px; } .desk #menu button { height: 26px; padding: 0 12px 0 26px; } .desk #menu button:hover { background: color-mix(in srgb, var(--dim) 18%, var(--selected)); } .desk #menu .on::before { left: 10px; }
 .desk #menu kbd { margin-left: auto; font: 11.5px system-ui, sans-serif; color: var(--faint); } #menu hr { border: 0; height: 1px; margin: 4px 0; background: color-mix(in srgb, var(--dim) 20%, var(--selected)); }
 .desk #menu h3 { padding: 4px 12px 2px 26px; font-size: 11.5px; }
+.desk #menu.plain:has(.card) { width: 270px; } .desk #menu .service { height: 28px; padding: 0 12px; } .desk #menu .card .service { height: 30px; } .desk #menu .card .acts button { height: 26px; padding: 0 11px; border-radius: 6px; font-size: 12.5px; } .desk #menu .card p { font-size: 12.5px; }
 .desk #menu .size { height: 28px; padding: 0 6px 0 26px; border: 0; } .desk #menu .size button { width: 28px; height: 24px; padding: 0; font-size: 16px; border-radius: 4px; } .desk #menu .size b { width: 28px; }
 .desk #ask { font-size: 14px; }
 .desk #gear { width: 30px; height: 30px; } .desk #gear svg { width: 16px; height: 16px; } .desk .adding svg { width: 10px; height: 10px; }

@@ -101,6 +101,9 @@ struct State {
     peers_ever: u32,
     /// The user's Macs that use this service from afar (`afar.rs`): whose line that is.
     lines: BTreeMap<u32, (String, TcpStream)>,
+    /// Whoever had the digits that were shown here may bring this service into a network
+    /// (§23.14), once and soon.
+    ticket: Option<(String, std::time::Instant)>,
     fetches: BTreeMap<u32, mpsc::Sender<File>>,
     fetches_ever: u32,
 }
@@ -139,6 +142,8 @@ const AWAY: Duration = Duration::from_secs(180);
 const MOST: usize = 64;
 /// On a server its address is one to keep: there it is installed as an app (§23.12).
 const PORT: u16 = 7788;
+/// Where another service's page asks this one into that one's network (§23.14).
+pub const JOIN: &str = "/api/join";
 
 pub fn web() -> &'static Web {
     static WEB: OnceLock<Web> = OnceLock::new();
@@ -737,6 +742,10 @@ impl Web {
         let server = hub.is_some();
         let other = self.other(r);
         let a = self.reply(r, hub, other.is_some());
+        // Any page may say the digits that are shown here: no cookie counts for that.
+        if r.path == JOIN {
+            return a.map(|a| a.with("Access-Control-Allow-Origin", "*").with("Access-Control-Allow-Headers", "Content-Type").with("Access-Control-Max-Age", "86400"));
+        }
         // It is another machine's page that asks. Whatever other page does has no secret: a
         // browser never sends that by itself, as it does with a cookie.
         let open = |a: Response| a.with("Access-Control-Allow-Origin", "*").with("Access-Control-Allow-Headers", "Authorization").with("Access-Control-Max-Age", "86400");
@@ -816,6 +825,45 @@ impl Web {
                     (a["key"], a["id"]) = (link.key().ok().into(), link.who().map(|w| w.0).into());
                 }
                 Response::json(200, a)
+            }
+            ("OPTIONS", JOIN) if !server => Response::status(204),
+            // The page of another service brings this one into that one's network (§23.14). First
+            // the digits that are shown here: whoever sits here wants it. They say which service
+            // this is, and give a ticket for what lets it in, which comes next.
+            ("POST", JOIN) if !server => {
+                let asked: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+                let link = crate::link::link();
+                let Some(code) = asked["code"].as_str() else {
+                    // Whoever only asks whether this is carTerm's leaves the ticket of another alone.
+                    let had = asked["ticket"].as_str().and_then(|said| self.state.lock().unwrap().ticket.take().filter(|(t, until)| *until > std::time::Instant::now() && t == said));
+                    if had.is_none() {
+                        return Ok(Response::json(403, json!({ "error": "none" })));
+                    }
+                    return Ok(match link.join(serde_json::from_value(asked["records"].clone()).unwrap_or_default()) {
+                        // With all that is known here: the page takes it back to where it is from.
+                        Ok(()) => {
+                            log("web: joined the network of another service, by the digits shown here", false);
+                            Response::json(200, json!({ "records": link.all() }))
+                        }
+                        Err(why) => Response::json(403, json!({ "error": why })),
+                    });
+                };
+                let (used, shown) = {
+                    let mut s = self.state.lock().unwrap();
+                    (s.devices.redeem(code), s.devices.is_shown())
+                };
+                if !shown {
+                    self.tell(&Event::Used);
+                }
+                match (used, link.key(), link.who()) {
+                    (Err(why), ..) => Response::json(403, json!({ "error": why })),
+                    (Ok(()), Ok(key), Some((id, name))) => {
+                        let ticket = sys::hex(&sys::random::<16>());
+                        self.state.lock().unwrap().ticket = Some((ticket.clone(), std::time::Instant::now() + Duration::from_secs(120)));
+                        Response::json(200, json!({ "ticket": ticket, "key": key, "id": id, "name": name, "system": std::env::consts::OS, "alone": link.members().iter().filter(|m| m.service).count() < 2 }))
+                    }
+                    _ => Response::json(403, json!({ "error": "no key" })),
+                }
             }
             ("OPTIONS", _) if server || other => Response::status(204),
             // A member shows who it is (`link.rs`): first each asks the other, …
@@ -1043,7 +1091,8 @@ impl Web {
                     ("close", None, _) => o.clear(),
                     _ => {}
                 });
-                if h.t == "port" && self.doors.said(p, text, self.is_alone()) {
+                if crate::settings::network(self, p, text) {
+                } else if h.t == "port" && self.doors.said(p, text, self.is_alone()) {
                 } else if !self.is_alone() {
                     self.tell(&Event::Said { peer: p.id, text });
                 } else if crate::settings::said(self, p, text) {

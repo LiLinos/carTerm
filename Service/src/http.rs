@@ -55,6 +55,9 @@ pub fn plain(s: &str) -> Option<String> {
 /// Cookies of programs on other ports of this name are in it, too (`doors.rs`).
 const HEAD: usize = 64 << 10;
 const BODY: usize = 4 << 10;
+/// All that a network says of its members comes in one piece, to a service that joins it
+/// (`web.rs`, §23.14).
+const LIST: usize = 1 << 20;
 
 /// What has come in, until it makes a request.
 #[derive(Default)]
@@ -74,7 +77,7 @@ impl Requests {
             Some(l) if !l.is_empty() && l.bytes().all(|b| b.is_ascii_digit()) => l.parse().map_err(|_| Bad::TooLarge)?,
             Some(_) => return Err(Bad::Malformed),
         };
-        if length > BODY {
+        if length > if r.path == crate::web::JOIN { LIST } else { BODY } {
             return Err(Bad::TooLarge);
         }
         let to = end + 4 + length;
@@ -355,6 +358,9 @@ mod tests {
         ] {
             assert!(one(s).is_err(), "{s:.80}");
         }
+        // All that a network says of its members is longer than anything else that is sent here.
+        assert!(matches!(one("POST /api/join HTTP/1.1\r\nContent-Length: 5000\r\n\r\n"), Ok(None)));
+        assert!(one(&format!("POST /api/join HTTP/1.1\r\nContent-Length: {}\r\n\r\n", LIST + 1)).is_err());
     }
 
     fn all(m: &mut Messages) -> Vec<Result<Option<Said>, Bad>> {

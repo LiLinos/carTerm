@@ -29,6 +29,44 @@ fn asked(text: &str) -> Option<Asked> {
     serde_json::from_str::<Asked>(text).ok().filter(|a| ["machine", "keep", "drop", "settings", "set"].contains(&a.t.as_str()))
 }
 
+/// Who is in the network is the services' own to say (§23.14), with carTerm there or without:
+/// a page lets another service in (`admit`; `again`: one that was taken out before), carries
+/// what the two say (`records`), takes one out (`expel`), and asks which machines of the
+/// tailnet there are (`near`). false: it is about something else.
+pub fn network(web: &'static Web, p: &Arc<Peer>, text: &str) -> bool {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Asked {
+        t: String,
+        n: i64,
+        key: String,
+        id: String,
+        name: String,
+        again: bool,
+        records: Vec<crate::link::Entry>,
+        keep: Vec<String>,
+    }
+    let Some(a) = serde_json::from_str::<Asked>(text).ok().filter(|a| ["admit", "records", "expel", "near"].contains(&a.t.as_str())) else { return false };
+    let p = p.clone();
+    thread::spawn(move || {
+        let link = crate::link::link();
+        let done: Result<Value, String> = match a.t.as_str() {
+            "admit" if !a.again && link.was_taken_out(&a.id, &a.key) => Err("taken out".into()),
+            "admit" => link.admit(&a.key, true, &a.id, &a.name).map(|()| json!({ "records": link.all() })).map_err(|e| e.to_string()),
+            "records" => {
+                link.take(a.records);
+                Ok(json!({}))
+            }
+            "expel" => link.remove(&a.key, a.keep).map(|()| json!({})).map_err(|e| e.to_string()),
+            _ => Ok(json!({ "near": web.tailscale().map_or(vec![], |t| tailscale::near(&t)) })),
+        };
+        let mut v = done.unwrap_or_else(|why| json!({ "why": why }));
+        (v["t"], v["n"]) = (a.t.into(), a.n.into());
+        p.send(crate::away::json(v));
+    });
+    true
+}
+
 /// false: it is about something else.
 pub fn said(web: &'static Web, p: &Arc<Peer>, text: &str) -> bool {
     let Some(a) = asked(text) else { return false };

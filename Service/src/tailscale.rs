@@ -3,7 +3,7 @@
 use crate::os::{self, Output};
 use crate::{log, procs, pty, session, sys};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::net::{IpAddr, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -100,6 +100,25 @@ fn name(json: &str) -> Result<String, State> {
         return Err(State::NoCertificates);
     }
     Ok(name.into())
+}
+
+/// The other computers of the tailnet that are there now, for somebody to choose one that is to
+/// be a service of the network (§23.14): what each is called, its system, and where its page
+/// would be. Whether carTerm is there is known only to whoever asks it.
+pub fn near(program: &str) -> Vec<Value> {
+    peers(&ask(program, &["status", "--json"]))
+}
+fn peers(json: &str) -> Vec<Value> {
+    let v: Value = serde_json::from_str(json).unwrap_or_default();
+    let all = v["Peer"].as_object().into_iter().flat_map(|o| o.values());
+    let mut found: Vec<(String, Value)> = all.filter(|p| p["Online"] == true && ["linux", "macOS", "windows"].contains(&p["OS"].as_str().unwrap_or(""))).filter_map(|p| {
+        let dns = p["DNSName"].as_str()?.trim_end_matches('.');
+        // Not the machines of others that only lead out of the tailnet.
+        let name = dns.split('.').next().filter(|n| !n.is_empty() && !dns.ends_with(".mullvad.ts.net"))?;
+        Some((name.to_lowercase(), json!({ "name": name, "system": p["OS"], "url": format!("https://{dns}") })))
+    }).collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found.into_iter().map(|f| f.1).collect()
 }
 
 /// The ports that something is served on, of `serve status --json`.
@@ -299,6 +318,19 @@ fn end(mut c: Child) {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn who_is_near() {
+        let status = r#"{"BackendState":"Running","Self":{"DNSName":"nas.tail1234.ts.net.","OS":"linux","Online":true},"Peer":{
+            "a":{"DNSName":"win-studio.tail1234.ts.net.","HostName":"WIN-STUDIO","OS":"windows","Online":true},
+            "b":{"DNSName":"build-box.tail1234.ts.net.","OS":"linux","Online":true},
+            "c":{"DNSName":"iphone.tail1234.ts.net.","OS":"iOS","Online":true},
+            "d":{"DNSName":"old-mini.tail1234.ts.net.","OS":"macOS","Online":false},
+            "e":{"DNSName":"us-nyc-wg-301.mullvad.ts.net.","OS":"linux","Online":true},
+            "f":{"DNSName":"","OS":"linux","Online":true}}}"#;
+        assert_eq!(peers(status), [json!({ "name": "build-box", "system": "linux", "url": "https://build-box.tail1234.ts.net" }), json!({ "name": "win-studio", "system": "windows", "url": "https://win-studio.tail1234.ts.net" })]);
+        assert!(peers("").is_empty() && peers("{}").is_empty());
+    }
 
     #[test]
     fn what_it_says() {

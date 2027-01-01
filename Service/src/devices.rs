@@ -65,15 +65,21 @@ impl Devices {
     pub fn is_shown(&self) -> bool {
         self.code.is_some()
     }
-    /// The device's secret, for the one time it is said; or why not: `none` (no code is shown,
-    /// or it is too old) or `wrong`.
-    /// `id`: one that has an id of its own, a Mac: paired once more it is still one.
-    pub fn pair(&mut self, digits: &str, name: &str, own: Option<&str>, id: Option<&str>) -> Result<(String, Device), &'static str> {
+    /// The digits that are shown, for the one thing that they are good for: a device, or this
+    /// service coming into another one's network (§23.14). Err: `none` (no code is shown, or it
+    /// is too old) or `wrong`, a few times.
+    pub fn redeem(&mut self, digits: &str) -> Result<(), &'static str> {
         let Some((code, until, left)) = self.code.take().filter(|c| c.1 > Instant::now()) else { return Err("none") };
         if !same(digits, &code) {
             self.code = (left > 1).then_some((code, until, left - 1));
             return Err("wrong");
         }
+        Ok(())
+    }
+    /// The device's secret, for the one time it is said; or why not, as `redeem` says.
+    /// `id`: one that has an id of its own, a Mac: paired once more it is still one.
+    pub fn pair(&mut self, digits: &str, name: &str, own: Option<&str>, id: Option<&str>) -> Result<(String, Device), &'static str> {
+        self.redeem(digits)?;
         let (secret, at) = (sys::hex(&sys::random::<32>()), now());
         let mut shown: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
         if shown.is_empty() {

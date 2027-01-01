@@ -17,6 +17,8 @@ const PHONE: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbml
 struct One {
     home: PathBuf,
     service: Option<Child>,
+    /// Of its page.
+    port: std::cell::Cell<u16>,
 }
 impl Drop for One {
     fn drop(&mut self) {
@@ -34,7 +36,7 @@ impl One {
     fn bare(name: &str) -> One {
         let home = PathBuf::from(format!("/tmp/ct-{:x}-{name}", std::process::id()));
         fs::create_dir_all(home.join(".carterm/server")).unwrap();
-        let mut one = One { home: fs::canonicalize(home).unwrap(), service: None };
+        let mut one = One { home: fs::canonicalize(home).unwrap(), service: None, port: Default::default() };
         one.starts();
         one
     }
@@ -42,6 +44,11 @@ impl One {
     fn page(&self) {
         let said = self.ask(json!({ "t": "page", "page": "/nowhere", "tailscale": null, "env": { "HOME": self.home, "USER": "me", "SHELL": "/bin/sh", "PATH": "/usr/bin:/bin" }, "shell": { "argv": ["/bin/sh"], "cwd": self.home } }));
         assert!(said["port"].as_u64().is_some_and(|p| p > 0), "{said}");
+        self.port.set(said["port"].as_u64().unwrap() as u16);
+    }
+    /// Where its page is, before the services say that to each other.
+    fn url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port.get())
     }
     /// A line that stays, as carTerm has one: a service without a page ends when nobody is there.
     fn line(&self) -> UnixStream {
@@ -346,6 +353,28 @@ impl Heard {
             self.more();
         }
     }
+    /// What it answers to a question of the page. A browser masks what it sends.
+    fn asks(&mut self, q: Value) -> Value {
+        let (text, mask) = (q.to_string().into_bytes(), [7u8, 11, 13, 17]);
+        let mut frame = vec![0x81];
+        match text.len() {
+            n @ ..126 => frame.push(0x80 | n as u8),
+            n @ ..65536 => frame.extend([&[0x80 | 126][..], &(n as u16).to_be_bytes()].concat()),
+            n => frame.extend([&[0x80 | 127][..], &(n as u64).to_be_bytes()].concat()),
+        }
+        frame.extend(mask);
+        frame.extend(text.iter().enumerate().map(|(i, b)| b ^ mask[i & 3]));
+        self.line.write_all(&frame).unwrap();
+        let got = std::cell::RefCell::new(Value::Null);
+        self.comes(&format!("an answer to {}", q["t"]), |m| {
+            let is = m["t"] == q["t"] && m["n"] == q["n"];
+            if is {
+                *got.borrow_mut() = m.clone();
+            }
+            is
+        });
+        got.into_inner()
+    }
 }
 
 /// A device's key, as its browser has one: what `ssh-keygen` makes and signs with.
@@ -442,6 +471,78 @@ fn a_device_with_its_key() {
         assert!(why["records"].as_array().is_some_and(|r| !r.is_empty()), "{why}");
     }
 }
+/// A page brings another service into the network, and takes it out again (§23.14). The page is
+/// no device of the other one: for the digits that are shown there, that one says who it is and
+/// gives a ticket; the page's own service lets it in; with the ticket it takes that one's list.
+#[test]
+fn a_page_brings_a_service_in() {
+    let (a, b) = (One::new("p"), One::new("q"));
+    let (at_a, at_b, ma, mb) = (a.url(), b.url(), a.members(), b.members());
+    let has = |one: &One, who: &Value| one.members()["services"].as_array().is_some_and(|s| s.iter().any(|m| m["id"] == who["id"]));
+    // A device of a's, and its page's line there.
+    let (key, phone) = (Key::new(&a, "phone"), "3f2504e0-4f89-41d3-9a0c-0305e82c3302");
+    a.ask(json!({ "t": "pagecode", "digits": "246810" }));
+    let own = [("Origin", at_a.as_str())];
+    let (status, _, paired) = http(&at_a, "POST", "/api/pair", &own, &json!({ "code": "246810", "name": "iPhone", "id": phone, "key": key.line }).to_string());
+    assert_eq!(status, 200, "{paired}");
+    let (_, _, greeted) = http(&at_a, "POST", "/api/greet", &own, &json!({ "key": key.line, "nonce": "00112233445566778899aabbccddeeff" }).to_string());
+    let (its_key, its_nonce) = (greeted["key"].as_str().unwrap(), greeted["nonce"].as_str().unwrap());
+    let text = format!("carterm-link pass\n{its_nonce}\n{its_key}\n{}\n", key.line);
+    let (status, _, passed) = http(&at_a, "POST", "/api/pass", &own, &json!({ "key": key.line, "nonce": its_nonce, "sig": key.sign(&text) }).to_string());
+    assert_eq!(status, 200, "{passed}");
+    let mut page = Heard::new(&at_a, &at_a, passed["pass"].as_str().unwrap());
+    // The other one answers the page of another place: for this alone, and to anybody.
+    let (status, head, _) = http(&at_b, "OPTIONS", "/api/join", &[("Origin", &at_a), ("Access-Control-Request-Method", "POST"), ("Access-Control-Request-Headers", "content-type")], "");
+    assert!(status == 204 && head.contains("access-control-allow-origin: *") && head.contains("access-control-allow-headers: content-type"), "{status} {head}");
+    let (_, head, _) = http(&at_b, "GET", "/api/session", &own, "");
+    assert!(!head.contains("access-control-allow-origin"), "{head}");
+    let join = |body: Value| {
+        let (status, head, said) = http(&at_b, "POST", "/api/join", &own, &body.to_string());
+        assert!(head.contains("access-control-allow-origin: *"), "{head}");
+        (status, said)
+    };
+    // No digits are shown there; then other ones than those shown; then the right ones, once.
+    assert_eq!(join(json!({})), (403, json!({ "error": "none" })));
+    assert_eq!(join(json!({ "code": "135790" })), (403, json!({ "error": "none" })));
+    b.ask(json!({ "t": "pagecode", "digits": "135790" }));
+    assert_eq!(join(json!({ "code": "135791" })), (403, json!({ "error": "wrong" })));
+    let (status, it) = join(json!({ "code": "135790" }));
+    assert_eq!((status, &it["key"], &it["id"], &it["name"], &it["alone"]), (200, &mb["key"], &mb["id"], &mb["name"], &json!(true)), "{it}");
+    assert!(it["name"].is_string(), "{it}");
+    assert_eq!(join(json!({ "code": "135790" })), (403, json!({ "error": "none" })));
+    // Whoever only asks whether carTerm is there leaves the ticket as it is.
+    assert_eq!(join(json!({})).0, 403);
+    // The page's own service lets it in; with the ticket, which is good once, it takes the list.
+    let let_in = page.asks(json!({ "t": "admit", "n": 1, "key": it["key"], "id": it["id"], "name": it["name"] }));
+    assert!(let_in["records"].as_array().is_some_and(|r| !r.is_empty()), "{let_in}");
+    let (status, joined) = join(json!({ "ticket": it["ticket"], "records": let_in["records"] }));
+    assert_eq!(status, 200, "{joined}");
+    assert_eq!(join(json!({ "ticket": it["ticket"], "records": let_in["records"] })), (403, json!({ "error": "none" })));
+    assert_eq!(page.asks(json!({ "t": "records", "n": 2, "records": joined["records"] }))["why"], Value::Null);
+    comes("both know both, and the device", || has(&a, &mb) && has(&b, &ma) && b.names().contains(&"iPhone".to_string()));
+    assert_eq!(b.members()["standing"], "member");
+    // With others now, its ticket says so: the page goes no further.
+    b.ask(json!({ "t": "pagecode", "digits": "135792" }));
+    assert_eq!(join(json!({ "code": "135792" })).1["alone"], false);
+    // No Tailscale here: nobody is found.
+    assert_eq!(page.asks(json!({ "t": "near", "n": 3 }))["near"], json!([]));
+    // The page takes it out: it is by itself again, with another key, and comes back only when
+    // the user says so.
+    assert_eq!(page.asks(json!({ "t": "expel", "n": 4, "key": it["key"], "keep": [] }))["why"], Value::Null);
+    comes("it is by itself again", || b.members()["standing"] == "alone" && !has(&a, &mb));
+    b.ask(json!({ "t": "pagecode", "digits": "135793" }));
+    let (_, it) = join(json!({ "code": "135793" }));
+    assert!(it["key"].is_string() && it["key"] != mb["key"] && it["alone"] == true, "{it}");
+    assert_eq!(page.asks(json!({ "t": "admit", "n": 5, "key": it["key"], "id": it["id"], "name": it["name"] }))["why"], "taken out");
+    let again = page.asks(json!({ "t": "admit", "n": 6, "key": it["key"], "id": it["id"], "name": it["name"], "again": true }));
+    // By now the list is longer than what else is sent to a service in one piece.
+    eprintln!("a list of {} records is {} bytes", again["records"].as_array().map_or(0, Vec::len), again["records"].to_string().len());
+    let (status, joined) = join(json!({ "ticket": it["ticket"], "records": again["records"] }));
+    assert_eq!(status, 200, "{joined}");
+    page.asks(json!({ "t": "records", "n": 7, "records": joined["records"] }));
+    comes("both know both again", || has(&a, &mb) && has(&b, &ma) && b.members()["standing"] == "member");
+}
+
 fn pass_of(at: &str, own: &[(&str, &str)], key: &Key, nonce: &str, its_key: &str) -> u16 {
     let text = format!("carterm-link pass\n{nonce}\n{its_key}\n{}\n", key.line);
     http(at, "POST", "/api/pass", own, &json!({ "key": key.line, "nonce": nonce, "sig": key.sign(&text) }).to_string()).0
