@@ -6,7 +6,7 @@ import Testing
 /// §23.14 第 3 步: this Mac's machines, as its own service hears of them and says what they are
 /// to be.
 @Suite struct SharedMachinesTests {
-    private static let known = SettingsValues.Known(themes: ["dracula", "nord"], shortcuts: [])
+    private static let known = SettingsValues.Known(themes: ["dracula": "Dracula", "nord": "Nord"], shortcuts: [])
     private static func object(_ s: String) -> JSON.Object { if case .object(let o)? = try? JSONText(s).value { return o }; Issue.record("\(s)"); return .init() }
 
     /// A Mac with its settings; where ssh goes is worked out as `ssh -G` would.
@@ -148,6 +148,20 @@ import Testing
         #expect(order([("a", "b"), ("b", "c"), ("x", "y")]) == ["b>c", "a>b", "x>y"])
         #expect(order([("a", "b"), ("b", "a")]) == ["a>\u{0}a", "b>a", "\u{0}a>b"])
         #expect(order([("a", "b"), ("b", "c"), ("c", "a"), ("d", "e")]) == ["d>e", "a>\u{0}a", "c>a", "b>c", "\u{0}a>b"])
+    }
+
+    /// The rules name machines, and go along with them (§17.2).
+    @Test func rulesGoAlong() {
+        var mac = Mac(#"{ "nas": { "hostName": "10.0.4.5" }, "a": { "hostName": "10.0.0.1" }, "b": { "hostName": "10.0.0.2" } }"#)
+        mac.values.triggers = [Trigger(name: "some", only: ["a", "nas"]), Trigger(name: "others", except: ["nas"]), Trigger(name: "all")]
+        var told = mac.said.list
+        mac.take(told)
+        (told["a"], told["b"]) = (told["b"], told["a"])
+        mac.take(told, renamed: [("a", "b"), ("b", "a")])
+        #expect(mac.values.triggers?.map(\.only) == [["b", "nas"], nil, nil])
+        told["nas"] = nil
+        #expect(mac.take(told).gone == ["nas"])
+        #expect(mac.values.triggers?.map(\.only) == [["b"], nil, nil] && mac.values.triggers?.map(\.except) == [nil, nil, nil])
     }
 
     @Test func whatIsAsked() {

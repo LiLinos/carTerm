@@ -13,7 +13,6 @@ final class LinkedMachines {
     static let shared = LinkedMachines()
     private var context: AppContext { .shared }
     private static let home = DemoMode.home ?? NSHomeDirectory()
-    private static let themes = Set([TerminalTheme.automaticID] + TerminalTheme.builtIn.map(\.id))
 
     // MARK: What is kept from one run to the next
 
@@ -235,7 +234,7 @@ final class LinkedMachines {
     /// true: something here is another now.
     private func take(_ r: inout SharedMachines.Result, _ here: SharedMachines.Here) -> Bool {
         let store = context.settings
-        let values = SharedMachines.adopted(&r, here, SettingsValues(store), home: Self.home, known: .init(themes: Self.themes, shortcuts: []))
+        let values = SharedMachines.adopted(&r, here, SettingsValues(store), home: Self.home, known: .init(themes: AppContext.themeNames, shortcuts: []))
         var isChanged = !r.renamed.isEmpty
         isTaking = true
         defer { isTaking = false }

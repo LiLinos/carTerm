@@ -74,7 +74,7 @@ final class SettingsFiles {
         AppContext.shared.settings.usesFiles = true
         isOn = true
         sync = SettingsSync(folder: folder, home: Self.home, known: .init(
-            themes: Set([TerminalTheme.automaticID] + TerminalTheme.builtIn.map(\.id)), shortcuts: Set(ShortcutCenter.shared.entries.map(\.id))))
+            themes: AppContext.themeNames, shortcuts: Set(ShortcutCenter.shared.entries.map(\.id)), examples: AppContext.exampleTriggers))
         run(cause, adopt: adopt)
         observer = NotificationCenter.default.addObserver(forName: SettingsStore.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.schedule(.here, after: 0) }

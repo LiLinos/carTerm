@@ -6,7 +6,7 @@ import WebRemote
 /// 设置 ▸ 网页访问 (technical-design.md §21.5): the switch, the address as a QR code, pairing,
 /// and the devices that may look.
 @MainActor
-final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate, SettingsFindable {
     private let on = NSButton(checkboxWithTitle: L("允许手机和浏览器连接"), target: nil, action: nil)
     private let awake = NSButton(checkboxWithTitle: L("插着电源时不让这台 Mac 自动睡眠"), target: nil, action: nil)
     private let alone = NSButton(checkboxWithTitle: L("carTerm 不开时也能连"), target: nil, action: nil)
@@ -89,7 +89,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         pairRow.heightAnchor.constraint(equalToConstant: 30).isActive = true
 
         let none = NSGridCell.emptyContentView
-        let grid = NSGridView(views: [
+        let page = SettingsGrid([
             [label(L("手机网页：")), on],
             [none, small(L("Mac 的名字会出现在公开的证书记录里"))],
             [none, awake],
@@ -100,28 +100,24 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
             [label(L("设备：")), list],
             [none, pairRow],
         ])
-        grid.column(at: 0).xPlacement = .trailing
-        grid.rowAlignment = .firstBaseline
-        grid.rowSpacing = 10
+        let grid = page.grid
         // By what is in them: a number that is off by one throws, and no page of the settings opens.
         for v in [qr, list, pairRow] { grid.cell(for: v)?.row?.rowAlignment = .none }
         grid.cell(for: list)?.row?.cell(at: 0).yPlacement = .top
         for v in [alone, aloneNote] { grid.cell(for: v)?.row?.isHidden = !KeptPrograms.shared.canStay }
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        let v = NSView()
-        v.addSubview(grid)
-        NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: v.topAnchor, constant: 22),
-            grid.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 24),
-            grid.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -24),
-            grid.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -22),
-        ])
-        view = v
+        addChild(page)
+        self.page = page
+        view = page.view
         update()
-        preferredContentSize = v.fittingSize
         observer = NotificationCenter.default.addObserver(forName: WebAccess.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
         }
+    }
+
+    private var page: SettingsGrid?
+    var entries: [SettingsEntry] {
+        _ = view
+        return page?.entries ?? []
     }
 
     override func viewDidAppear() {
@@ -171,6 +167,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         case .taken: say(L("Tailscale 没能转发：\(L("443、8443、10443 都已经被别的服务占用"))"))
         case .failed(let why): say(L("Tailscale 没能转发：\(why.isEmpty ? L("Tailscale 没有说明原因") : why)"))
         }
+        page?.grid.cell(for: qr)?.row?.isHidden = url == nil
         if shownURL != url || qr.image == nil { shownURL = url; qr.image = url.map { Self.code($0.absoluteString) } ?? Self.blank }
 
         let list = web.devices.sorted { $0.seen > $1.seen }, own = Set(list.map { $0.id.uuidString.lowercased() })

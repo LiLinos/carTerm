@@ -48,12 +48,22 @@ final class GitWatcher {
     var wantsHistory = false { didSet { if wantsHistory && !oldValue { Task { await refresh(history: true) } } } }
     /// The status is wanted even without the Git view (the tree's marks, a preference).
     var wantsMarks = true
-    var includeRemotes = UserDefaults.standard.bool(forKey: "gitShowRemotes") {
-        didSet {
-            guard includeRemotes != oldValue else { return }
-            UserDefaults.standard.set(includeRemotes, forKey: "gitShowRemotes")
-            Task { await refresh(history: true) }
+    private(set) var includeRemotes = showsRemotes
+    /// As every window has it, and the settings (§16.1).
+    static var showsRemotes: Bool {
+        get { UserDefaults.standard.bool(forKey: "gitShowRemotes") }
+        set {
+            guard newValue != showsRemotes else { return }
+            UserDefaults.standard.set(newValue, forKey: "gitShowRemotes")
+            NotificationCenter.default.post(name: remotesDidChange, object: nil)
         }
+    }
+    static let remotesDidChange = Notification.Name("CarTermGitRemotesDidChange")
+    func remotesChanged() {
+        guard includeRemotes != Self.showsRemotes else { return }
+        includeRemotes = Self.showsRemotes
+        onChange?()
+        Task { await refresh(history: true) }
     }
     var onChange: (() -> Void)?
 

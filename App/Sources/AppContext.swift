@@ -49,6 +49,7 @@ final class AppContext {
             var p = settings.preferences
             if p.themeID == "default" { p.themeID = TerminalTheme.automaticID; settings.preferences = p }
         }
+        unifySettings()
         // Before anything reads a setting: the files are what counts (§16.4).
         SettingsFiles.shared.start()
         ServicePage.program = [KeptPrograms.serviceProgram].first(where: FileManager.default.isExecutableFile)
@@ -134,6 +135,19 @@ final class AppContext {
         applyHighlighting(p)
     }
 
+    /// Rules that stood in profiles, and looks of single machines (§17.2, §18), as versions up
+    /// to 0.21.3 wrote them.
+    private func unifySettings() {
+        #if DEBUG
+        // Self-tests outside the demo share the author's defaults, which an installed carTerm
+        // of before goes on reading.
+        if UserDefaults.standard.string(forKey: "selfTest") != nil, !DemoMode.isOn { return }
+        #endif
+        settings.unify(themes: Self.themeNames, examples: Self.exampleTriggers)
+    }
+    /// What the themes are called, by their ids.
+    static let themeNames = Dictionary(uniqueKeysWithValues: PreferencesWindowController.themeChoices)
+
     /// What the settings files say now (§16.4): each part that changed takes effect as if it
     /// had been set in the app.
     func adopt(_ v: SettingsValues) {
@@ -175,9 +189,10 @@ final class AppContext {
     static let triggersDidChange = Notification.Name("CarTermTriggersDidChange")
 
     /// The rules; the examples (switched off) the first time.
-    var triggers: [Trigger] {
-        settings.triggers ?? Trigger.examples(names: (L("出现 error、fatal、panic 时标记标签页"), L("等待输入密码时通知"), L("构建结束时通知")))
-    }
+    var triggers: [Trigger] { settings.triggers ?? Self.exampleTriggers }
+    static let exampleTriggers = Trigger.examples(names: (L("出现 error、fatal、panic 时标记标签页"), L("等待输入密码时通知"), L("构建结束时通知")))
+    /// Those that are for every machine: what a terminal goes by that has none of its own.
+    private var usualTriggers: [Trigger] { triggers.filter { $0.only == nil && $0.except == nil } }
 
     func updateTriggers(_ list: [Trigger]) {
         settings.triggers = list
@@ -201,25 +216,23 @@ final class AppContext {
         return (highlights, on.contains(where: \.acts), on.contains { $0.acts && $0.instant })
     }
 
-    /// The default profile's rules, for every terminal without a profile of its own.
     private func applyTriggers() {
-        let t = tap(triggers, dark: currentTheme(settings.preferences).isDark)
+        let t = tap(usualTriggers, dark: currentTheme(settings.preferences).isDark)
         TriggerTap.set(highlights: t.highlights, lines: t.lines, partial: t.partial)
         TriggerTap.onSlowHighlight { id in
             DispatchQueue.main.async { MainActor.assumeIsolated { TriggerLog.shared.slow(id, highlight: true) } }
         }
     }
 
-    // MARK: Profiles (§18)
+    // MARK: Looks for some of the machines (§18)
 
     static let profilesDidChange = Notification.Name("CarTermProfilesDidChange")
 
-    /// The key a host's profile is kept under (this Mac has one too).
+    /// The key a host's look is kept under (this Mac has one too).
     static func profileKey(_ target: SSHTarget?) -> String { target?.value ?? SettingsStore.localBookmarksKey }
 
     func updateProfiles(_ list: [Profile]) {
         settings.profiles = list
-        applyTriggers()         // slow highlights get another chance
         NotificationCenter.default.post(name: Self.profilesDidChange, object: nil)
     }
 
@@ -242,7 +255,7 @@ final class AppContext {
 
     /// How the terminals of one host look and what they watch for (§18.2).
     struct TerminalStyle {
-        /// Nil: the default profile.
+        /// Nil: as the preferences have it.
         let profile: Profile?
         /// Nil: the window's.
         let palette: Palette?
@@ -253,11 +266,9 @@ final class AppContext {
     }
 
     func style(for target: SSHTarget?) -> TerminalStyle {
-        let own = settings.hostSettings(for: Self.profileKey(target)), profile = settings.profile(forHost: Self.profileKey(target))
-        let p = settings.preferences
+        let key = Self.profileKey(target), profile = settings.profile(forHost: key), p = settings.preferences
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        // What the machine has of its own, then what its profile says, then what all have.
-        let themeID = own.themeID ?? profile?.themeID, font = own.fontFamily ?? profile?.fontFamily
+        let themeID = profile?.themeID, font = profile?.fontFamily
         let theme = themeID.map { TerminalTheme.resolved($0, dark: dark) } ?? currentTheme(p)
         var config: TerminalConfig?
         if themeID != nil || font != nil || profile?.fontSize != nil {
@@ -267,8 +278,9 @@ final class AppContext {
             if let s = profile?.fontSize { c.fontSize = s }
             config = c
         }
-        let palette = themeID == nil ? nil : Palette(theme: theme), triggers = profile?.triggers ?? self.triggers
-        guard profile != nil || themeID != nil else { return TerminalStyle(profile: nil, palette: nil, config: config, output: nil, triggers: triggers) }
+        let palette = themeID == nil ? nil : Palette(theme: theme), triggers = self.triggers.filter { $0.isFor(key) }
+        // The window's colours, and the rules that all have: nothing of its own.
+        guard themeID != nil || triggers != usualTriggers else { return TerminalStyle(profile: profile, palette: nil, config: config, output: nil, triggers: triggers) }
         let t = tap(triggers, dark: theme.isDark)
         return TerminalStyle(profile: profile, palette: palette, config: config,
                              output: OutputStyle(highlights: t.highlights, lines: t.lines, partial: t.partial),

@@ -5,7 +5,7 @@ import Testing
 
 /// The same cases as `set_on_the_page` in Service/src/own.rs.
 @Suite struct MachineChangeTests {
-    private static let home = "/Users/me", known = SettingsValues.Known(themes: ["dracula"], shortcuts: [])
+    private static let home = "/Users/me", known = SettingsValues.Known(themes: ["dracula": "Dracula"], shortcuts: [])
     private static let mac = SettingsStore.localBookmarksKey
 
     private static func object(_ s: String) -> JSON.Object {

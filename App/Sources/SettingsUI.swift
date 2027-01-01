@@ -34,7 +34,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     /// Links whose app opens without asking (§13 终端里的链接); the row is there when there are any.
     private let schemes = NSTextField(labelWithString: "")
     private let schemesReset = NSButton(title: L("恢复询问"), target: nil, action: nil)
-    private var schemesRow: (grid: NSGridView, row: Int, page: NSTabViewItem)?
+    private var schemesRow: NSGridRow?
     private let optionPopup = NSPopUpButton()
     private let pastePopup = NSPopUpButton()
     static let themeChoices: [(String, String)] = [(TerminalTheme.automaticID, L("carTerm（跟随系统外观）"))]
@@ -50,7 +50,6 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let confirmClose = NSButton(checkboxWithTitle: L("有程序在跑时，退出前先确认"), target: nil, action: nil)
     private let notifyLong = NSButton(checkboxWithTitle: L("命令运行超过"), target: nil, action: nil)
     private let notifyAfter = NSPopUpButton()
-    private var notifyRow: NSStackView?
     private let openLocal = NSButton(checkboxWithTitle: L("启动时打开本机终端"), target: nil, action: nil)
     private let restoreTabs = NSButton(checkboxWithTitle: L("启动时恢复上次退出时的窗口和标签页"), target: nil, action: nil)
     private let editorConveniences = NSButton(checkboxWithTitle: L("编辑远程文件时加上行号和语法高亮"), target: nil, action: nil)
@@ -78,6 +77,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private let separateTransfers = NSButton(checkboxWithTitle: L("传输使用独立连接"), target: nil, action: nil)
     private let useRsync = NSButton(checkboxWithTitle: L("用 rsync 只传有变化的部分"), target: nil, action: nil)
     private let gitMarks = NSButton(checkboxWithTitle: L("在文件列表里显示 git 状态"), target: nil, action: nil)
+    /// Also in the files panel and in the Git view, where they are the same switches.
+    private let hiddenFiles = NSButton(checkboxWithTitle: L("显示隐藏文件"), target: nil, action: nil)
+    private let remoteBranches = NSButton(checkboxWithTitle: L("历史里也画远端分支"), target: nil, action: nil)
+    private let triggersButton = NSButton(title: L("编辑…"), target: nil, action: nil), triggersNote = NSTextField(labelWithString: "")
 
     private static let optionChoices: [(String, String)] = [
         ("false", L("关闭（Option 输入特殊字符）")), ("true", L("两侧 Option 都作 Alt")),
@@ -85,11 +88,18 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     ]
 
     init() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 360),
-                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsPages.size),
+                         styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         DemoMode.keepOutOfTiling(w)
-        w.title = L("设置")
+        // With a toolbar the list on the left reaches up beside the title, as in other settings.
+        w.toolbar = NSToolbar()
+        w.toolbarStyle = .unifiedCompact
+        w.titlebarAppearsTransparent = true
+        w.titlebarSeparatorStyle = .none
         w.isReleasedWhenClosed = false
+        // Higher, not wider: the pages are made for one width.
+        w.contentMinSize = NSSize(width: SettingsPages.size.width, height: 420)
+        w.contentMaxSize = NSSize(width: SettingsPages.size.width, height: 2000)
         super.init(window: w)
         build()
         load()
@@ -101,6 +111,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             MainActor.assumeIsolated {
                 self?.lineGutter.state = AppContext.shared.settings.preferences.showLineGutter ? .on : .off
             }
+        }
+        for n in [RemoteFilesViewController.hiddenDidChange, GitWatcher.remotesDidChange] {
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.showSwitches() } }
         }
     }
 
@@ -184,11 +197,16 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         notifyLong.toolTip = L("没在看那个标签页时才通知")
         let notifyRow = NSStackView(views: [notifyLong, notifyAfter, NSTextField(labelWithString: L("后结束时通知"))])
         notifyRow.spacing = 6
-        self.notifyRow = notifyRow
         restoreTabs.toolTip = L("回到原来的机器和目录，命令不会重新运行")
         openLocal.toolTip = L("恢复了上次的标签页时不再另开")
         for b in [ligatures, cursorBlink, bellSound, restoreTabs, notifyLong, closeOnExit, copyOnSelect, rightClickPaste, swipeTabs, mouseAppsScroll, confirmClose, gitMarks, separateTransfers, useRsync, openLocal, serverLoad, editorConveniences, agentEnabled, outputHighlighting, highlightFullScreen, lineGutter, stopContainers, autoUpdate] { b.target = self; b.action = #selector(changed) }
 
+        hiddenFiles.target = self; hiddenFiles.action = #selector(switched)
+        remoteBranches.target = self; remoteBranches.action = #selector(switched)
+        remoteBranches.toolTip = L("Git 面板的历史里")
+        triggersButton.target = self; triggersButton.action = #selector(showTriggers)
+        triggersNote.textColor = .secondaryLabelColor
+        triggersButton.toolTip = L("输出里出现某些文字时：高亮、通知、标记标签页、响铃")
         sshLinks.target = self; sshLinks.action = #selector(sshLinksChanged)
         sshLinks.toolTip = L("网页和其他应用里的链接，连接前先问你")
         settingsFiles.target = self; settingsFiles.action = #selector(settingsFilesChanged)
@@ -205,70 +223,15 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             MainActor.assumeIsolated { self?.load(); self?.shortcuts.reload() }
         }
 
-        // One page per kind of setting (technical-design.md §16.1), as macOS settings windows do.
-        func page(_ title: String, _ symbol: String, _ rows: [[NSView]]) -> NSTabViewItem {
-            let grid = NSGridView(views: rows)
-            grid.column(at: 0).xPlacement = .trailing
-            grid.rowAlignment = .firstBaseline
-            grid.rowSpacing = 10
-            grid.translatesAutoresizingMaskIntoConstraints = false
-            let v = NSView()
-            v.addSubview(grid)
-            NSLayoutConstraint.activate([
-                grid.topAnchor.constraint(equalTo: v.topAnchor, constant: 22),
-                grid.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 24),
-                grid.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -24),
-                // At least this far from the bottom: while the window slides from one page's
-                // height to another's, the page is taller than its content.
-                grid.bottomAnchor.constraint(lessThanOrEqualTo: v.bottomAnchor, constant: -22),
-            ])
-            let c = NSViewController()
-            c.view = v
-            let fit = v.fittingSize
-            c.preferredContentSize = NSSize(width: fit.width, height: fit.height)
-            return item(title, symbol, c)
-        }
-        let tabs = SettingsTabs()
-        // The page's size is kept by the tab controller, which resizes the window itself,
-        // animated; a preferred size left on the page would make AppKit jump there first.
-        func item(_ title: String, _ symbol: String, _ c: NSViewController) -> NSTabViewItem {
-            let i = NSTabViewItem(viewController: c)
-            i.label = title
-            i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-            _ = c.view
-            tabs.sizes[i] = c.preferredContentSize
-            c.preferredContentSize = .zero
-            return i
-        }
+        // One page per kind of setting (technical-design.md §16.1).
         func label(_ s: String) -> NSTextField { NSTextField(labelWithString: s) }
         let none = NSGridCell.emptyContentView
-        tabs.tabStyle = .toolbar
-        tabs.addTabViewItem(page(L("通用"), "gearshape", [
-            [label(L("语言：")), languagePopup],
-            [label(L("标签页：")), closeOnExit],
-            [none, confirmClose],
-            [none, restoreTabs],
-            [none, openLocal],
-            [label(L("通知：")), notifyRow ?? NSView()],
-            [label(L("ssh:// 链接：")), sshLinks],
-            [label(L("容器：")), stopContainers],
-            [label(L("设置文件：")), filesRow],
-            [none, filesNote],
-        ] + (AppContext.shared.updater != nil ? [[label(L("更新：")), autoUpdate]] : [])))
-        tabs.addTabViewItem(page(L("外观"), "paintpalette", [
-            [label(L("字体：")), fontPopup],
-            [label(L("中文字体：")), cjkPopup],
-            [label(L("字号：")), sizeRow],
-            [none, ligatures],
-            [label(L("配色：")), themePopup],
-            [label(L("光标：")), cursorRow],
-            [label(L("输出：")), outputHighlighting],
+        let terminal = SettingsGrid([
+            [label(L("显示：")), lineGutter],
+            [none, outputHighlighting],
             [none, highlightFullScreen],
-            [none, lineGutter],
-            [label(L("标签栏：")), serverLoad],
-        ]))
-        tabs.addTabViewItem(item(L("配置方案"), "square.stack.3d.up", profilesPane))
-        let terminal = page(L("终端"), "terminal", [
+            [label(L("触发器：")), NSStackView(views: [triggersButton, triggersNote])],
+            [label(L("历史：")), historyRow],
             [label(L("Option 键：")), optionPopup],
             [label(L("鼠标：")), copyOnSelect],
             [none, rightClickPaste],
@@ -276,65 +239,91 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             [label(L("触控板：")), swipeTabs],
             [none, mouseAppsScroll],
             [label(L("响铃：")), bellSound],
-            [label(L("历史：")), historyRow],
             [label(L("链接：")), schemesLine],
         ])
-        tabs.addTabViewItem(terminal)
-        if let grid = terminal.viewController?.view.subviews.first as? NSGridView { schemesRow = (grid, grid.numberOfRows - 1, terminal) }
-        tabs.addTabViewItem(page(L("文件"), "folder", [
-            [label(L("下载：")), downloadRow],
-            [label(L("打开：")), openRulesButton],
-            [none, previewRow],
-            [none, editorConveniences],
-            [label(L("Git：")), gitMarks],
-            [label(L("传输：")), useRsync],
-            [none, separateTransfers],
-        ]))
-        shortcuts = ShortcutsPane()
-        tabs.addTabViewItem(item(L("快捷键"), "keyboard", shortcuts))
-        tabs.addTabViewItem(page(L("本地程序"), "cpu", [
-            [label(L("本地程序：")), agentEnabled],
-            [none, agentConfirm],
-            [none, agentSetup],
-        ]))
-        tabs.addTabViewItem(item(L("网页访问"), "iphone", WebAccessPane()))
-        self.tabs = tabs
-        tabs.useOneWidth()
-        window?.contentViewController = tabs
+        schemesRow = terminal.grid.cell(for: schemesLine)?.row
+        let pages = SettingsPages([
+            (.general, SettingsGrid([
+                [label(L("语言：")), languagePopup],
+                [label(L("标签页：")), closeOnExit],
+                [none, confirmClose],
+                [none, restoreTabs],
+                [none, openLocal],
+                [label(L("通知：")), notifyRow],
+                [label(L("ssh:// 链接：")), sshLinks],
+                [label(L("容器：")), stopContainers],
+                [label(L("设置文件：")), filesRow],
+                [none, filesNote],
+            ] + (AppContext.shared.updater != nil ? [[label(L("更新：")), autoUpdate]] : []))),
+            (.look, SettingsGrid([
+                [label(L("配色：")), themePopup],
+                [label(L("字体：")), fontPopup],
+                [label(L("中文字体：")), cjkPopup],
+                [label(L("字号：")), sizeRow],
+                [none, ligatures],
+                [label(L("光标：")), cursorRow],
+                [label(L("标签栏：")), serverLoad],
+            ], below: looks)),
+            (.terminal, terminal),
+            (.files, SettingsGrid([
+                [label(L("下载：")), downloadRow],
+                [label(L("打开：")), openRulesButton],
+                [none, previewRow],
+                [none, editorConveniences],
+                [label(L("文件列表：")), hiddenFiles],
+                [label(L("传输：")), useRsync],
+                [none, separateTransfers],
+                [label(L("Git：")), gitMarks],
+                [none, remoteBranches],
+            ])),
+            (.keys, shortcuts),
+            (.web, WebAccessPane()),
+            (.agent, SettingsGrid([
+                [label("Agent："), agentEnabled],       // l10n: ignore
+                [none, agentConfirm],
+                [none, agentSetup],
+            ])),
+        ])
+        self.pages = pages
+        pages.onSelect = { [weak self] in self?.window?.title = $0.title }
+        window?.contentViewController = pages
+        window?.setContentSize(SettingsPages.size)
         // Opens where it was left.
-        var last = UserDefaults.standard.integer(forKey: "settingsTab")
+        var last = UserDefaults.standard.string(forKey: "settingsPage").flatMap(SettingsPage.init(rawValue:))
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "selfTest") != nil { last = 0 }
+        if UserDefaults.standard.string(forKey: "selfTest") != nil { last = nil }
         #endif
-        if last > 0, last < tabs.tabViewItems.count { tabs.selectedTabViewItemIndex = last }
-        tabs.fitWindow(animated: false)
+        pages.select(last ?? .general)
     }
 
-    /// The pages; "快捷键" among them.
-    private var tabs: SettingsTabs?
+    private var pages: SettingsPages!
     private(set) var shortcuts = ShortcutsPane()
-    private(set) var profilesPane = ProfilesPane()
+    private(set) var looks = LooksTable()
 
-    /// Shows a page by its position (self-tests and "open at shortcuts").
-    func selectTab(_ index: Int) {
-        guard let tabs, index >= 0, index < tabs.tabViewItems.count else { return }
-        tabs.selectedTabViewItemIndex = index
-    }
+    func select(_ page: SettingsPage) { pages.select(page) }
 
     #if DEBUG
-    var pageForTests: String { tabs.map { $0.tabViewItems[$0.selectedTabViewItemIndex].label } ?? "-" }
+    var pageForTests: SettingsPage { pages.selected }
+    var pagesForTests: SettingsPages { pages }
     #endif
-    func showShortcuts() { selectTab(tabTitles.firstIndex(of: L("快捷键")) ?? 0) }
 
-    var tabTitles: [String] { tabs?.tabViewItems.map(\.label) ?? [] }
-
+    /// What a page has unsaved is settled first.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        var now = false, asked = false
+        pages.leave { [weak self] in
+            now = true
+            if asked { self?.close() }
+        }
+        asked = true
+        return now
+    }
     /// Remembers the page for next time.
     func windowWillClose(_ notification: Notification) {
         #if DEBUG
         // Self-tests share the author's defaults: they leave no trace there.
         if UserDefaults.standard.string(forKey: "selfTest") != nil { return }
         #endif
-        if let tabs { UserDefaults.standard.set(tabs.selectedTabViewItemIndex, forKey: "settingsTab") }
+        UserDefaults.standard.set(pages.selected.rawValue, forKey: "settingsPage")
     }
 
     private func load() {
@@ -385,6 +374,8 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         gitMarks.state = p.gitMarks ? .on : .off
         previewLimit.integerValue = p.previewMaxMB
         updateDownloadRow()
+        showSwitches()
+        showTriggerCount()
         let files = SettingsFiles.shared
         settingsFiles.state = files.isOn ? .on : .off
         editFiles.isEnabled = files.isOn
@@ -400,16 +391,30 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         return L("\(mb) MB，约 \(Int((rows / ten).rounded() * ten).formatted()) 行")
     }
 
-    /// The row of what opens without asking, and the page's height with or without it.
+    private func showSwitches() {
+        hiddenFiles.state = RemoteFilesViewController.showsHidden ? .on : .off
+        remoteBranches.state = GitWatcher.showsRemotes ? .on : .off
+    }
+    @objc private func switched() {
+        RemoteFilesViewController.showsHidden = hiddenFiles.state == .on
+        GitWatcher.showsRemotes = remoteBranches.state == .on
+    }
+
+    private func showTriggerCount() {
+        let n = AppContext.shared.triggers.count(where: \.enabled)
+        triggersNote.stringValue = n == 0 ? L("都没有启用") : L("启用了 \(n) 条")
+    }
+    @objc private func showTriggers() {
+        guard let window else { return }
+        TriggersEditor.present(in: window) { [weak self] in self?.showTriggerCount() }
+    }
+
+    /// The row of what opens without asking.
     private func showSchemes() {
         let open = AppContext.shared.settings.preferences.openedSchemes
         schemes.stringValue = L("\(open.joined(separator: L("、"))) 链接直接打开，不再询问")
         schemes.toolTip = schemes.stringValue
-        guard let (grid, i, page) = schemesRow, grid.row(at: i).isHidden != open.isEmpty else { return }
-        grid.row(at: i).isHidden = open.isEmpty
-        guard let tabs, let view = page.viewController?.view, let size = tabs.sizes[page] else { return }
-        tabs.sizes[page] = NSSize(width: size.width, height: view.fittingSize.height)
-        if tabs.tabViewItems[max(0, tabs.selectedTabViewItemIndex)] === page { tabs.fitWindow(animated: false) }
+        schemesRow?.isHidden = open.isEmpty
     }
 
     @objc private func askAgain() {
@@ -869,56 +874,5 @@ final class OpenRulesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         guard let f = obj.object as? NSTextField, rules.indices.contains(f.tag) else { return }
         rules[f.tag].suffix = f.stringValue.trimmingCharacters(in: .whitespaces)
         save()
-    }
-}
-
-/// The settings window's pages (technical-design.md §16.1). Every page has the same width, so
-/// switching only changes the window's height, and that change slides: AppKit's own resize to
-/// a page's preferred size is immediate (the author: the width jumps, with no transition).
-@MainActor
-final class SettingsTabs: NSTabViewController {
-    /// What each page needs; set while the pages are added.
-    var sizes: [NSTabViewItem: NSSize] = [:]
-
-    /// The widest page's width for all of them.
-    func useOneWidth() {
-        let width = sizes.values.map(\.width).max() ?? 560
-        for (item, size) in sizes { sizes[item] = NSSize(width: max(width, 560), height: size.height) }
-    }
-
-    override func tabView(_ tabView: NSTabView, willSelect tabViewItem: NSTabViewItem?) {
-        super.tabView(tabView, willSelect: tabViewItem)
-        // The new page comes in as the window reaches its size.
-        if view.window?.isVisible == true { tabViewItem?.view?.alphaValue = 0 }
-    }
-
-    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
-        super.tabView(tabView, didSelect: tabViewItem)
-        fitWindow(animated: view.window?.isVisible == true)
-    }
-
-    /// Sizes the window for the selected page, its top edge staying where it is.
-    func fitWindow(animated: Bool) {
-        guard let window = view.window, selectedTabViewItemIndex >= 0, selectedTabViewItemIndex < tabViewItems.count else { return }
-        let item = tabViewItems[selectedTabViewItemIndex]
-        guard let size = sizes[item] else { return }
-        // The toolbar is part of the frame, not of the content: only the content changes.
-        let chrome = window.frame.height - window.contentLayoutRect.height
-        var frame = window.frame
-        let height = size.height + chrome
-        frame.origin.y += frame.height - height
-        frame.size = NSSize(width: size.width, height: height)
-        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            window.setFrame(frame, display: true)
-            item.view?.alphaValue = 1
-            return
-        }
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.22
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            ctx.allowsImplicitAnimation = true
-            window.animator().setFrame(frame, display: true)
-            item.view?.animator().alphaValue = 1
-        }
     }
 }

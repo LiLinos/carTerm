@@ -305,7 +305,7 @@ final class GitPaneView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         }
     }
 
-    @objc private func toggleRemotes() { watcher.includeRemotes.toggle(); update() }
+    @objc private func toggleRemotes() { GitWatcher.showsRemotes = !watcher.includeRemotes }
     @objc private func reload() { watcher.reload() }
 
     // MARK: Operations (§19.8)

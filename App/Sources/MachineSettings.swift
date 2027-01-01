@@ -70,7 +70,8 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
 
     private var color: HostColor?
     private var swatches: [Swatch] = []
-    private let theme = NSPopUpButton(), font = NSPopUpButton()
+    /// Which of the looks it has (§18); nil: that of the preferences.
+    private let look = NSPopUpButton()
     private let command = NSTextField(), tmux = NSTextField(), lang = NSTextField()
     /// "断线后程序继续运行" (§23.14): only for a machine that is reached by ssh and has no service.
     private let holds = NSButton(checkboxWithTitle: L("断线后程序继续运行"), target: nil, action: nil)
@@ -331,19 +332,35 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         for s in swatches { s.target = self; s.action = #selector(colorChosen(_:)) }
         let row = NSStackView(views: swatches)
         row.spacing = 3
-        let profile = key.flatMap { AppContext.shared.settings.profile(forHost: $0) }
-        let usual = profile.map { L("同方案“\($0.name)”") } ?? L("默认")
-        for p in [theme, font] { p.addItem(withTitle: usual) }
-        for (id, title) in PreferencesWindowController.themeChoices { theme.addItem(withTitle: title); theme.lastItem?.representedObject = id }
-        for f in [TerminalConfig.defaultFontFamily] + PreferencesWindowController.monospacedFamilies().filter({ $0 != TerminalConfig.defaultFontFamily }) {
-            font.addItem(withTitle: f)
-            font.lastItem?.representedObject = f
-        }
-        for p in [theme, font] { p.widthAnchor.constraint(equalToConstant: Self.width).isActive = true }
-        let g = form([[label(L("颜色")), row], [label(L("配色")), theme], [label(L("字体")), font]])
+        look.target = self
+        look.action = #selector(lookChosen)
+        look.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+        let g = form([[label(L("颜色")), row], [label(L("外观")), look]])
         g.cell(for: row)?.row?.yPlacement = .center
         g.cell(for: row)?.row?.rowAlignment = .none
         return g
+    }
+
+    /// `id`: the one it has, or is to have.
+    private func fillLooks(_ id: UUID?) {
+        look.removeAllItems()
+        look.addItem(withTitle: L("默认"))
+        for p in AppContext.shared.settings.profiles {
+            look.addItem(withTitle: p.name)
+            look.lastItem?.representedObject = p.id
+        }
+        look.menu?.addItem(.separator())
+        look.addItem(withTitle: L("新建一套…"))
+        look.lastItem?.tag = 1
+        look.selectItem(at: id.flatMap { id in look.itemArray.firstIndex { $0.representedObject as? UUID == id } } ?? 0)
+        chosenLook = look.selectedItem?.representedObject as? UUID
+    }
+    private var chosenLook: UUID?
+    @objc private func lookChosen() {
+        guard look.selectedItem?.tag == 1 else { chosenLook = look.selectedItem?.representedObject as? UUID; return }
+        fillLooks(chosenLook)
+        guard let key, let window else { return }
+        LookSheet.present(nil, for: key, in: window) { [weak self] p in self?.fillLooks(AppContext.shared.settings.hostSettings(for: key).profile == p.id ? p.id : self?.chosenLook) }
     }
 
     @objc private func colorChosen(_ s: Swatch) { pick(s.color) }
@@ -382,7 +399,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
     private func fill(_ s: HostSettings) {
         alternates.stringValue = s.alternates.joined(separator: " ")
         pick(s.color)
-        for (p, id) in [(theme, s.themeID), (font, s.fontFamily)] { p.selectItem(at: id.flatMap { id in p.itemArray.firstIndex { $0.representedObject as? String == id } } ?? 0) }
+        fillLooks(s.profile)
         command.stringValue = s.remoteCommand ?? ""
         tmux.stringValue = s.tmuxSession ?? ""
         lang.stringValue = s.remoteLang ?? ""
@@ -401,8 +418,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         guard key != nil else { return s }
         if let t = text(tmux), !TmuxCommand.isValidSessionName(t) { show(.start); show(L("会话名只能用字母、数字、- 和 _")); return nil }
         s.color = color
-        s.themeID = theme.selectedItem?.representedObject as? String
-        s.fontFamily = font.selectedItem?.representedObject as? String
+        s.profile = chosenLook
         (s.remoteCommand, s.tmuxSession) = (text(command), text(tmux))
         if key != Machines.mac { s.remoteLang = text(lang) }
         if canHold { s.keepsPrograms = holds.state == .on }
@@ -612,7 +628,7 @@ final class MachineSettings: NSWindowController, NSTextFieldDelegate {
         store.setHostSettings(s, for: key)
         if s.keepsPrograms != old.keepsPrograms { ServerPrograms.shared.wishChanged(key, in: window?.sheetParent) }
         // Terminals of it take their look anew.
-        if (s.themeID, s.fontFamily) != (old.themeID, old.fontFamily) { NotificationCenter.default.post(name: AppContext.profilesDidChange, object: nil) }
+        if s.profile != old.profile { NotificationCenter.default.post(name: AppContext.profilesDidChange, object: nil) }
     }
 
     /// A connection of carTerm's own, new or changed; says what is wrong with it.

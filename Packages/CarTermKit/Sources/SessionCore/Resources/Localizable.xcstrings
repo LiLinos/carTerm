@@ -1757,18 +1757,18 @@
         }
       }
     },
-    "没有叫“%@”的配置方案" : {
+    "没有叫“%@”的外观" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "no profile called “%@”"
-          }
-        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有叫“%@”的配置方案"
+            "value" : "没有叫“%@”的外观"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no look called “%@”"
           }
         }
       }

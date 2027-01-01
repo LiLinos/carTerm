@@ -190,7 +190,7 @@ final class ShortcutCenter {
 
 /// 设置 ▸ 快捷键: the commands by menu, each with its shortcut; record, clear, restore (§16.2).
 @MainActor
-final class ShortcutsPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+final class ShortcutsPane: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, SettingsFindable {
     private enum Row {
         case header(String)
         case entry(ShortcutCenter.Entry)
@@ -268,8 +268,18 @@ final class ShortcutsPane: NSViewController, NSTableViewDataSource, NSTableViewD
             hint.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -14),
         ])
         view = v
-        preferredContentSize = v.frame.size
         reload()
+    }
+
+    /// The commands; one that is chosen is selected in the list.
+    var entries: [SettingsEntry] {
+        ShortcutCenter.shared.entries.map { e in
+            SettingsEntry(title: e.title, words: ShortcutCenter.shared.combo(for: e)?.display ?? "") { [weak self] in
+                self?.search.stringValue = ""
+                self?.reload(keeping: e.id)
+                return nil
+            }
+        }
     }
 
     override func viewWillDisappear() {

@@ -12,7 +12,6 @@ enum WebSettings {
     private static var context: AppContext { AppContext.shared }
     private static let home = DemoMode.home ?? NSHomeDirectory()
     /// Those that this Mac's own settings may name: the file is read with them.
-    private static let themes = Set([TerminalTheme.automaticID] + TerminalTheme.builtIn.map(\.id))
 
     static func answer(_ r: WebRequest, device: UUID) async -> WebReply? {
         func done(_ t: String, _ n: Int, _ why: String?) -> WebReply { .answer(t, n, why.map { ["why": .string($0)] } ?? [:]) }
@@ -84,7 +83,7 @@ enum WebSettings {
         }
         do {
             let old = SettingsValues(store), key = its.kind == .here ? its.key : name
-            let new = try old.changing(key, was: was == nil ? nil : its.key, its.kind, set: set, home: home, known: .init(themes: themes, shortcuts: []))
+            let new = try old.changing(key, was: was == nil ? nil : its.key, its.kind, set: set, home: home, known: .init(themes: AppContext.themeNames, shortcuts: []))
             if let was, was != name, let h = new.savedHosts.first(where: { $0.name == name }) {
                 // What else goes by its name goes along.
                 store.saveHost(h, replacing: was)

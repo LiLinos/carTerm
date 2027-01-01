@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import SessionCore
+import SSHControl
 
 /// Triggers (technical-design.md §17): the rule, matching with its quiet time, and the runner.
 @Suite struct TriggersTests {
@@ -171,7 +172,7 @@ import Testing
         defer { d.removePersistentDomain(forName: suite) }
         let store = SettingsStore(defaults: d)
         #expect(store.profiles.isEmpty && store.profile(forHost: "web") == nil)
-        let prod = Profile(name: "prod", themeID: "solarized-light", fontSize: 15, triggers: [Trigger(name: "t", pattern: "x", bell: true)])
+        let prod = Profile(name: "prod", themeID: "solarized-light", fontSize: 15)
         let plain = Profile(name: "plain")
         store.profiles = [prod, plain]
         #expect(store.profiles == [prod, plain] && prod.changesLook && !plain.changesLook)
@@ -194,6 +195,87 @@ import Testing
         #expect(store.profiles == [prod] && store.profile(forHost: "web") == nil && store.hostSettings(for: "web").profile == nil)
         // Saved by a version without a field.
         let old = try JSONDecoder().decode(Profile.self, from: Data(#"{"name":"old"}"#.utf8))
-        #expect(old.name == "old" && old.triggers.isEmpty && !old.changesLook)
+        #expect(old.name == "old" && old.triggers == nil && !old.changesLook)
+    }
+
+    // MARK: What earlier versions wrote
+
+    /// Each machine keeps the rules it had, in their order; those that stood in both lists are
+    /// one rule again.
+    @Test func rulesOfProfilesBecomeOneList() throws {
+        func rule(_ n: String) -> Trigger { Trigger(name: n, pattern: n, markTab: true) }
+        var v = SettingsValues()
+        // As it was made: a copy of the default's, one rule taken out, two put in.
+        let prod = Profile(name: "prod", themeID: "light", triggers: [rule("new"), rule("a"), rule("c"), rule("last")])
+        let bare = Profile(name: "bare", triggers: []), unused = Profile(name: "unused", fontSize: 20, triggers: [rule("b"), rule("lonely")])
+        v.triggers = [rule("a"), rule("b"), rule("c")]
+        v.profiles = [prod, bare, unused]
+        v.hostSettings = ["web": HostSettings(profile: prod.id), "db": HostSettings(profile: prod.id), "quiet": HostSettings(color: .red, profile: bare.id), "nas": HostSettings()]
+        v.unify(themes: [:], examples: [])
+        let all = try #require(v.triggers)
+        func of(_ m: String) -> [String] { all.filter { $0.isFor(m) }.map(\.name) }
+        #expect(of("web") == ["new", "a", "c", "last"] && of("db") == of("web"))
+        #expect(of("nas") == ["a", "b", "c"] && of("one that comes later") == ["a", "b", "c"] && of(SettingsStore.localBookmarksKey) == ["a", "b", "c"])
+        #expect(of("quiet") == [])
+        #expect(all.count == 6 && Set(all.map(\.id)).count == 6)
+        #expect(all.first { $0.name == "lonely" }?.only == [])
+        // One that had only rules has nothing left in it.
+        #expect(v.profiles.map(\.name) == ["prod", "unused"] && v.profiles.allSatisfy { $0.triggers == nil })
+        #expect(v.hostSettings["quiet"]?.profile == nil && v.hostSettings["quiet"]?.color == .red && v.hostSettings["web"]?.profile == prod.id)
+        // Once is enough.
+        let once = v
+        v.unify(themes: [:], examples: [])
+        #expect(v == once)
+
+        // The usual case: every list is the same copy. One list for all, as if nothing had been.
+        var w = SettingsValues()
+        let same = Profile(name: "p", themeID: "x", triggers: Trigger.examples(names: ("1", "2", "3")))
+        w.profiles = [same]
+        w.hostSettings = ["web": HostSettings(profile: same.id)]
+        w.unify(themes: [:], examples: Trigger.examples(names: ("1", "2", "3")))
+        #expect(w.triggers?.count == 3 && w.triggers?.allSatisfy { $0.only == nil && $0.except == nil } == true)
+
+        // Nothing of before: nothing changes, also where no rule was ever set.
+        var n = SettingsValues()
+        n.profiles = [Profile(name: "x", themeID: "y")]
+        let was = n
+        n.unify(themes: [:], examples: [rule("e")])
+        #expect(n == was)
+    }
+
+    @Test func aLookOfItsOwnBecomesOneThatMachinesShare() {
+        var v = SettingsValues()
+        let big = Profile(name: "big", fontSize: 18), nord = Profile(name: "blue", themeID: "nord")
+        func host(_ theme: String?, _ font: String?, _ p: Profile? = nil) -> HostSettings { var s = HostSettings(profile: p?.id); (s.themeID, s.fontFamily) = (theme, font); return s }
+        v.profiles = [big, nord]
+        v.hostSettings = ["a": host("light", nil), "b": host("light", nil), "c": host(nil, "Menlo"), "d": host("light", nil, big), "e": host("nord", nil), "f": host(nil, nil, big)]
+        v.unify(themes: ["light": "Light"], examples: [])
+        func look(_ m: String) -> [String] { let p = v.profiles.first { $0.id == v.hostSettings[m]?.profile }; return [p?.name ?? "-", p?.themeID ?? "-", p?.fontFamily ?? "-", p?.fontSize.map { "\($0)" } ?? "-"] }
+        #expect(look("a") == ["Light", "light", "-", "-"] && v.hostSettings["a"]?.profile == v.hostSettings["b"]?.profile)
+        #expect(look("c") == ["Menlo", "-", "Menlo", "-"])
+        // With what the profile it had says besides.
+        #expect(look("d") == ["Light", "light", "-", "18.0"])
+        #expect(look("e") == ["blue", "nord", "-", "-"] && look("f") == ["big", "-", "-", "18.0"])
+        #expect(v.profiles.count == 5 && v.hostSettings.values.allSatisfy { $0.themeID == nil && $0.fontFamily == nil })
+    }
+
+    /// A machine that is called otherwise, and one that is deleted.
+    @Test func rulesFollowTheMachines() throws {
+        let suite = "carterm-test-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        defer { d.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(defaults: d)
+        store.saveHost(SavedHost(name: "web", hostName: "10.0.0.1"))
+        store.saveHost(SavedHost(name: "db", hostName: "10.0.0.2"))
+        store.triggers = [Trigger(pattern: "a", only: ["db", "web"]), Trigger(pattern: "b", except: ["web"]), Trigger(pattern: "c")]
+        store.saveHost(SavedHost(name: "a-web", hostName: "10.0.0.1"), replacing: "web")
+        #expect(store.triggers?.map(\.only) == [["a-web", "db"], nil, nil] && store.triggers?.map(\.except) == [nil, ["a-web"], nil])
+        store.removeHost(named: "a-web")
+        #expect(store.triggers?.map(\.only) == [["db"], nil, nil] && store.triggers?.map(\.except) == [nil, nil, nil])
+        store.removeHost(named: "db")
+        #expect(store.triggers?.map { $0.isFor("x") } == [false, true, true])
+        // As it is kept, and as an earlier version left it.
+        #expect(SettingsStore(defaults: d).triggers == store.triggers)
+        #expect(try JSONDecoder().decode(Trigger.self, from: Data(#"{"pattern":"x"}"#.utf8)).isFor("anything"))
     }
 }

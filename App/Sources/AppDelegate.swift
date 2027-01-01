@@ -968,4 +968,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         preferencesWindow?.showWindow(nil)
         preferencesWindow?.window?.makeKeyAndOrderFront(nil)
     }
+    func showSettings(_ page: SettingsPage) -> PreferencesWindowController? {
+        showPreferences(nil)
+        preferencesWindow?.select(page)
+        return preferencesWindow
+    }
 }

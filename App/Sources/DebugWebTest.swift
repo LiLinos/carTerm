@@ -137,7 +137,7 @@ extension DebugDesignTests {
             case "settings":
                 let p = settings ?? PreferencesWindowController()
                 settings = p
-                p.selectTab(f.count > 2 ? Int(f[2]) ?? 0 : p.tabTitles.firstIndex(of: L("网页访问")) ?? 0)
+                p.select(f.count > 2 ? SettingsPage(rawValue: f[2]) ?? .general : .web)
                 if let pw = p.window { pw.orderBack(nil); await pause(0.6); drawn(pw, f[1]) }
             case "cost":
                 let t = ContinuousClock.now

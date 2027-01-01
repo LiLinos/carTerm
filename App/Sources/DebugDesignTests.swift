@@ -1462,11 +1462,11 @@ enum DebugDesignTests {
             app.showPreferences(nil)
             if let prefs = app.preferencesForTests, let pw = prefs.window {
                 pw.orderBack(nil)
-                for i in prefs.tabTitles.indices {
-                    prefs.selectTab(i)
+                for i in SettingsPage.allCases {
+                    prefs.select(i)
                     await pause(0.35)
-                    log("settings \(prefs.tabTitles[i]): off by more than 1 pt: \(baselines(pw))")
-                    await picture(pw, "settings-\(i)")
+                    log("settings \(i.rawValue): off by more than 1 pt: \(baselines(pw))")
+                    await picture(pw, "settings-\(i.rawValue)")
                 }
                 pw.close()
             }

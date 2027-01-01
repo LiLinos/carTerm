@@ -284,7 +284,7 @@ extension SharedMachines {
         _ = v.read(hosts: r.hosts, home: home, known: known)
         let has = Set(v.savedHosts.map(\.name)).union(here.aliases)
         let lost = r.told.keys.filter { !has.contains($0) }
-        guard !lost.isEmpty else { return v }
+        guard !lost.isEmpty else { return v.following(r) }
         for n in lost {
             r.hosts[n] = here.hosts[r.renamed.first { $0.now == n }?.was ?? n]
             guard r.hosts[n] == nil else { continue }
@@ -294,6 +294,17 @@ extension SharedMachines {
         }
         v = values
         _ = v.read(hosts: r.hosts, home: home, known: known)
+        return v.following(r)
+    }
+}
+
+private extension SettingsValues {
+    /// The triggers go by the names as well (§17.2).
+    func following(_ r: SharedMachines.Result) -> SettingsValues {
+        var v = self
+        guard let was = triggers else { return v }
+        let names = Dictionary(r.renamed.map { ($0.was, $0.now) }) { a, _ in a }, gone = Set(r.gone)
+        v.triggers = was.map { t in var t = t; t.rename { $0.filter { !gone.contains($0) }.map { names[$0] ?? $0 } }; return t }
         return v
     }
 }

@@ -60,7 +60,7 @@ import TestSupport
         #expect(RemoteListeners.invocation(on: t, controlPath: "/x").arguments.last == "listeners")
         var v = SettingsValues(), back = SettingsValues()
         v.savedHosts = [h]
-        #expect(back.read(hosts: v.hostsObject(home: "/Users/me"), home: "/Users/me", known: .init(themes: [], shortcuts: [])) == [])
+        #expect(back.read(hosts: v.hostsObject(home: "/Users/me"), home: "/Users/me", known: .init(themes: [:], shortcuts: [])) == [])
         #expect(back.savedHosts == [h])
     }
 

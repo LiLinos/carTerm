@@ -34,8 +34,7 @@ public enum TriggerColor: String, Codable, CaseIterable, Sendable {
 }
 
 /// A rule on terminal output (technical-design.md §17): when a line matches `pattern`, the
-/// actions that are set happen. Triggers belong to a profile, as in iTerm2; until carTerm has
-/// profiles there is one list, for every terminal.
+/// actions that are set happen. There is one list, and each rule says which machines it is for.
 public struct Trigger: Codable, Equatable, Identifiable, Sendable {
     public enum Notify: String, Codable, Sendable {
         /// Only when the tab is not what the user is looking at.
@@ -57,17 +56,21 @@ public struct Trigger: Codable, Equatable, Identifiable, Sendable {
     public var notify: Notify?
     public var markTab: Bool
     public var bell: Bool
+    /// The machines it is for, or all but these, by the names their settings go by, in order;
+    /// neither: all of them.
+    public var only: [String]?
+    public var except: [String]?
 
     public init(id: UUID = UUID(), name: String = "", pattern: String = "", ignoreCase: Bool = false, instant: Bool = false,
                 enabled: Bool = true, foreground: TriggerColor? = nil, background: TriggerColor? = nil, notify: Notify? = nil,
-                markTab: Bool = false, bell: Bool = false) {
+                markTab: Bool = false, bell: Bool = false, only: [String]? = nil, except: [String]? = nil) {
         self.id = id; self.name = name; self.pattern = pattern; self.ignoreCase = ignoreCase; self.instant = instant
         self.enabled = enabled; self.foreground = foreground; self.background = background; self.notify = notify
-        self.markTab = markTab; self.bell = bell
+        self.markTab = markTab; self.bell = bell; self.only = only; self.except = except
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, pattern, ignoreCase, instant, enabled, foreground, background, notify, markTab, bell
+        case id, name, pattern, ignoreCase, instant, enabled, foreground, background, notify, markTab, bell, only, except
     }
 
     /// Missing fields take their defaults: a list saved by an older version still loads.
@@ -84,10 +87,34 @@ public struct Trigger: Codable, Equatable, Identifiable, Sendable {
         notify = try? c.decodeIfPresent(Notify.self, forKey: .notify)
         markTab = try c.decodeIfPresent(Bool.self, forKey: .markTab) ?? false
         bell = try c.decodeIfPresent(Bool.self, forKey: .bell) ?? false
+        only = try? c.decodeIfPresent([String].self, forKey: .only)
+        except = try? c.decodeIfPresent([String].self, forKey: .except)
     }
 
-    /// Most rules a list holds.
-    public static let limit = 50
+    /// Most rules that can be added.
+    public static let limit = 200
+
+    public func isFor(_ machine: String) -> Bool { only?.contains(machine) ?? !(except?.contains(machine) ?? false) }
+    /// The machines named in it are these from now on.
+    mutating func rename(_ change: ([String]) -> [String]) {
+        only = only.map { change($0).sorted() }
+        except = except.map(change).flatMap { $0.isEmpty ? nil : $0.sorted() }
+    }
+    /// No longer for these.
+    fileprivate mutating func leave(_ machines: Set<String>) {
+        guard !machines.isEmpty else { return }
+        if let o = only { only = o.filter { !machines.contains($0) } } else { except = machines.union(except ?? []).sorted() }
+    }
+    /// For these as well.
+    fileprivate mutating func take(_ machines: Set<String>) {
+        if let o = only { only = machines.union(o).sorted() } else { rename { $0.filter { !machines.contains($0) } } }
+    }
+    /// The same rule, whichever machines it is for.
+    fileprivate func says(_ t: Trigger) -> Bool {
+        var t = t
+        (t.id, t.only, t.except) = (id, only, except)
+        return t == self
+    }
 
     /// Colours the matched text.
     public var highlights: Bool { foreground != nil || background != nil }
@@ -314,23 +341,24 @@ public final class TriggerRunner: @unchecked Sendable {
     public func drain() { queue.sync {} }
 }
 
-/// A set of terminal looks and triggers that hosts are assigned to (technical-design.md §18).
-/// The default profile is not one of these: its look is the app's appearance settings and its
-/// triggers are the store's own list.
+/// A look for some of the machines (technical-design.md §18). That of all the others is in the
+/// preferences.
 public struct Profile: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
-    /// Each nil: as the default profile has it.
+    /// Each nil: as the preferences have it.
     public var themeID: String?
     public var fontFamily: String?
     public var fontSize: Double?
-    public var triggers: [Trigger]
+    /// Only in what an earlier version wrote: there the rules belonged to a profile, and a host
+    /// with one went by those alone. `SettingsValues.unify` puts them into the one list.
+    public var triggers: [Trigger]?
 
-    /// Most profiles kept.
+    /// Most that can be added.
     public static let limit = 20
 
     public init(id: UUID = UUID(), name: String, themeID: String? = nil, fontFamily: String? = nil, fontSize: Double? = nil,
-                triggers: [Trigger] = []) {
+                triggers: [Trigger]? = nil) {
         self.id = id; self.name = name; self.themeID = themeID; self.fontFamily = fontFamily; self.fontSize = fontSize
         self.triggers = triggers
     }
@@ -344,9 +372,58 @@ public struct Profile: Codable, Equatable, Identifiable, Sendable {
         themeID = try c.decodeIfPresent(String.self, forKey: .themeID)
         fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily)
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize)
-        triggers = try c.decodeIfPresent([Trigger].self, forKey: .triggers) ?? []
+        triggers = try c.decodeIfPresent([Trigger].self, forKey: .triggers)
     }
 
-    /// Changes how a terminal looks (otherwise only its triggers differ from the default's).
+    /// Changes how a terminal looks.
     public var changesLook: Bool { themeID != nil || fontFamily != nil || fontSize != nil }
+}
+
+extension SettingsValues {
+    /// Brings what earlier versions wrote into the form of today; nothing else is changed.
+    /// Each machine keeps the rules it had, in their order, and its look.
+    ///
+    /// Before, a machine with a profile went by the rules of that one, all others by the
+    /// list of the default one; and a machine could have a theme and a font of its own besides.
+    /// `examples`: the rules shown while none were ever set.
+    public mutating func unify(themes: [String: String], examples: [Trigger]) {
+        let old = profiles.filter { $0.triggers != nil }
+        if !old.isEmpty {
+            let machines = { [hostSettings] (p: Profile) in Set(hostSettings.filter { $0.value.profile == p.id }.keys) }
+            var all = triggers ?? examples
+            let others = old.reduce(into: Set()) { $0.formUnion(machines($1)) }
+            for i in all.indices { all[i].leave(others) }
+            for p in old {
+                // A rule that stands in both lists becomes one again; the others go to where
+                // they stood among those.
+                var at = 0
+                for var t in p.triggers ?? [] {
+                    if let i = all[at...].firstIndex(where: { $0.says(t) }) {
+                        all[i].take(machines(p))
+                        at = i + 1
+                    } else {
+                        (t.only, t.except) = (machines(p).sorted(), nil)
+                        all.insert(t, at: at)
+                        at += 1
+                    }
+                }
+            }
+            triggers = all
+        }
+        for (name, s) in hostSettings.sorted(by: { $0.key < $1.key }) where s.themeID != nil || s.fontFamily != nil {
+            let had = profiles.first { $0.id == s.profile }
+            let look = Profile(name: [s.themeID.map { themes[$0] ?? $0 }, s.themeID == nil ? s.fontFamily : nil].compactMap { $0 }.joined(),
+                               themeID: s.themeID ?? had?.themeID, fontFamily: s.fontFamily ?? had?.fontFamily, fontSize: had?.fontSize)
+            let same = profiles.first { ($0.themeID, $0.fontFamily, $0.fontSize) == (look.themeID, look.fontFamily, look.fontSize) }
+            if same == nil { profiles.append(look) }
+            var s = s
+            (s.profile, s.themeID, s.fontFamily) = ((same ?? look).id, nil, nil)
+            hostSettings[name] = s
+        }
+        // With its rules in the list, one that changes no look has nothing left in it.
+        let empty = Set(old.filter { !$0.changesLook }.map(\.id))
+        profiles.removeAll { empty.contains($0.id) }
+        for i in profiles.indices { profiles[i].triggers = nil }
+        for (name, s) in hostSettings where s.profile.map(empty.contains) == true { hostSettings[name]?.profile = nil }
+    }
 }

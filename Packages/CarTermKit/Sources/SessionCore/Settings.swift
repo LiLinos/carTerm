@@ -169,7 +169,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
     /// Other addresses the same machine answers at, tried when connecting (§5.12), as typed:
     /// `192.168.1.20`, `nas.example.com:2222`, `[fd00::5]:22`.
     public var alternates: [String] = []
-    /// The look of its terminals where it is not that of the profile (§23.11).
+    /// Only in what an earlier version wrote: a look of its own, now a profile (`SettingsValues.unify`).
     public var themeID: String?
     public var fontFamily: String?
     /// "断线后程序继续运行" (§23.14): a small program of carTerm's on the machine itself holds its
@@ -276,11 +276,11 @@ public final class SettingsStore: @unchecked Sendable {
         }
     }
 
-    /// Profiles other than the default one (§18).
+    /// The looks for some of the machines (§18).
     public var profiles: [Profile] {
         get { decode([Profile].self, "profiles.v1") ?? [] }
         set {
-            if newValue.isEmpty { remove("profiles.v1") } else { encode(Array(newValue.prefix(Profile.limit)), "profiles.v1") }
+            if newValue.isEmpty { remove("profiles.v1") } else { encode(newValue, "profiles.v1") }
         }
     }
 
@@ -309,11 +309,11 @@ public final class SettingsStore: @unchecked Sendable {
         for alias in hosts(usingProfile: id) { setProfile(nil, forHost: alias) }
     }
 
-    /// The default profile's triggers (§17). Nil: never set (the app then starts the list
+    /// The triggers (§17). Nil: never set (the app then starts the list
     /// with its examples).
     public var triggers: [Trigger]? {
         get { decode([Trigger].self, "triggers.v1") }
-        set { if let newValue { encode(Array(newValue.prefix(Trigger.limit)), "triggers.v1") } else { remove("triggers.v1") } }
+        set { if let newValue { encode(newValue, "triggers.v1") } else { remove("triggers.v1") } }
     }
 
     /// Windows and tabs at the last quit (§13 恢复窗口和标签); nil: none saved.
@@ -457,6 +457,7 @@ public final class SettingsStore: @unchecked Sendable {
         if let oldName, oldName != host.name { list = list.map { $0.renamingJump(from: oldName, to: host.name) } }
         encode(list, Self.savedHostsKey)
         if let oldName, oldName != host.name {
+            renameInTriggers { $0.map { $0 == oldName ? host.name : $0 } }
             var settings = allHostSettings
             if let s = settings.removeValue(forKey: oldName) { settings[host.name] = s; encode(settings, Self.hostsKey) }
             var marks = allBookmarks
@@ -473,6 +474,7 @@ public final class SettingsStore: @unchecked Sendable {
     /// Removes the saved host and everything stored under its name.
     public func removeHost(named name: String) {
         encode(savedHosts.filter { $0.name != name }, Self.savedHostsKey)
+        renameInTriggers { $0.filter { $0 != name } }
         var settings = allHostSettings
         if settings.removeValue(forKey: name) != nil { encode(settings, Self.hostsKey) }
         var marks = allBookmarks
@@ -481,6 +483,23 @@ public final class SettingsStore: @unchecked Sendable {
         if recent.contains(where: { $0.host == name }) { saveRecent(recent.filter { $0.host != name }) }
         NotificationCenter.default.post(name: Self.hostSettingsDidChange, object: name)
         NotificationCenter.default.post(name: Self.savedHostsDidChange, object: nil)
+    }
+
+    private func renameInTriggers(_ change: ([String]) -> [String]) {
+        guard let was = triggers else { return }
+        let now = was.map { t in var t = t; t.rename(change); return t }
+        if now != was { triggers = now }
+    }
+
+    /// At launch: what earlier versions wrote, in the form of today.
+    public func unify(themes: [String: String], examples: [Trigger]) {
+        let was = SettingsValues(self)
+        var now = was
+        now.unify(themes: themes, examples: examples)
+        guard now != was else { return }
+        if now.triggers != was.triggers { triggers = now.triggers }
+        if now.profiles != was.profiles { profiles = now.profiles }
+        replaceHosts(now)
     }
 
     var allHostSettings: [String: HostSettings] {

@@ -472,18 +472,18 @@ extension DebugDesignTests {
         }
         await set { $0.openedSchemes = [] }
         let pw = PreferencesWindowController()
-        func page(_ i: Int, _ name: String) async {
-            pw.selectTab(i)
+        func page(_ i: SettingsPage, _ name: String) async {
+            pw.select(i)
             guard let win = pw.window else { return }
             win.setFrameOrigin(w.frame.origin)
             win.order(.above, relativeTo: w.windowNumber); await pause(0.5)
             log("\(name): \(win.title) \(Int(win.frame.width))x\(Int(win.frame.height))")
             await picture(win, name)
         }
-        await page(1, "settings-looks"); await page(3, "settings-terminal")
+        await page(.look, "settings-looks"); await page(.terminal, "settings-terminal")
         await set { $0.openedSchemes = ["vscode", "zed"] }
         pw.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
-        await page(3, "settings-links")
+        await page(.terminal, "settings-links")
         pw.window?.orderOut(nil)
     }
 
@@ -523,8 +523,8 @@ extension DebugDesignTests {
         app.showGuide(nil); app.showReleases(nil); app.reportProblem(nil)
         log("they lead to \(Links.openedForTests.map(\.absoluteString))")
         app.showShortcuts(nil); await pause(0.4)
-        log("shortcuts: \(app.preferences?.window?.title ?? "-") page \(app.preferences?.pageForTests ?? "-")")
-        app.preferences?.selectTab(0); await pause(0.5)
+        log("shortcuts: \(app.preferences?.window?.title ?? "-") page \(app.preferences?.pageForTests.rawValue ?? "-")")
+        app.preferences?.select(.general); await pause(0.5)
         if let p = app.preferences?.window { p.setFrameOrigin(w.frame.origin); p.order(.above, relativeTo: w.windowNumber); await pause(0.3); await picture(p, "settings-general"); p.orderOut(nil) }
     }
 

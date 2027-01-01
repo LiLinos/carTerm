@@ -19,9 +19,12 @@ public struct SettingsValues: Equatable, Sendable {
 
     /// What only the app knows: the names a file may use.
     public struct Known: Sendable {
-        public var themes: Set<String>
+        /// By their ids, what they are called.
+        public var themes: [String: String]
         public var shortcuts: Set<String>
-        public init(themes: Set<String>, shortcuts: Set<String>) { self.themes = themes; self.shortcuts = shortcuts }
+        /// The triggers shown while none were ever set.
+        public var examples: [Trigger]
+        public init(themes: [String: String], shortcuts: Set<String>, examples: [Trigger] = []) { self.themes = themes; self.shortcuts = shortcuts; self.examples = examples }
     }
 
     // MARK: Names
@@ -97,7 +100,7 @@ public struct SettingsValues: Equatable, Sendable {
             let names = profileNames
             out["profiles"] = .array(profiles.map { p in
                 .object(.init([("name", .string(names[p.id] ?? p.name)), ("theme", p.themeID.map(JSON.string)), ("font", p.fontFamily.map(JSON.string)),
-                               ("fontSize", p.fontSize.map(JSON.number)), ("triggers", p.triggers.isEmpty ? nil : .array(p.triggers.map(Self.json)))]))
+                               ("fontSize", p.fontSize.map(JSON.number)), ("triggers", p.triggers.map { .array($0.map(Self.json)) })]))
             })
         }
         if !quickCommands.isEmpty {
@@ -122,7 +125,10 @@ public struct SettingsValues: Equatable, Sendable {
     private static func json(_ t: Trigger) -> JSON {
         guard case .object(let o)? = try? JSON(encoding: t), case .object(let usual)? = try? JSON(encoding: Trigger()) else { return .null }
         var out = JSON.Object([("name", t.name.isEmpty ? nil : .string(t.name)), ("pattern", .string(t.pattern))])
-        for k in o.keys where k != "id" && k != "name" && k != "pattern" && o[k] != usual[k] { out[k] = o[k] }
+        for k in o.keys where !["id", "name", "pattern", "only", "except"].contains(k) && o[k] != usual[k] { out[k] = o[k] }
+        for (k, machines) in [("only", t.only), ("except", t.except)] {
+            out[k] = machines.map { .array($0.map { .string($0 == SettingsStore.localBookmarksKey ? thisMac : $0) }) }
+        }
         return .object(out)
     }
 
@@ -183,7 +189,7 @@ public struct SettingsValues: Equatable, Sendable {
             if case .number(let n) = v, name == "previewMaxMB" { v = .number(min(10_000, max(1, n))) }
             if case .number(let n) = v, name == "historyMB" { v = .number(min(Double(AppPreferences.historyRange.upperBound), max(Double(AppPreferences.historyRange.lowerBound), n.rounded()))) }
             if case .string(let s) = v {
-                if let words = Self.choices[name] ?? (name == "theme" ? known.themes : nil), !words.contains(s) { f.wrong(name, v); continue }
+                if let words = Self.choices[name] ?? (name == "theme" ? Set(known.themes.keys) : nil), !words.contains(s) { f.wrong(name, v); continue }
                 if name == "downloadDirectory" { v = .string(Self.full(s, home: home)) }
             }
             if v == .null || (try? JSON.object(.init([(k, v)])).decode(AppPreferences.self)) == nil { f.wrong(name, v) } else { p[k] = v }
@@ -220,16 +226,17 @@ public struct SettingsValues: Equatable, Sendable {
         triggers = had ? list : nil
 
         var olds = profiles
-        profiles = Array(f.list("profiles") { r -> Profile? in
+        profiles = f.list("profiles") { r -> Profile? in
             guard let name = r.string("name"), !name.isEmpty else { return r.missing("name") }
             let old = olds.firstIndex { $0.name == name }.map { olds.remove(at: $0) }
             var p = Profile(id: old?.id ?? UUID(), name: name)
-            if let t = r.string("theme") { if known.themes.contains(t) { p.themeID = t } else { r.wrong("theme", .string(t)) } }
+            if let t = r.string("theme") { if known.themes[t] != nil { p.themeID = t } else { r.wrong("theme", .string(t)) } }
             p.fontFamily = r.string("font")
             p.fontSize = r.number("fontSize").map { min(72, max(6, $0)) }
-            p.triggers = Self.triggers(&r, like: old?.triggers ?? [])
+            // As earlier versions had it: `unify`.
+            if r.left["triggers"] != nil { p.triggers = Self.triggers(&r, like: old?.triggers ?? []) }
             return p
-        }.prefix(Profile.limit))
+        }
 
         var commands = quickCommands
         quickCommands = f.list("quickCommands") { r in
@@ -245,14 +252,17 @@ public struct SettingsValues: Equatable, Sendable {
 
     private static func triggers(_ f: inout Fields, like present: [Trigger]) -> [Trigger] {
         var olds = present
-        return Array(f.list("triggers") { r -> Trigger? in
+        return f.list("triggers") { r -> Trigger? in
             guard let pattern = r.string("pattern") else { return r.missing("pattern") }
             var t = Trigger(name: r.string("name") ?? "", pattern: pattern, ignoreCase: r.bool("ignoreCase") ?? false, instant: r.bool("instant") ?? false,
                             enabled: r.bool("enabled") ?? true, foreground: r.word("foreground"), background: r.word("background"),
                             notify: r.word("notify"), markTab: r.bool("markTab") ?? false, bell: r.bool("bell") ?? false)
+            func machines(_ k: String) -> [String]? { r.left[k] == nil ? nil : r.strings(k).map { $0 == Self.thisMac ? SettingsStore.localBookmarksKey : $0 }.sorted() }
+            t.only = machines("only")
+            t.except = machines("except").flatMap { $0.isEmpty ? nil : $0 }
             if let i = olds.firstIndex(where: { $0.name == t.name && $0.pattern == t.pattern }) { t.id = olds.remove(at: i).id }
             return t
-        }.prefix(Trigger.limit))
+        }
     }
 
     /// Takes over what hosts.json says, all of it: a host it lacks is gone. After the
@@ -277,10 +287,10 @@ public struct SettingsValues: Equatable, Sendable {
             }
             var s = HostSettings(remoteCommand: f.string("remoteCommand"), color: f.word("color"), tmuxSession: f.string("tmuxSession"))
             if let lang = f.string("remoteLang") { s.remoteLang = lang.isEmpty ? nil : lang }
-            if let p = f.string("profile") { s.profile = profiles[p]; if s.profile == nil { f.problems.append(Fields.place(name) + L("没有叫“\(p)”的配置方案")) } }
+            if let p = f.string("profile") { s.profile = profiles[p]; if s.profile == nil { f.problems.append(Fields.place(name) + L("没有叫“\(p)”的外观")) } }
             s.alternates = f.strings("alternates")
             s.keepsPrograms = f.bool("keepsPrograms") ?? false
-            if let t = f.string("theme") { if known.themes.contains(t) { s.themeID = t } else { f.wrong("theme", .string(t)) } }
+            if let t = f.string("theme") { if known.themes[t] != nil { s.themeID = t } else { f.wrong("theme", .string(t)) } }
             s.fontFamily = f.string("font")
             s.forwards = f.items("forwards").compactMap { v in
                 var text: String?, auto = false
@@ -519,6 +529,7 @@ public struct SettingsSync: Sendable {
             if merged != m { r.values = v }
             base[f] = merged
         }
+        r.values.unify(themes: known.themes, examples: known.examples)
         return r
     }
 

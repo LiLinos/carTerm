@@ -105,6 +105,7 @@ final class RemoteFilesViewController: NSViewController {
     private var buttons: [NSButton] = []
     private var paletteObserver: NSObjectProtocol?
     private var changeObserver: NSObjectProtocol?
+    private var switchObservers: [NSObjectProtocol] = []
     private var followButton: NSButton!
     /// Follow the active terminal's directory (technical-design.md §7.5).
     private(set) var followTerminal = UserDefaults.standard.object(forKey: "followTerminal") as? Bool ?? true
@@ -116,7 +117,17 @@ final class RemoteFilesViewController: NSViewController {
     /// Rows being dragged inside the panel (for drag-to-move).
     private var draggedNodes: [RemoteNode] = []
     /// Show names starting with "." (global, default on; §6.4).
-    private(set) var showHidden = UserDefaults.standard.object(forKey: "filesShowHidden") as? Bool ?? true
+    private(set) var showHidden = showsHidden
+    /// As every window has it, and the settings (§16.1).
+    static var showsHidden: Bool {
+        get { UserDefaults.standard.object(forKey: "filesShowHidden") as? Bool ?? true }
+        set {
+            guard newValue != showsHidden else { return }
+            UserDefaults.standard.set(newValue, forKey: "filesShowHidden")
+            NotificationCenter.default.post(name: hiddenDidChange, object: nil)
+        }
+    }
+    static let hiddenDidChange = Notification.Name("CarTermHiddenFilesDidChange")
     private var hiddenButton: NSButton!
     private var zoomButton: NSButton!
     private(set) var header: PanelHeader!
@@ -366,6 +377,10 @@ final class RemoteFilesViewController: NSViewController {
         paletteObserver = NotificationCenter.default.addObserver(forName: Palette.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyPalette() }
         }
+        switchObservers = [
+            NotificationCenter.default.addObserver(forName: Self.hiddenDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.hiddenChanged() } },
+            NotificationCenter.default.addObserver(forName: GitWatcher.remotesDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.git.remotesChanged() } },
+        ]
         changeObserver = NotificationCenter.default.addObserver(forName: RemoteFileChange.notification, object: nil, queue: .main) { [weak self] n in
             guard let host = n.userInfo?["host"] as? String, let path = n.userInfo?["path"] as? String else { return }
             MainActor.assumeIsolated { self?.remoteFileChanged(host: host, path: path) }
@@ -927,9 +942,10 @@ final class RemoteFilesViewController: NSViewController {
 
     /// Shows or hides dot files; re-lists the current level and every expanded folder in
     /// place, so the tree keeps its shape.
-    @objc func toggleHiddenFiles(_ sender: Any?) {
-        showHidden.toggle()
-        UserDefaults.standard.set(showHidden, forKey: "filesShowHidden")
+    @objc func toggleHiddenFiles(_ sender: Any?) { Self.showsHidden = !showHidden }
+    private func hiddenChanged() {
+        guard showHidden != Self.showsHidden else { return }
+        showHidden = Self.showsHidden
         applyPalette()
         guard let d = currentDir else { return }
         reload(dir: d)

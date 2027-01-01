@@ -1,5 +1,6 @@
 import AppKit
 import SessionCore
+import SSHControl
 
 /// What triggers did lately (technical-design.md §17.4 最近触发): for seeing whether a rule
 /// works. In memory only.
@@ -28,8 +29,7 @@ final class TriggerLog {
     /// A rule took too long: `highlight` when it was the colouring (off everywhere), otherwise
     /// its actions in one terminal.
     func slow(_ id: UUID, highlight: Bool) {
-        let every = AppContext.shared.triggers + AppContext.shared.settings.profiles.flatMap(\.triggers)
-        let name = every.first { $0.id == id }.map { $0.name.isEmpty ? $0.pattern : $0.name } ?? "?"
+        let name = AppContext.shared.triggers.first { $0.id == id }.map { $0.name.isEmpty ? $0.pattern : $0.name } ?? "?"
         let note = highlight ? L("“\(name)”的高亮匹配太慢，已停用，改过规则后恢复。") : L("“\(name)”匹配太慢，已在一个终端里停用。")
         if !notes.contains(note) { notes.append(note) }
         NotificationCenter.default.post(name: Self.didChange, object: nil)
@@ -53,7 +53,7 @@ final class TriggerLog {
     }
 }
 
-/// 设置 ▸ 终端 ▸ 触发器…: the rules, the form for the selected one, and what fired lately
+/// 设置 ▸ 终端 ▸ 触发器: the rules, the form for the selected one, and what fired lately
 /// (technical-design.md §17.4).
 @MainActor
 final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
@@ -76,25 +76,24 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private let notifyWhen = NSPopUpButton()
     private let markTab = NSButton(checkboxWithTitle: L("标记标签页"), target: nil, action: nil)
     private let bell = NSButton(checkboxWithTitle: L("响铃"), target: nil, action: nil)
+    /// Which machines it is for: all, only some, all but some; and those.
+    private let scope = NSPopUpButton(), machines = NSButton(title: "", target: nil, action: nil)
     private let log = NSTextView()
     private var form: [NSControl] = []
     private var logObserver: NSObjectProtocol?
 
-    /// `profile`: whose rules (nil: the default profile's).
-    static func present(in window: NSWindow, profile: UUID? = nil) {
-        let e = TriggersEditor(profile: profile)
+    static func present(in window: NSWindow, done: @escaping () -> Void = {}) {
+        let e = TriggersEditor()
         current = e
         window.beginSheet(e.sheet) { _ in
             if let o = current?.logObserver { NotificationCenter.default.removeObserver(o) }
             current = nil
+            done()
         }
     }
 
-    private let profile: UUID?
-
-    private init(profile: UUID?) {
-        self.profile = profile
-        rules = profile.flatMap { id in AppContext.shared.settings.profiles.first { $0.id == id }?.triggers } ?? AppContext.shared.triggers
+    private override init() {
+        rules = AppContext.shared.triggers
         sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         super.init()
         build()
@@ -111,7 +110,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
     ]
 
     private func build() {
-        for (id, title, width) in [("on", L("启用"), 44.0), ("name", L("名称"), 190.0), ("pattern", L("正则"), 240.0), ("does", L("动作"), 130.0)] {
+        for (id, title, width) in [("on", L("启用"), 44.0), ("name", L("名称"), 170.0), ("pattern", L("正则"), 180.0), ("does", L("动作"), 90.0), ("for", L("用于"), 120.0)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = width
@@ -145,6 +144,13 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
             }
         }
         notifyWhen.addItems(withTitles: [L("标签页不在眼前时"), L("总是")])
+        scope.addItems(withTitles: [L("所有机器"), L("只用于"), L("除了")])
+        scope.target = self
+        scope.action = #selector(scopeChosen)
+        machines.target = self
+        machines.action = #selector(chooseMachines)
+        machines.lineBreakMode = .byTruncatingTail
+        machines.widthAnchor.constraint(lessThanOrEqualToConstant: 380).isActive = true
         name.placeholderString = L("给自己看的名字")
         pattern.placeholderString = L("例如 \\b(error|failed)\\b")
         pattern.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
@@ -153,7 +159,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         for f in [name, pattern, sample] { f.delegate = self }
         problem.textColor = .systemRed
         for l in [problem, sampleResult] { l.font = .systemFont(ofSize: 11); l.lineBreakMode = .byTruncatingTail }
-        form = [name, pattern, sample, ignoreCase, instant, foreground, background, notify, notifyWhen, markTab, bell]
+        form = [name, pattern, sample, ignoreCase, instant, foreground, background, notify, notifyWhen, markTab, bell, scope]
         for c in [ignoreCase, instant, foreground, background, notify, notifyWhen, markTab, bell] as [NSControl] {
             c.target = self
             c.action = #selector(formChanged)
@@ -180,6 +186,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
             [label(L("高亮：")), row([NSTextField(labelWithString: L("文字")), foreground, NSTextField(labelWithString: L("背景")), background])],
             [label(L("通知：")), row([notify, notifyWhen])],
             [label(L("其他：")), row([markTab, bell])],
+            [label(L("用于：")), row([scope, machines])],
         ])
         grid.rowSpacing = 6
         grid.columnSpacing = 8
@@ -249,6 +256,10 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if t.bell { parts.append(L("响铃")) }
         return parts.isEmpty ? "—" : parts.joined(separator: " ")    // l10n: ignore
     }
+    private static func places(_ t: Trigger) -> String {
+        if let o = t.only { return o.isEmpty ? "—" : MachineChecks.names(o) }    // l10n: ignore
+        return t.except.map { L("除了 \(MachineChecks.names($0))") } ?? L("所有机器")
+    }
 
     /// The form shows the selected rule (or is switched off with none).
     private func show() {
@@ -268,7 +279,50 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         notifyWhen.selectItem(at: t?.notify == .always ? 1 : 0)
         markTab.state = t?.markTab == true ? .on : .off
         bell.state = t?.bell == true ? .on : .off
+        scope.selectItem(at: t?.only != nil ? 1 : t?.except != nil ? 2 : 0)
+        showMachines()
         check()
+    }
+
+    // MARK: 用于
+
+    private func showMachines() {
+        let t = selected.map { rules[$0] }, its = t?.only ?? t?.except
+        machines.isHidden = its == nil
+        machines.title = its?.isEmpty == false ? MachineChecks.names(its!) : L("选择机器…")
+        machines.toolTip = its?.isEmpty == false ? machines.title : nil
+    }
+    @objc private func scopeChosen() {
+        guard let i = selected else { return }
+        let its = rules[i].only ?? rules[i].except ?? []
+        set(scope.indexOfSelectedItem, its, of: i)
+        if scope.indexOfSelectedItem > 0, its.isEmpty {
+            sheet.contentView?.layoutSubtreeIfNeeded()
+            chooseMachines()
+        }
+    }
+    /// 1: for these only, 2: for all but these, 0: for all.
+    private func set(_ kind: Int, _ its: [String], of i: Int) {
+        rules[i].only = kind == 1 ? its.sorted() : nil
+        rules[i].except = kind == 2 ? its.sorted() : nil
+        save()
+        table.reloadData(forRowIndexes: [i], columnIndexes: IndexSet(0..<table.numberOfColumns))
+        showMachines()
+    }
+    @objc private func chooseMachines() {
+        guard let i = selected else { return }
+        let list = MachineChecks(checked: Set(rules[i].only ?? rules[i].except ?? [])), c = NSViewController(), p = NSPopover()
+        list.onChange = { [weak self, weak list] in
+            guard let self, let list, rules.indices.contains(i) else { return }
+            set(scope.indexOfSelectedItem, Array(list.checked), of: i)
+        }
+        c.view = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 230))
+        list.frame = c.view.bounds.insetBy(dx: 12, dy: 12)
+        list.autoresizingMask = [.width, .height]
+        c.view.addSubview(list)
+        p.behavior = .transient
+        p.contentViewController = c
+        p.show(relativeTo: machines.bounds, of: machines, preferredEdge: .maxY)
     }
 
     /// The pattern's problem, and whether the sample line matches.
@@ -318,12 +372,9 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
         if (obj.object as? NSTextField) === sample { check() } else { formChanged() }
     }
 
+    /// "除了" nobody is for all.
     private func save() {
-        guard let profile else { AppContext.shared.updateTriggers(rules); return }
-        var all = AppContext.shared.settings.profiles
-        guard let i = all.firstIndex(where: { $0.id == profile }) else { return }
-        all[i].triggers = rules
-        AppContext.shared.updateProfiles(all)
+        AppContext.shared.updateTriggers(rules.map { var t = $0; if t.except?.isEmpty == true { t.except = nil }; return t })
     }
 
     private func refreshLog() { log.string = TriggerLog.shared.text() }
@@ -380,6 +431,9 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
             l.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
             if t.patternProblem != nil { l.textColor = .systemRed }
             content = l
+        case "for":
+            content = NSTextField(labelWithString: Self.places(t))
+            content.toolTip = Self.places(t)
         default:
             content = NSTextField(labelWithString: Self.summary(t))
         }
@@ -409,5 +463,7 @@ final class TriggersEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate
     func removeForTests() { removeRule() }
     func closeForTests() { close() }
     var logForTests: String { log.string }
+    func setScopeForTests(_ kind: Int, _ its: [String]) { if let i = selected { scope.selectItem(at: kind); set(kind, its, of: i) } }
+    var placesForTests: [String] { rules.map(Self.places) }
     #endif
 }

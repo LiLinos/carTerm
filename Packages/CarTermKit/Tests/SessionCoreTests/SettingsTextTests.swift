@@ -5,7 +5,7 @@ import TestSupport
 @testable import SessionCore
 
 @Suite struct SettingsTextTests {
-    let known = SettingsValues.Known(themes: ["carterm", "carterm-dark", "carterm-light"],
+    let known = SettingsValues.Known(themes: ["carterm": "carTerm", "carterm-dark": "carTerm Dark", "carterm-light": "carTerm Light"],
                                      shortcuts: ["menu.newTab:", "menu.close:#2", "terminal.clear_screen"])
     let home = "/Users/me"
 
@@ -25,16 +25,17 @@ import TestSupport
         v.preferences.openRules = [OpenRule(suffix: "md", action: .app("/Applications/Typora.app"), syncBack: true), OpenRule(suffix: "log", action: .editor),
                                    OpenRule(suffix: "png", action: .defaultApp)]
         v.shortcuts.overrides = ["menu.newTab:": KeyCombo("t", command: true, control: true), "menu.close:#2": .unset, "terminal.clear_screen": KeyCombo("+", command: true)]
-        let prod = Profile(name: "生产", themeID: "carterm-light", fontSize: 15, triggers: [Trigger(name: "错误", pattern: #"\berror\b"#, foreground: .red, notify: .whenAway)])
+        let prod = Profile(name: "生产", themeID: "carterm-light", fontSize: 15)
         v.profiles = [prod, Profile(name: "空")]
-        v.triggers = [Trigger(name: "", pattern: "Password:", instant: true, enabled: false, bell: true)]
+        v.triggers = [Trigger(name: "", pattern: "Password:", instant: true, enabled: false, bell: true),
+                      Trigger(name: "错误", pattern: #"\berror\b"#, foreground: .red, notify: .whenAway, only: [SettingsStore.localBookmarksKey, "web-01"]),
+                      Trigger(pattern: "warn", markTab: true, except: ["docker:db", "gate"])]
         v.quickCommands = [QuickCommand(name: "磁盘", command: "df -h"), QuickCommand(name: "日志", command: "tail -f \"$F\"\nls", pressReturn: false)]
         v.savedHosts = [SavedHost(name: "web-01", hostName: "10.0.1.31", user: "deploy", port: 2222, identityFile: "/Users/me/.ssh/id_work", proxyJump: "gate",
                                   proxy: SSHProxy(.socks5, "127.0.0.1:7890")), SavedHost(name: "gate", hostName: "gate.example.com")]
         var s = HostSettings(remoteCommand: "zsh -l", remoteLang: nil, color: .red, forwards: [SavedForward(.local(5432, 5432), autoStart: true),
                              SavedForward(PortForward(kind: .dynamic, listenPort: 1080)), SavedForward(PortForward(kind: .remote, listenPort: 9000, host: "fd00::5", hostPort: 80))], profile: prod.id)
         s.alternates = ["192.168.1.20", "nas.example.com:2222"]
-        (s.themeID, s.fontFamily) = ("carterm-light", "Menlo")
         v.hostSettings = ["web-01": s, "alias": HostSettings(tmuxSession: "main"), SettingsStore.localBookmarksKey: HostSettings(profile: prod.id)]
         v.bookmarks = [SettingsStore.localBookmarksKey: [Bookmark(path: "/Users/me/proj", name: "项目"), Bookmark(path: "/etc")], "docker:db": [Bookmark(path: "/srv")]]
         return v
@@ -98,17 +99,18 @@ import TestSupport
                 "terminal.clear_screen": "cmd++"
               },
               "triggers": [
-                { "pattern": "Password:", "bell": true, "enabled": false, "instant": true }
+                { "pattern": "Password:", "bell": true, "enabled": false, "instant": true },
+                {
+                  "name": "错误",
+                  "pattern": "\\berror\\b",
+                  "foreground": "red",
+                  "notify": "whenAway",
+                  "only": ["this Mac", "web-01"]
+                },
+                { "pattern": "warn", "markTab": true, "except": ["docker:db", "gate"] }
               ],
               "profiles": [
-                {
-                  "name": "生产",
-                  "theme": "carterm-light",
-                  "fontSize": 15,
-                  "triggers": [
-                    { "name": "错误", "pattern": "\\berror\\b", "foreground": "red", "notify": "whenAway" }
-                  ]
-                },
+                { "name": "生产", "theme": "carterm-light", "fontSize": 15 },
                 { "name": "空" }
               ],
               "quickCommands": [
@@ -135,8 +137,6 @@ import TestSupport
                 "proxyJump": "gate",
                 "proxy": { "kind": "socks5", "value": "127.0.0.1:7890" },
                 "color": "red",
-                "theme": "carterm-light",
-                "font": "Menlo",
                 "profile": "生产",
                 "remoteCommand": "zsh -l",
                 "remoteLang": "",
@@ -281,6 +281,33 @@ import TestSupport
         #expect(r.values.savedHosts.map(\.name) == ["web-01", "gate"] && r.written == [] )
         // The profile it had is gone with the settings: said, and the file left as it is.
         #expect(r.problems.count == 2 && d["hosts.json"].contains("生产"))
+    }
+
+    /// Files as an earlier version wrote them: rules in the profiles, a look on the machine.
+    @Test func filesOfBefore() throws {
+        let d = Folder()
+        d["settings.json"] = #"""
+            { // mine
+              "triggers": [{ "name": "a", "pattern": "a" }],
+              "profiles": [{ "name": "生产", "theme": "carterm-light", "triggers": [{ "name": "b", "pattern": "b" }] }]
+            }
+            """#
+        d["hosts.json"] = #"{ "web-01": { "hostName": "10.0.1.31", "profile": "生产" }, "db": { "hostName": "10.0.1.32", "theme": "carterm-dark", "font": "Menlo" } }"#
+        var sync = SettingsSync(folder: d.url, home: home, known: known)
+        var r = sync.run(SettingsValues(), .launch)
+        #expect(r.problems == [] && r.written == [])
+        #expect(r.values.triggers?.map(\.name) == ["b", "a"] && r.values.triggers?.map(\.only) == [["web-01"], nil] && r.values.triggers?.map(\.except) == [nil, ["web-01"]])
+        #expect(r.values.profiles.map(\.name) == ["生产", "carTerm Dark"] && r.values.profiles.last?.fontFamily == "Menlo")
+        // With the next change here the files say it in the new way, and keep what else is in them.
+        var v = r.values
+        v.preferences.fontSize = 15
+        r = sync.run(v, .here)
+        #expect(r.values == v && r.written == [.settings, .hosts])
+        #expect(d["settings.json"].contains("// mine"))
+        let p = try object(d["settings.json"])["profiles"]
+        #expect(p == v.settingsObject(home: home)["profiles"])
+        #expect(try object(d["hosts.json"]).object("db") == object(#"{"hostName": "10.0.1.32", "profile": "carTerm Dark"}"#))
+        #expect(sync.run(v, .there).values == v)
     }
 
     /// A Mac with settings of its own meets the files of another: nothing is lost.

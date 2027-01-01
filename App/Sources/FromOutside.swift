@@ -61,6 +61,6 @@ extension AppDelegate {
     @objc func reportProblem(_ sender: Any?) { show("/issues") }
     @objc func showShortcuts(_ sender: Any?) {
         showPreferences(sender)
-        preferences?.showShortcuts()
+        preferences?.select(.keys)
     }
 }
