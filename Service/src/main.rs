@@ -445,7 +445,8 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 web::web().without(&mac);
                 let _ = wire::tell(s, &Tell::Done, None);
             }
-            (Ask::Me { id, name, mark }, None) => {
+            (Ask::Me { id, name, mark, version }, None) => {
+                mesh::is_version(version);
                 link::link().me(&id, &name, &mark);
                 let _ = line.json(&link::link().told(false));
             }
@@ -485,7 +486,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 Ok(()) => _ = line.json(&link::link().told(false)),
                 Err(e) => failed(e.to_string()),
             },
-            (Ask::Meet { records, tabs, machines }, None) => mesh::met(&line, from_id.as_deref(), records, tabs, machines),
+            (Ask::Meet { records, tabs, machines, version }, None) => mesh::met(&line, from_id.as_deref(), records, tabs, machines, version),
             (Ask::Machines(a), None) => _ = line.json(&machines::asked(a)),
             (Ask::From { id }, None) => from_id = Some(id),
             #[cfg(windows)]

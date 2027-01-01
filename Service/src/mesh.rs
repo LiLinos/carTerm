@@ -22,6 +22,8 @@ struct Other {
     /// The tabs it keeps, as it last said them, and when it was last heard.
     tabs: Value,
     heard: Option<Instant>,
+    /// Which carTerm it is of; empty: one of before 0.22 does not say.
+    version: String,
     /// Its lines to here, and ours to it.
     theirs: Vec<Weak<Line>>,
     ours: Option<Arc<Line>>,
@@ -54,6 +56,8 @@ struct Mesh {
     watch: Mutex<(Vec<Weak<Line>>, Value)>,
     /// Which of the others were here when the pages last heard of it.
     here: Mutex<Vec<String>>,
+    /// On a Mac: which carTerm this is, as that says. Elsewhere it stands beside the program.
+    version: Mutex<String>,
 }
 
 fn mesh() -> &'static Mesh {
@@ -87,7 +91,24 @@ fn tabs() -> Value {
     mesh().keeps.lock().unwrap().as_array().into_iter().flatten().filter(|t| t["id"].as_str().is_some_and(|i| runs(i) || runs(&i.to_lowercase()))).cloned().collect()
 }
 fn says() -> Value {
-    json!({ "records": link().all(), "tabs": tabs(), "id": link().who().map(|w| w.0), "machines": crate::machines::state() })
+    let mut a = json!({ "records": link().all(), "tabs": tabs(), "id": link().who().map(|w| w.0), "machines": crate::machines::state() });
+    let v = version();
+    if !v.is_empty() {
+        a["version"] = v.into();
+    }
+    a
+}
+/// Which carTerm this service is of. Not in the signed records: a service of before would take
+/// those for forged.
+fn version() -> String {
+    static BESIDE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let told = mesh().version.lock().unwrap().clone();
+    if told.is_empty() { BESIDE.get_or_init(crate::setup::version).clone() } else { told }
+}
+pub fn is_version(v: String) {
+    if !v.is_empty() && std::mem::replace(&mut *mesh().version.lock().unwrap(), v.clone()) != v {
+        changed();
+    }
 }
 
 /// carTerm says what this Mac keeps.
@@ -186,12 +207,19 @@ pub fn give(from: &str, tab: &str) -> Option<Given> {
 /// What the others keep, as far as it is known here: for a page that has not seen them itself.
 pub fn known() -> Value {
     let o = mesh().others.lock().unwrap();
-    o.iter().filter(|(_, o)| o.heard.is_some()).map(|(id, o)| (id.clone(), json!({ "tabs": o.tabs, "ago": o.heard.map_or(0, |h| h.elapsed().as_secs()), "here": o.here() }))).collect::<serde_json::Map<_, _>>().into()
+    let one = |o: &Other| {
+        let mut a = json!({ "tabs": o.tabs, "ago": o.heard.map_or(0, |h| h.elapsed().as_secs()), "here": o.here() });
+        if !o.version.is_empty() {
+            a["version"] = o.version.clone().into();
+        }
+        a
+    };
+    o.iter().filter(|(_, o)| o.heard.is_some()).map(|(id, o)| (id.clone(), one(o))).collect::<serde_json::Map<_, _>>().into()
 }
 
 /// Another member says what it knows, on its line to here; it is told what is known here.
 /// `from`: its id, if the line comes from another machine.
-pub fn met(line: &Arc<Line>, from: Option<&str>, records: Vec<Entry>, tabs: Option<Value>, machines: Option<Value>) {
+pub fn met(line: &Arc<Line>, from: Option<&str>, records: Vec<Entry>, tabs: Option<Value>, machines: Option<Value>, version: String) {
     link().take(records);
     // Only a service of this network keeps tabs that count.
     let service = from.filter(|f| link().members().iter().any(|m| m.service && m.id == *f));
@@ -201,7 +229,7 @@ pub fn met(line: &Arc<Line>, from: Option<&str>, records: Vec<Entry>, tabs: Opti
     if let Some(id) = service {
         let mut all = mesh().others.lock().unwrap();
         let o = all.entry(id.into()).or_default();
-        o.heard = Some(Instant::now());
+        (o.heard, o.version) = (Some(Instant::now()), version);
         if let Some(t) = tabs {
             o.tabs = t;
         }
@@ -423,7 +451,7 @@ mod dial {
             }
             let mut all = mesh().others.lock().unwrap();
             let Some(o) = all.get_mut(id) else { break };
-            o.heard = Some(Instant::now());
+            (o.heard, o.version) = (Some(Instant::now()), v["version"].as_str().unwrap_or_default().into());
             if !v["tabs"].is_null() {
                 o.tabs = v["tabs"].clone();
             }

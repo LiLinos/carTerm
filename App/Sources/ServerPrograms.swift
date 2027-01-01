@@ -41,7 +41,7 @@ final class ServerPrograms {
         guard let files = Self.files, let f = found[t], case .install(let kind) = ServerService.plan(f, build: files.build, version: Self.version) else { return nil }
         return files.files[kind]
     }
-    private static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
 
     /// carTerm quits: what servers keep goes on.
     var isQuitting = false

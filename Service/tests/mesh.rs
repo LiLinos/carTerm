@@ -153,7 +153,7 @@ fn records_that_carterm_carries() {
     let (a, b) = (One::bare("g"), One::new("h"));
     let _carterm = a.line();
     let ida = "0A1B2C3D-0000-4000-8000-00000000000A";
-    a.ask(json!({ "t": "me", "id": ida, "name": "g", "mark": "" }));
+    a.ask(json!({ "t": "me", "id": ida, "name": "g", "mark": "", "version": "0.22.0" }));
     let mb = b.members();
     let idb = mb["id"].as_str().unwrap().to_string();
     let said = a.ask(json!({ "t": "admit", "key": mb["key"], "service": true, "id": idb, "name": "h" }));
@@ -173,6 +173,8 @@ fn records_that_carterm_carries() {
     assert_eq!(a.ask(json!({ "t": "join", "records": theirs["records"] }))["standing"], "member");
     let took = comes("each other", || a.members()["known"][&idb]["here"] == true && b.members()["known"][ida]["here"] == true);
     eprintln!("found each other {took:.1} s after the records were carried");
+    // Each says which version it is, on a Mac as carTerm told it; one that does not know says nothing.
+    assert_eq!((&b.members()["known"][ida]["version"], &a.members()["known"][&idb]["version"]), (&json!("0.22.0"), &Value::Null));
 }
 
 /// The machines of both are one list (§23.14, step 3, `machines.rs`): each has its own

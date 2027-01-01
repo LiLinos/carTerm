@@ -90,7 +90,7 @@ final class Linked {
             }
         }
     }
-    private var me: Data { LinkedAsk.me(id: WebAccess.shared.macID, name: DemoMode.localName, mark: WebAccess.shared.ownMark) }
+    private var me: Data { LinkedAsk.me(id: WebAccess.shared.macID, name: DemoMode.localName, mark: WebAccess.shared.ownMark, version: ServerPrograms.version) }
     private var toldMe: Data?
     /// What this Mac is called or how it is drawn may be another.
     private func tellMe() {

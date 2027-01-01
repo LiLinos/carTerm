@@ -72,14 +72,17 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
         /// How many seconds before this was said it was heard last. Another number each time,
         /// which makes nothing else of it different.
         public var ago: Int?
-        private enum CodingKeys: String, CodingKey { case tabs, here, ago }
+        /// Which carTerm it is of; nil: one of before 0.22 does not say.
+        public var version: String?
+        private enum CodingKeys: String, CodingKey { case tabs, here, ago, version }
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             tabs = (try? c.decode([Tab].self, forKey: .tabs)) ?? []
             here = try c.decodeIfPresent(Bool.self, forKey: .here) ?? false
             ago = try? c.decodeIfPresent(Int.self, forKey: .ago)
+            version = try? c.decodeIfPresent(String.self, forKey: .version)
         }
-        public static func == (a: Known, b: Known) -> Bool { a.tabs == b.tabs && a.here == b.here }
+        public static func == (a: Known, b: Known) -> Bool { a.tabs == b.tabs && a.here == b.here && a.version == b.version }
     }
     public struct Handed: Decodable, Equatable, Sendable { public var tab: String, to: String }
 
@@ -172,8 +175,9 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
 /// What carTerm says to its own service about the network. Each is one line of JSON.
 public enum LinkedAsk {
     private static func data(_ o: [String: Any]) -> Data { (try? JSONSerialization.data(withJSONObject: o)) ?? Data() }
-    /// Which one this Mac's service is: its id, its name, and how it is drawn ("shape colour light").
-    public static func me(id: String, name: String, mark: String) -> Data { data(["t": "me", "id": id, "name": name, "mark": mark]) }
+    /// Which one this Mac's service is: its id, its name, how it is drawn ("shape colour light"),
+    /// and which carTerm it is of.
+    public static func me(id: String, name: String, mark: String, version: String) -> Data { data(["t": "me", "id": id, "name": name, "mark": mark, "version": version]) }
     /// Who is in; `watch`: again on that line whenever something is another. `records`: with
     /// all records, which carTerm takes to a service that this one has no line with.
     public static func members(watch: Bool, records: Bool = false) -> Data { data(["t": "members", "watch": watch, "records": records]) }

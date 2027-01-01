@@ -151,11 +151,14 @@ pub enum Ask {
 
     // The network of services (§23.14, `link.rs`). Answered with `members`, or `failed`.
     /// Which one this service is: a Mac's is told by carTerm. `mark`: its shape and colours.
+    /// `version`: which carTerm it is of.
     Me {
         id: String,
         name: String,
         #[serde(default)]
         mark: String,
+        #[serde(default)]
+        version: String,
     },
     /// Who is in, and this service's own key. `watch`: again on this line whenever something
     /// of it is another, with what the others keep and what they have taken over (`mesh.rs`).
@@ -218,6 +221,9 @@ pub enum Ask {
         /// The machines of the network, as it has them (`machines.rs`).
         #[serde(default)]
         machines: Option<serde_json::Value>,
+        /// Which carTerm it is of.
+        #[serde(default)]
+        version: String,
     },
     /// On a Mac: carTerm's list of machines, as the others are to have it; the answer says what
     /// it is to be. And what one service has of the network's machines, which carTerm carries

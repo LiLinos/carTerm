@@ -10,7 +10,7 @@ import Testing
      "services":[{"key":"ecdsa-sha2-nistp256 AAAAmac","id":"11111111-1111-4111-8111-111111111111","name":"MacBook Pro","service":true,"by":"","mark":"circle #c5c4c1 #403e3a"},
                  {"key":"ecdsa-sha2-nistp256 AAAAnas","id":"22222222-2222-4222-8222-222222222222","name":"nas","service":true,"by":"11111111-1111-4111-8111-111111111111","url":"https://nas.example.ts.net","mark":"square #35ca68 #15803d","system":"linux"}],
      "devices":[{"key":"ecdsa-sha2-nistp256 AAAAphone","id":"33333333-3333-4333-8333-333333333333","name":"iPhone","service":false,"by":"22222222-2222-4222-8222-222222222222"}],
-     "known":{"22222222-2222-4222-8222-222222222222":{"ago":3,"here":true,"tabs":[
+     "known":{"22222222-2222-4222-8222-222222222222":{"ago":3,"version":"0.22.0","here":true,"tabs":[
         {"id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","title":"nightly","place":"build-box","host":"build-box","hangs":"tmux","times":2,"entry":{"hostName":"10.0.0.7","port":2222,"tmuxSession":"work"}},
         {"id":"3f2504e0-4f89-41d3-9a0c-0305e82c3302","title":"tail -f /var/log/nginx/access.log","host":"web-prod","hangs":"ssh"},
         {"id":"3f2504e0-4f89-41d3-9a0c-0305e82c3303","title":"~","hangs":"here"}]}},
@@ -128,7 +128,7 @@ import Testing
 
     @Test func whatIsSaidToTheService() throws {
         func object(_ d: Data) throws -> [String: Any] { try #require(try JSONSerialization.jsonObject(with: d) as? [String: Any]) }
-        let me = try object(LinkedAsk.me(id: "A", name: "MacBook Pro", mark: "circle #c5c4c1 #403e3a"))
+        let me = try object(LinkedAsk.me(id: "A", name: "MacBook Pro", mark: "circle #c5c4c1 #403e3a", version: "0.22.0"))
         #expect(me["t"] as? String == "me" && me["name"] as? String == "MacBook Pro" && me["mark"] as? String == "circle #c5c4c1 #403e3a")
         #expect(try object(LinkedAsk.members(watch: true))["watch"] as? Bool == true)
         let all = try object(LinkedAsk.members(watch: false, records: true))
