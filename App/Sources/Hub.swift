@@ -206,7 +206,8 @@ final class HubChip: NSControl {
 final class HubPopover: NSViewController {
     private static var shown: NSPopover?
 
-    /// `key`: this Mac, or a machine whose service keeps tabs.
+    /// `key`: this Mac, a machine whose service keeps tabs, or a service of the network without
+    /// a machine here (`Linked.key(other:)`).
     static func show(_ key: String, from v: NSView) {
         shown?.close()
         let p = NSPopover()
@@ -227,6 +228,8 @@ final class HubPopover: NSViewController {
 
     private let key: String
     private var target: SSHTarget? { Machines.target(key) }
+    /// One of the network that this Mac does not use: without a machine here, or on one.
+    private var other: LinkedNet.Member? { Linked.shared.other(key: key) ?? (Hub.shared.has(target) ? nil : Linked.shared.unused(on: key)) }
     init(_ key: String) {
         self.key = key
         super.init(nibName: nil, bundle: nil)
@@ -250,8 +253,10 @@ final class HubPopover: NSViewController {
 
     override func loadView() {
         let hub = Hub.shared, isJoined = hub.isJoined(target)
-        let mark = HostMarkView(), name = NSTextField(labelWithString: Machines.name(key))
-        mark.mark = AppContext.shared.hostMark(key)
+        let stranger = Linked.shared.other(key: key)
+        let mark = HostMarkView(), name = NSTextField(labelWithString: stranger?.name ?? Machines.name(key))
+        mark.mark = stranger.map(HostMark.init(other:)) ?? AppContext.shared.hostMark(key)
+        mark.isAway = other.map { Linked.shared.isThere($0) == false } ?? false
         for a in [mark.widthAnchor, mark.heightAnchor] { a.constraint(equalToConstant: 12).isActive = true }
         name.font = .systemFont(ofSize: 13, weight: .semibold)
         let title = NSStackView(views: [mark, name, HubChip()])
@@ -259,14 +264,20 @@ final class HubPopover: NSViewController {
         for l in [status, keeps] { l.font = Fonts.ui }
         keeps.textColor = .secondaryLabelColor
         var buttons: [NSButton] = []
-        if key == Machines.mac {
+        let take = { NSButton(title: L("移除…"), target: self, action: #selector(self.stop(_:))) }
+        if stranger != nil {
+            // No way from this Mac to it: it can only leave the list.
+            buttons = [take()]
+        } else if key == Machines.mac {
             buttons = [NSButton(title: L("添加后台…"), target: self, action: #selector(choose(_:)))]
+        } else if other != nil {
+            // One of the network that this Mac does not use: it can use it, and it can leave from here too.
+            buttons = [NSButton(title: L("接入…"), target: self, action: #selector(join(_:))), take()]
         } else if isJoined || Linked.shared.isMember(key) {
             // Both with the sheet about where its tabs go (§23.14 图 3).
             let hand = NSButton(title: L("迁移标签页…"), target: self, action: #selector(hand(_:)))
-            let take = NSButton(title: L("移除…"), target: self, action: #selector(stop(_:)))
             // Removed on another machine, and still used by this Mac.
-            buttons = Linked.shared.isOut(key) ? [NSButton(title: L("重新加入"), target: self, action: #selector(letIn(_:))), take] : [hand, take]
+            buttons = Linked.shared.isOut(key) ? [NSButton(title: L("重新加入"), target: self, action: #selector(letIn(_:))), take()] : [hand, take()]
         } else if target?.page != nil, Linked.shared.isOut(key) {
             buttons = [NSButton(title: L("重新加入"), target: self, action: #selector(letIn(_:)))]
         } else if target?.page == nil {
@@ -319,6 +330,13 @@ final class HubPopover: NSViewController {
     /// "在线 · 3 ms · 开了 12 天", and "保管 3 个标签页：1 个自己的，2 个连着 gpu-01".
     static func said(_ key: String) -> (status: String, isThere: Bool, keeps: String) {
         let hub = Hub.shared, t = Machines.target(key), away = HubWatch.shared.away(key)
+        // One that this Mac does not use: as much as its own service knows of it.
+        if let m = Linked.shared.other(key: key) ?? (hub.has(t) ? nil : Linked.shared.unused(on: key)) {
+            let there = Linked.shared.isThere(m), n = Linked.shared.kept(by: m)
+            let how = there == true ? L("在线") : there == false ? Linked.shared.awaySince(m).map { L("不在线（\(Self.time($0)) 起）") } ?? L("不在线") : L("现在没有连着它")
+            // Of one that was never heard nothing is known of its tabs.
+            return (how, there == true, n == nil ? "" : n == 0 ? L("没有保管标签页") : L("保管 \(n!) 个标签页"))
+        }
         let there = t.map { AppContext.shared.registry.connection(for: $0).state == .ready } ?? true
         let how = t == nil ? L("运行中") : away.map { L("不在线（\(Self.time($0)) 起）") } ?? (there ? L("在线") : L("现在没有连着它"))
         let others = hub.others[key] ?? 0
@@ -341,6 +359,7 @@ final class HubPopover: NSViewController {
         t.append(.init(string: busy.isEmpty ? said.status : busy, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: Fonts.ui]))
         status.attributedStringValue = t
         keeps.stringValue = said.keeps
+        keeps.isHidden = said.keeps.isEmpty
         linked.stringValue = Linked.shared.trouble[key] ?? ""
         linked.isHidden = linked.stringValue.isEmpty
         let no = noPage
@@ -378,7 +397,12 @@ final class HubPopover: NSViewController {
         if again { return PageJoin.again(t, in: w) }
         Task { if await Hub.reach(t) { await ServerPrograms.shared.update(t, in: w) } }
     }
-    @objc private func stop(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.take(key, in: w) } }
+    @objc private func stop(_ b: NSButton) {
+        guard let w = host_ else { return }
+        let m = other
+        Self.shown?.close()
+        if let m { HubMove.remove(m, called: Linked.shared.other(key: key)?.name ?? Machines.name(key), in: w) } else { HubMove.take(key, in: w) }
+    }
     @objc private func hand(_ b: NSButton) { if let w = host_ { Self.shown?.close(); HubMove.hand(key, in: w) } }
     @objc private func helpPage(_ b: NSButton) {
         guard let no = noPage else { return }

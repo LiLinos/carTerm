@@ -41,7 +41,12 @@ final class LinkedMachines {
         var services: [String: String] = [:]
     }
     private var kept: Kept = Hub.defaults.data(forKey: "linkedMachines").flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } ?? .init() {
-        didSet { if kept != oldValue { Hub.defaults.set(try? JSONEncoder().encode(kept), forKey: "linkedMachines") } }
+        didSet {
+            guard kept != oldValue else { return }
+            Hub.defaults.set(try? JSONEncoder().encode(kept), forKey: "linkedMachines")
+            // Which machines run a service of the network shows in the list of machines.
+            if kept.services != oldValue.services { NotificationCenter.default.post(name: Linked.didChange, object: nil) }
+        }
     }
     /// The names that a service of before this version had for them, as this Mac and it agreed.
     private lazy var before: [String: [String: String]] = {
@@ -55,6 +60,10 @@ final class LinkedMachines {
     /// The id of the service that runs on a machine, as the network says: also of one that this
     /// Mac does not use.
     func service(on machine: String) -> String? { kept.services[machine] }
+    #if DEBUG
+    /// As if the network had said which machines run a service, for pictures.
+    func setServicesForTests(_ s: [String: String]) -> [String: String] { defer { kept.services = s }; return kept.services }
+    #endif
     /// The machines that the others have as well.
     var shared: [String] { kept.echo.keys.sorted() }
     /// The machine in whose ~/.ssh/config one of them stands, where that is another one than this

@@ -50,6 +50,20 @@ import Testing
         #expect(n.times(after: "3f2504e0-4f89-41d3-9a0c-0305e82c33ff", mine: 4) == 5)
     }
 
+    /// How long ago a service was heard is said with it, and is another number each time: it
+    /// makes no other network of it, so nothing is drawn anew for it.
+    @Test func howLongAgoOneWasHeard() throws {
+        let n = try #require(LinkedNet(Data(Self.said.utf8)))
+        #expect(n.known("22222222-2222-4222-8222-222222222222")?.ago == 3)
+        // Ids are compared as they are written by either side.
+        #expect(n.known("22222222-2222-4222-8222-222222222222".uppercased())?.tabs.count == 3)
+        #expect(n.known("44444444-4444-4444-8444-444444444444") == nil)
+        let later = try #require(LinkedNet(Data(Self.said.replacingOccurrences(of: #""ago":3"#, with: #""ago":2592000"#).utf8)))
+        #expect(later.known("22222222-2222-4222-8222-222222222222")?.ago == 2_592_000 && later == n)
+        let gone = try #require(LinkedNet(Data(Self.said.replacingOccurrences(of: #""here":true"#, with: #""here":false"#).utf8)))
+        #expect(gone != n)
+    }
+
     @Test func whereAProgramHangs() {
         #expect(LinkedNet.Hangs(local: true, tmux: true, kept: true) == .here)
         #expect(LinkedNet.Hangs(local: false, tmux: true, kept: false) == .tmux)

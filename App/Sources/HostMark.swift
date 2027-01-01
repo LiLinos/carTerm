@@ -24,6 +24,14 @@ struct HostMark: Equatable {
         if name == Machines.mac { (shape, color) = (.circle, tag?.nsColor ?? colors[3]) }
     }
 
+    /// A service of the network that has no machine here (§23.14): the shape that it says of
+    /// itself, in the colour that goes with what it calls itself.
+    @MainActor
+    init(other m: LinkedNet.Member) {
+        self.init(m.name, tag: nil, palette: Palette.current)
+        if let s = Linked.shape(m) { shape = s }
+    }
+
     static func colors(_ p: Palette) -> [NSColor] { [p.ansi[6], p.ansi[4], p.ansi[2], p.secondaryText.blended(withFraction: 0.5, of: p.text) ?? p.text] }
 
     /// Its colour if the user gave it one, else grey.

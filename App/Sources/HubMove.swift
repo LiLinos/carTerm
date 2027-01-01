@@ -50,6 +50,28 @@ enum HubMove {
         guard Hub.shared.has(Hub.shared.target(host)) else { return }
         HubHandSheet.show(host, taking: true, in: w)
     }
+    /// A service that this Mac does not use leaves the network (§23.14 图 3): its tabs are not
+    /// this Mac's to move, so there is no table; the devices that it has let in go with it
+    /// unless the user says otherwise.
+    static func remove(_ m: LinkedNet.Member, called name: String, in w: NSWindow?) {
+        guard let w else { return }
+        let a = NSAlert(), n = Linked.shared.net?.devices(by: m.id).count ?? 0
+        a.messageText = L("移除“\(name)”？")
+        // What stays elsewhere.
+        if let tabs = Linked.shared.kept(by: m), tabs > 0 { a.informativeText = L("它保管的 \(tabs) 个标签页保留在它上面。") }
+        a.addButton(withTitle: L("移除")).hasDestructiveAction = true
+        a.addButton(withTitle: L("取消"))
+        if n > 0 {
+            a.showsSuppressionButton = true
+            a.suppressionButton?.title = L("同时移除经它加入的 \(n) 台设备")
+            a.suppressionButton?.state = .on
+        }
+        a.beginSheetModal(for: w) { r in
+            guard r == .alertFirstButtonReturn else { return }
+            let along = a.suppressionButton?.state != .off
+            Task { if let why = await Linked.shared.takeOut(m, along: along) { tell(L("没有移除成功"), why, in: w) } }
+        }
+    }
     /// Its tabs go elsewhere, as before its machine is shut down; it stays in the network.
     static func hand(_ host: String, in w: NSWindow) {
         guard Hub.shared.has(Hub.shared.target(host)) else { return }

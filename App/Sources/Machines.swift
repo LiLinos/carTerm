@@ -179,7 +179,7 @@ private final class MachineHead: NSView {
             by.append(.init(string: L("由 \(Machines.name(keeper)) 保管"), attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: NSColor.secondaryLabelColor]))
             right = [NSTextField(labelWithAttributedString: by)]
         } else if Hub.shared.isService(key) {
-            right = [HubChip(Hub.shared.isAlone ? L("后台在这里") : L("后台"))]
+            right = [HubChip(Linked.shared.isSingle ? L("后台在这里") : L("后台"))]
         }
         let row = NSStackView(views: [mark, name, NSView()] + right)
         row.spacing = 7

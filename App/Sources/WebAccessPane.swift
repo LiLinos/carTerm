@@ -235,7 +235,7 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let other = row >= devices.count ? others[row - devices.count] : nil
         let name = NSTextField(labelWithString: other?.name ?? devices[row].name)
-        let when = NSTextField(labelWithString: other.map { o in o.by.map { L("在 \(Machines.name($0)) 上配对") } ?? L("在别的后台上配对") } ?? Self.when(devices[row], isConnected: web.isConnected(devices[row])))
+        let when = NSTextField(labelWithString: other.map { o in o.from.map { L("在 \($0) 上配对") } ?? L("在别的后台上配对") } ?? Self.when(devices[row], isConnected: web.isConnected(devices[row])))
         when.font = .systemFont(ofSize: 11)
         when.textColor = .secondaryLabelColor
         let remove = NSButton(title: L("移除"), target: self, action: #selector(removeDevice(_:)))

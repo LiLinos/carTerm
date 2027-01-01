@@ -17,6 +17,8 @@ final class Linked {
     /// As this Mac's own service said last; nil: it has not been asked, there is nothing to ask for.
     private(set) var net: LinkedNet? {
         didSet {
+            // How long ago something was heard counts from here.
+            netAt = Date()
             guard net != oldValue else { return }
             NotificationCenter.default.post(name: Self.didChange, object: nil)
             // How the services are drawn is theirs to say: the signs are drawn anew.
@@ -24,12 +26,15 @@ final class Linked {
             if shapes(net) != shapes(oldValue) { NotificationCenter.default.post(name: SettingsStore.hostSettingsDidChange, object: nil) }
         }
     }
+    private var netAt = Date()
     /// The shape that a service of the network says it is drawn with (§23.14): this Mac's own
-    /// (`Machines.mac`), or one that this Mac uses. nil: in no network, or it has said none.
+    /// (`Machines.mac`), one that this Mac uses, or one on a machine here that it does not use.
+    /// nil: in no network, or it has said none.
     func shape(of key: String) -> HostMark.Shape? {
-        guard let net, let id = id(of: key), let s = net.service(id)?.shape else { return nil }
-        return HostMark.Shape.allCases.first { "\($0)" == s }
+        guard let net, let id = id(of: key) ?? LinkedMachines.shared.service(on: key) else { return nil }
+        return Self.shape(net.service(id))
     }
+    static func shape(_ m: LinkedNet.Member?) -> HostMark.Shape? { m?.shape.flatMap { s in HostMark.Shape.allCases.first { "\($0)" == s } } }
     /// The services of the machines here, by the machines' names: as each said when it was asked.
     private var ids: [String: String] = (defaults.dictionary(forKey: "linkedIDs") as? [String: String]) ?? [:] {
         didSet { if ids != oldValue { Self.defaults.set(ids, forKey: "linkedIDs") } }
@@ -47,8 +52,14 @@ final class Linked {
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
 
-    /// There is a network to speak of: a service that this Mac uses, or the page for devices.
-    private var isWanted: Bool { !Hub.shared.isAlone || WebAccess.shared.isOn }
+    /// The list that this Mac's service said last had other services in it. They are shown, and
+    /// can be removed, also when this Mac uses none of them and gives out no page (§23.14 图 3).
+    private var hadOthers = defaults.bool(forKey: "linkedOthers") {
+        didSet { if hadOthers != oldValue { Self.defaults.set(hadOthers, forKey: "linkedOthers") } }
+    }
+    /// There is a network to speak of: a service that this Mac uses, the page for devices, or
+    /// other services in its own service's list.
+    private var isWanted: Bool { !Hub.shared.isAlone || WebAccess.shared.isOn || hadOthers }
 
     /// At launch, and whenever there is a reason for it. With carTerm alone on one Mac nothing
     /// is started and nothing is asked.
@@ -128,6 +139,7 @@ final class Linked {
         let address = { (n: LinkedNet) in n.id.flatMap { n.service($0)?.url } ?? "" }
         let isMoved = net.map { address($0) != address(new) } == true && !address(new).isEmpty
         net = new
+        hadOthers = new.isMember && !new.others.isEmpty
         follow()
         if isMoved { ServerPrograms.shared.linkAgain(Array(ids.keys)) }
         // The machines of the network are others than this Mac last took, or it has not looked
@@ -186,6 +198,41 @@ final class Linked {
     }
     /// The user has taken it out, and it stays out.
     func isOut(_ key: String) -> Bool { out.contains(key) }
+
+    // MARK: Those of the list that this Mac does not use
+
+    /// The services of the network that this Mac has no line to (§23.14 图 3): they are listed
+    /// all the same, so that one which never comes back can be removed.
+    var others: [LinkedNet.Member] {
+        guard let net, net.isMember else { return [] }
+        return net.others.filter { key(of: $0.id) == nil }
+    }
+    /// Nothing of a network to show: this Mac uses no other service, and its own is in a list
+    /// with no other.
+    var isSingle: Bool { Hub.shared.isAlone && others.isEmpty }
+    /// The key of such a one in a list where it has no machine: not a name that a machine can have.
+    static func key(other m: LinkedNet.Member) -> String { "\u{2}" + m.id.lowercased() }
+    func other(key: String) -> LinkedNet.Member? { key.hasPrefix("\u{2}") ? others.first { Self.key(other: $0) == key } : nil }
+    /// The service on that machine is one of the network's, and this Mac does not use it.
+    func unused(on machine: String) -> LinkedNet.Member? {
+        guard machine != Machines.mac, let id = LinkedMachines.shared.service(on: machine) else { return nil }
+        return others.first { $0.id.caseInsensitiveCompare(id) == .orderedSame }
+    }
+    /// Whether it is there, as this Mac's own service knows, which has a line to those that
+    /// give out a page. nil: it gives none out, nobody here knows.
+    func isThere(_ m: LinkedNet.Member) -> Bool? { m.url?.isEmpty == false ? net?.known(m.id)?.here ?? false : nil }
+    /// Since when it has not been there; nil: it is there, or this Mac's service has not heard it since it runs.
+    func awaySince(_ m: LinkedNet.Member) -> Date? {
+        guard isThere(m) == false, let ago = net?.known(m.id)?.ago else { return nil }
+        return netAt.addingTimeInterval(-Double(ago))
+    }
+    /// How many tabs it keeps, as this Mac's service heard it last; nil: never, since it runs.
+    func kept(by m: LinkedNet.Member) -> Int? { net?.known(m.id)?.tabs.count }
+    /// Takes one that this Mac does not use out of the network, for good. `along`: with the
+    /// devices that it has let in. Why not; nil: done.
+    func takeOut(_ m: LinkedNet.Member, along: Bool) async -> String? {
+        LinkedAsk.failure(await asked(LinkedAsk.expel(key: m.key, keep: along ? [] : (net?.devices(by: m.id) ?? []).map(\.key))))
+    }
     /// Phones, tablets and browsers that were paired with any of the services.
     var devices: [LinkedNet.Member] { net?.isMember == true ? net!.devices : [] }
     func devices(by key: String) -> [LinkedNet.Member] { id(of: key).flatMap { net?.devices(by: $0) } ?? [] }
@@ -320,12 +367,17 @@ final class Linked {
         var id: String, name: String
         /// The machine here whose service has let it in; nil: this Mac, or one unknown here.
         var by: String?
+        /// What the service that has let it in is called, where it is another than this Mac's
+        /// and still of the network.
+        var from: String?
         var member: LinkedNet.Member?
     }
     var everyDevice: [Device] {
         let own = WebAccess.shared.devices.map { (id: $0.id.uuidString.lowercased(), name: $0.name) }
         var all = devices.map { m in
-            Device(id: m.id.lowercased(), name: own.first { $0.id == m.id.lowercased() }?.name ?? m.name, by: key(of: m.by).flatMap { $0 == Machines.mac ? nil : $0 }, member: m)
+            let by = key(of: m.by).flatMap { $0 == Machines.mac ? nil : $0 }
+            return Device(id: m.id.lowercased(), name: own.first { $0.id == m.id.lowercased() }?.name ?? m.name, by: by,
+                          from: by.map(Machines.name) ?? (key(of: m.by) == nil ? net?.service(m.by)?.name : nil), member: m)
         }
         let seen = Set(all.map(\.id))
         all += own.filter { !seen.contains($0.id) }.map { Device(id: $0.id, name: $0.name) }

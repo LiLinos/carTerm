@@ -69,12 +69,17 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
         public var tabs: [Tab]
         /// It answers on a line of its own to this Mac's service.
         public var here: Bool
-        private enum CodingKeys: String, CodingKey { case tabs, here }
+        /// How many seconds before this was said it was heard last. Another number each time,
+        /// which makes nothing else of it different.
+        public var ago: Int?
+        private enum CodingKeys: String, CodingKey { case tabs, here, ago }
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             tabs = (try? c.decode([Tab].self, forKey: .tabs)) ?? []
             here = try c.decodeIfPresent(Bool.self, forKey: .here) ?? false
+            ago = try? c.decodeIfPresent(Int.self, forKey: .ago)
         }
+        public static func == (a: Known, b: Known) -> Bool { a.tabs == b.tabs && a.here == b.here }
     }
     public struct Handed: Decodable, Equatable, Sendable { public var tab: String, to: String }
 
@@ -111,6 +116,8 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
     /// The other services of the network: not this Mac's own.
     public var others: [Member] { services.filter { $0.id != id } }
     public func service(_ id: String) -> Member? { services.first { $0.id.caseInsensitiveCompare(id) == .orderedSame } }
+    /// What this Mac's own service has heard of the one with that id; nil: nothing, since it started.
+    public func known(_ id: String) -> Known? { known[id] ?? known.first { $0.key.caseInsensitiveCompare(id) == .orderedSame }?.value }
     /// The devices that the service with that id has let in.
     public func devices(by id: String) -> [Member] { devices.filter { $0.by.caseInsensitiveCompare(id) == .orderedSame } }
 

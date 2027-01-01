@@ -12,7 +12,7 @@ extension DebugDesignTests {
     /// network and what the others keep is given as this Mac's own service would say it.
     static func linkedHand(_ c: MainWindowController) async {
         let store = AppContext.shared.settings, center = c.centerForTests, w = place(c, NSSize(width: 1240, height: 720)), hub = Hub.shared, panel = c.sessionsForTests
-        let hosts = [SavedHost(name: "desk-pc", hostName: "10.0.4.21", user: "lin"), SavedHost(name: "gpu-01", hostName: "10.8.0.24", user: "lin", port: 2222),
+        let hosts = [SavedHost(name: "desk-pc", hostName: "10.0.4.21", user: "lin"), SavedHost(name: "studio", hostName: "10.0.4.30", user: "lin"), SavedHost(name: "gpu-01", hostName: "10.8.0.24", user: "lin", port: 2222),
                      SavedHost(name: "build-box", hostName: "build-box.lan", user: "ci"), SavedHost(name: "web-prod", hostName: "203.0.113.20", user: "deploy")]
         hosts.forEach { store.saveHost($0) }
         var red = store.hostSettings(for: "web-prod"); red.color = .red; store.setHostSettings(red, for: "web-prod")
@@ -24,9 +24,13 @@ extension DebugDesignTests {
         for (m, k) in [("gpu-01", "nas"), ("build-box", "desk-pc"), ("web-prod", "desk-pc")] { hub.keep(m, by: k) }
         HubWatch.shared.delayForTests = ["nas": 0.0031, "desk-pc": 0.0212]
         let mac = WebAccess.shared.macID, nas = "22222222-2222-4222-8222-222222222222", pc = "33333333-3333-4333-8333-333333333333"
-        func member(_ key: String, _ id: String, _ name: String, service: Bool, by: String, url: String? = nil) -> [String: Any] {
+        // Two more of the network that this Mac does not use: one on a machine here, and one
+        // that has no machine here and has been away for a month (图 3).
+        let studio = "44444444-4444-4444-8444-444444444444", old = "55555555-5555-4555-8555-555555555555"
+        let servicesBefore = LinkedMachines.shared.setServicesForTests(["studio": studio])
+        func member(_ key: String, _ id: String, _ name: String, service: Bool, by: String, url: String? = nil, mark: String? = nil) -> [String: Any] {
             var m: [String: Any] = ["key": key, "id": id, "name": name, "service": service, "by": by]
-            m["url"] = url
+            (m["url"], m["mark"]) = (url, mark)
             return m
         }
         func tab(_ n: Int, _ title: String, _ host: String?, _ hangs: String) -> [String: Any] {
@@ -38,11 +42,15 @@ extension DebugDesignTests {
             let all: [String: Any] = [
                 "t": "members", "key": "k-mac", "id": mac, "standing": "member", "handed": [Any](),
                 "services": [member("k-mac", mac, "MacBook Pro", service: true, by: ""), member("k-nas", nas, "nas", service: true, by: mac, url: "https://nas.example.ts.net"),
-                             member("k-pc", pc, "desk-pc", service: true, by: mac, url: "https://desk-pc.example.ts.net")],
+                             member("k-pc", pc, "desk-pc", service: true, by: mac, url: "https://desk-pc.example.ts.net"),
+                             member("k-studio", studio, "studio", service: true, by: nas, url: "https://studio.example.ts.net", mark: "square #c5c4c1 #403e3a"),
+                             member("k-old", old, "old-mini", service: true, by: nas, url: "https://old-mini.example.ts.net", mark: "diamond #c5c4c1 #403e3a")],
                 "devices": [member("k-1", "bbbbbbbb-0000-4000-8000-000000000001", "iPhone", service: false, by: mac),
                             member("k-2", "bbbbbbbb-0000-4000-8000-000000000002", "iPad mini", service: false, by: nas),
-                            member("k-3", "bbbbbbbb-0000-4000-8000-000000000003", "desk-pc 上的 Chrome", service: false, by: pc)],  // l10n: ignore
-                "known": [pc: ["here": true, "tabs": ofPC], nas: ["here": true, "tabs": [tab(4, "train.py", nil, "here"), tab(5, "nvtop", "gpu-01", "ssh")]]],
+                            member("k-3", "bbbbbbbb-0000-4000-8000-000000000003", "desk-pc 上的 Chrome", service: false, by: pc),  // l10n: ignore
+                            member("k-4", "bbbbbbbb-0000-4000-8000-000000000004", "old-mini 上的 Safari", service: false, by: old)],  // l10n: ignore
+                "known": [pc: ["here": true, "tabs": ofPC], nas: ["here": true, "tabs": [tab(4, "train.py", nil, "here"), tab(5, "nvtop", "gpu-01", "ssh")]],
+                          studio: ["here": true, "ago": 2, "tabs": [tab(6, "blender --background render.blend", nil, "here")]], old: ["here": false, "ago": 2_592_000, "tabs": [Any]()]],
             ]
             return (try? JSONSerialization.data(withJSONObject: all)) ?? Data()
         }
@@ -50,21 +58,22 @@ extension DebugDesignTests {
         Linked.shared.setForTests(said([tab(1, #"npm run dev · C:\Users\lin\code\shop-web"#, nil, "here"), tab(2, "nightly · pnpm --filter @shop/api build", "build-box", "tmux"),
                                         tab(3, "tail -f /var/log/nginx/access.log", "web-prod", "ssh")]), ids: ids)
         await pause(0.4)
-        log("one network: nas \(Linked.shared.isMember("nas")), desk-pc \(Linked.shared.isMember("desk-pc")); devices \(Linked.shared.everyDevice.map { "\($0.name) by \($0.by ?? "this Mac")" })")
+        log("one network: nas \(Linked.shared.isMember("nas")), desk-pc \(Linked.shared.isMember("desk-pc")); devices \(Linked.shared.everyDevice.map { "\($0.name) by \($0.from ?? "this Mac")" })")
         log("cells: \(panel.cellsForTests.joined(separator: " | "))")
         log("a click on the devices: \(panel.devicesMenuForTests())")
         await picture(w, "hand-list")
 
         // What a service's popover offers.
         func buttons(_ v: NSView) -> [String] { ((v as? NSButton).map { $0.isHidden ? [] : [$0.title] } ?? []) + v.subviews.flatMap(buttons) }
-        for (key, name) in [("nas", "hand-popover"), (Machines.mac, "hand-popover-mac")] {
+        let oldKey = Linked.shared.others.first { $0.name == "old-mini" }.map(Linked.key(other:)) ?? "?"
+        for (key, name) in [("nas", "hand-popover"), (Machines.mac, "hand-popover-mac"), ("studio", "hand-popover-unused"), (oldKey, "hand-popover-other")] {
             let holder = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 130), styleMask: [.titled], backing: .buffered, defer: false)
             holder.isReleasedWhenClosed = false
             let p = HubPopover(key)
             holder.contentViewController = p
             holder.orderBack(nil)
             await pause(0.2)
-            log("popover of \(Machines.name(key)): \(buttons(p.view).filter { !$0.isEmpty }), \(Int(p.view.fittingSize.width)) wide")
+            log("popover of \(Linked.shared.other(key: key)?.name ?? Machines.name(key)): \(HubPopover.said(key)) \(buttons(p.view).filter { !$0.isEmpty }), \(Int(p.view.fittingSize.width)) wide")
             await picture(holder, name)
             holder.close()
         }
@@ -92,6 +101,18 @@ extension DebugDesignTests {
             holder.close()
         }
 
+        // One that this Mac does not use leaves the list: no table, and the devices that it let in go along.
+        if let m = Linked.shared.other(key: oldKey) {
+            HubMove.remove(m, called: m.name, in: w)
+            await pause(1.0)
+            func said(_ v: NSView) -> [String] { ((v as? NSButton).map { [$0.title + ($0.state == .on ? " ☑" : "")] } ?? (v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(said) }
+            if let s = w.attachedSheet {
+                log("removing one that is not used: \(said(s.contentView!).filter { !$0.isEmpty })")
+                drawn(s, "remove-other")
+                w.endSheet(s)
+            }
+            await pause(0.4)
+        }
         // Taking one out, and where its tabs go (图 3).
         HubMove.take("desk-pc", in: w)
         await pause(0.7)
@@ -128,7 +149,16 @@ extension DebugDesignTests {
             await pause(0.4)
         }
 
+        // This Mac uses none of them, and its own service is in the network all the same (a page
+        // has brought it in): the services are listed, the machines keep their marks.
+        hub.set(nil)
+        _ = LinkedMachines.shared.setServicesForTests(["studio": studio, "nas": nas, "desk-pc": pc])
+        Linked.shared.setForTests(said([]), ids: [:])
+        await pause(0.5)
+        log("using none: alone \(hub.isAlone), cells: \(panel.cellsForTests.prefix(7).joined(separator: " | "))")
+        await picture(w, "hand-list-none")
         Linked.shared.setForTests(nil)
+        _ = LinkedMachines.shared.setServicesForTests(servicesBefore)
         HubWatch.shared.delayForTests = [:]
         hub.set(nil)
         await pause(0.3)
@@ -198,6 +228,38 @@ extension DebugDesignTests {
         hub.keep("inner", by: nil)
 
         switch phase {
+        case "other":
+            // This Mac does without it while something still runs there: it stays in the
+            // network, is listed on its machine all the same, and leaves from here (§23.14 图 3).
+            let panel = c.sessionsForTests
+            if panel.view.isHidden { c.toggleSessionsPanel(nil) }
+            center.openTab(there)
+            let own = center.active
+            await until("its own, kept there", 25) { own?.isLive == true && own?.isOnServer == true && own?.keptBy == "there" }
+            await until("the network says where it runs", 25) { LinkedMachines.shared.service(on: "there")?.lowercased() == its.lowercased() }
+            log("used: cells \(panel.cellsForTests.prefix(3).joined(separator: " | "))")
+            hub.remove("there")
+            await until("not used, and of the network", 20) { Linked.shared.unused(on: "there") != nil && !hub.names.contains("there") }
+            await pause(1.5)
+            func buttons(_ v: NSView) -> [String] { ((v as? NSButton).map { $0.isHidden || $0.title.isEmpty ? [] : [$0.title] } ?? []) + v.subviews.flatMap(buttons) }
+            let p = HubPopover("there")
+            _ = p.view
+            log("not used: cells \(panel.cellsForTests.prefix(3).joined(separator: " | ")); popover \(HubPopover.said("there")) \(buttons(p.view)); its own goes on \(own?.isLive == true); before \(hub.before)")
+            await picture(w, "hand-other-live")
+            if let m = Linked.shared.unused(on: "there") {
+                log("removed: \(await Linked.shared.takeOut(m, along: true) ?? "done")")
+                await until("no member any more", 10) { Linked.shared.net?.service(its) == nil }
+                await pause(0.5)
+                log("then: cells \(panel.cellsForTests.prefix(3).joined(separator: " | ")); single \(Linked.shared.isSingle); services \(Linked.shared.net?.services.map(\.name) ?? [])")
+            }
+            // Those that earlier trials left in the list never come back: each has a row without a
+            // machine, and leaves from there.
+            let left = Linked.shared.others.filter { Linked.shared.other(key: Linked.key(other: $0)) != nil }
+            log("left by earlier trials: \(left.map { "\($0.name) there \(Linked.shared.isThere($0).map { "\($0)" } ?? "unknown") popover \(HubPopover.said(Linked.key(other: $0)))" })")
+            for m in left { if let why = await Linked.shared.takeOut(m, along: true) { log("not removed: \(why)") } }
+            await until("only this Mac is left", 10) { Linked.shared.isSingle }
+            await pause(0.4)
+            log("cells \(panel.cellsForTests.prefix(3).joined(separator: " | ")); services \(Linked.shared.net?.services.map(\.name) ?? []), devices \(Linked.shared.everyDevice.map(\.name))")
         case "wiped":
             // All of it is deleted on the machine behind carTerm's back: when this Mac is
             // connected to it the next time, it does without it, and its key leaves the list.
