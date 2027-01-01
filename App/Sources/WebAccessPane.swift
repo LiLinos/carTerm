@@ -103,9 +103,10 @@ final class WebAccessPane: NSViewController, NSTableViewDataSource, NSTableViewD
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 10
-        for i in [7, 8, 9] { grid.row(at: i).rowAlignment = .none }
-        grid.cell(atColumnIndex: 0, rowIndex: 8).yPlacement = .top
-        for i in [4, 5] { grid.row(at: i).isHidden = !KeptPrograms.shared.canStay }
+        // By what is in them: a number that is off by one throws, and no page of the settings opens.
+        for v in [qr, list, pairRow] { grid.cell(for: v)?.row?.rowAlignment = .none }
+        grid.cell(for: list)?.row?.cell(at: 0).yPlacement = .top
+        for v in [alone, aloneNote] { grid.cell(for: v)?.row?.isHidden = !KeptPrograms.shared.canStay }
         grid.translatesAutoresizingMaskIntoConstraints = false
         let v = NSView()
         v.addSubview(grid)
