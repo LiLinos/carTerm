@@ -351,7 +351,8 @@ pub fn remove() {
     boot::off();
     wsl::off();
     let (dir, all) = (folder(), os::ours());
-    for f in ["service", "service.lock", "starting.lock", "guard.lock", "service.log", "service.json", "macs.json", "agent", "id", "service.link", "service.link.pub", "service.members", "service.members.new"] {
+    // `service.new`: what was being written when it was cut short.
+    for f in ["service", "service.lock", "starting.lock", "guard.lock", "service.log", "service.json", "service.new", "macs.json", "agent", "id", "service.link", "service.link.pub", "service.members", "service.members.new", "service.machines"] {
         let _ = fs::remove_file(dir.join(f));
     }
     for f in ["carterm-service", "version", "new"] {

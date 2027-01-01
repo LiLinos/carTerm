@@ -239,6 +239,41 @@ fn machines_of_one_network() {
     let _ = ma;
 }
 
+/// Taken away from its machine (`carterm-service remove`), a service of a network leaves no
+/// file of its own there: also not what it kept of the network's machines.
+#[test]
+fn removed_it_leaves_nothing() {
+    // Only where the folder of the command line is the one of this test (`shell::folder`: by
+    // the host's name, which a Mac does not say).
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let (a, b) = (One::new("r"), One::new("s"));
+    fs::create_dir_all(a.home.join(".config/carterm")).unwrap();
+    fs::write(a.home.join(".config/carterm/hosts.json"), json!({ "nas": { "hostName": "10.0.0.1" } }).to_string()).unwrap();
+    let mb = b.members();
+    let said = a.ask(json!({ "t": "admit", "key": mb["key"], "service": true, "id": mb["id"], "name": "s" }));
+    assert_eq!(b.ask(json!({ "t": "join", "records": said["records"] }))["standing"], "member");
+    let ours = a.home.join(".carterm");
+    comes("what it keeps of the machines", || ours.join("server/service.machines").exists());
+    // Never the table of whoever runs the test.
+    let bin = a.home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("crontab"), "#!/bin/sh\necho 'no crontab for me' >&2\nexit 1\n").unwrap();
+    fs::set_permissions(bin.join("crontab"), std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let done = Command::new(PROGRAM).arg("remove").env_clear().env("HOME", &a.home).env("USER", "me").env("PATH", format!("{}:/usr/bin:/bin", bin.display())).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
+    assert!(done.success(), "{done}");
+    fn all(dir: &std::path::Path, found: &mut Vec<String>) {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            found.push(e.path().display().to_string());
+            all(&e.path(), found);
+        }
+    }
+    let mut left = vec![];
+    all(&ours, &mut left);
+    assert!(left.is_empty() && !ours.exists(), "{left:?}");
+}
+
 /// One of them keeps a tab on another machine; the other takes it over, and the first lets go.
 #[test]
 fn a_tab_goes_from_one_to_the_other() {
