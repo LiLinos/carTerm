@@ -158,6 +158,101 @@
 - 有好几处要说时，每处按 ⇧↩ 先攒着，最后按 ⌘L 再按 ↩ 一起交过去。看 `git diff` 时，选中的几行会带上文件名和行号。
 - 睡眠醒来或网络恢复后，服务器标签页自动重新连接，tmux 会话和端口转发一起恢复。其他原因的断线，点一下重连。
 
+## 命令行、脚本和 AI
+
+### `carterm` 命令
+
+在 carTerm 的标签页里直接能用，Mac、Linux、Windows 一样。它看得到、也能操作**所有后台**的标签页和机器，不只是这一台的。
+
+```sh
+carterm tabs                                  # 所有标签页：编号、在跑什么、目录、多久没输出
+carterm open pc -- nvidia-smi -l 2            # 在 pc 上新开标签页跑这条命令，打印编号
+carterm read 3f2 --last                       # 那个标签页里上一条命令的输出
+carterm send 3f2 'make test' --enter          # 往里打字
+carterm wait 3f2 --timeout 600                # 等命令结束
+carterm run pc -- 'df -h | head -3'           # 在 pc 上执行，输出和退出码照原样
+carterm run pc --job train -- ./train.sh      # 断开后继续跑；同样的命令再来一次就是接着等
+carterm cp pc:~/out/loss.png .                # 复制文件，两边都可以是 机器:路径
+carterm ask "部署到生产？" 部署 再等等          # 在 Mac 窗口和手机上弹出来，打印选中的
+```
+
+- 标签页写编号的前几位，或者名称的一部分；不写就是自己所在的那个。
+- `carterm help` 列出全部命令，`carterm help open` 是一个命令的全部选项。补全：把 `source <(carterm completion zsh)` 写进 `.zshrc`，bash、fish、PowerShell 也有。
+- `--` 后面只有一个词时，当作一行 shell 命令，可以有 `|`、`&&`；有几个词时就是程序和它的参数，空格和引号原样送到。
+- Ctrl-C 结束 `open` 打开的那条命令后，标签页里接着是 shell。加 `--wait` 时等它结束，标签页随之关闭，退出码就是它的。
+- 在 Mac 上别的终端里也想用，做一个链接：`sudo ln -s /Applications/CarTerm.app/Contents/Helpers/bin/carterm /usr/local/bin/carterm`。
+
+**给程序用。** 接管道时每条一行，字段用制表符隔开，没有表头。`tabs`、`hosts`、`read`、`where`、`watch`、`jobs`、`script` 加 `--json` 是固定的格式，字段名不会改，以后只会增加：
+
+| 命令 | 字段 |
+|---|---|
+| `tabs` | `id`、`name`、`title`、`service`（哪台后台）、`machine`（在哪台机器）、`host`（登录到哪台，在本机为 `null`）、`program` 和 `command`（在跑什么）、`folder`、`at_prompt`（是否停在提示符）、`state`（`working`、`waiting`、`done`、`error`、`attention`、`connecting`、`lost`、`ended`）、`message`、`idle`（几秒没有输出）、`full_screen`、`read_only` |
+| `hosts` | `here`（这台），`machines`：`name`、`detail`（地址）、`red`、`connected`、`service`（它自己的后台） |
+| `watch` | 每行一个：`event`、`tab`，`finished` 另有 `command`、`code`、`seconds` |
+| `jobs` | `name`、`command`、`state`、`code`、`started` |
+
+退出码：0 成；1 没做成；2 用法不对；3 人没有同意或没有回答；4 没有这个标签页、机器或任务；124 等到了时间；255 连接断了。`run` 和 `open --wait` 用那条命令自己的。
+
+### 脚本
+
+用 Lua 写，给 carTerm 加自己的命令，或者在某件事发生时做点什么。在 **设置 → 脚本** 里新建，Mac 和网页上都行；文件在 `~/.config/carterm/scripts/` 里，也可以用自己的编辑器写。
+
+```lua
+local c = require "carterm"
+
+-- 命令面板里多一条“开工”，也可以在“设置 → 快捷键”里给它配快捷键
+c.command("开工", function()
+  local t = c.open { host = "pc", cwd = "~/proj", run = "claude" }
+  t:split { side = "right", run = "nvidia-smi -l 2" }
+  c.open { host = "nas", run = "docker logs -f web" }
+end)
+
+-- 跑了十分钟以上的命令结束时，发通知
+c.on("finished", function(tab, e)
+  if e.seconds > 600 then c.notify(tab.name .. " 结束，退出码 " .. e.code) end
+end)
+
+-- 每小时看一次磁盘
+c.every(3600, function()
+  local r = c.run("nas", "df --output=pcent / | tail -1")
+  if tonumber(r.out:match("%d+")) > 90 then c.notify("nas 的磁盘快满了") end
+end)
+```
+
+- **新写的、改过的脚本要在“设置 → 脚本”里点一次“允许”才运行**，在网页的编辑框里保存的直接算允许。命令行和 agent 不能代点。
+- 脚本和机器列表一样同步到各台后台。标签页的事件由保管它的那台后台处理，所以一件事只响应一次；`c.every` 只在最后改这个文件的那台上跑。
+- 命令在 Mac 的命令面板和“显示 → 脚本”里，在网页上齿轮旁边的卷轴按钮里，手机上打开标签页后在 **⋯** 里；也可以用 `carterm script run 开工`。
+- 想在输出里出现某段文字时运行：在 **设置 → 终端 → 触发器** 的规则里，“脚本”一栏选这条命令；那一行文字是函数的第二个参数。
+- 出错时写明文件和行号，在设置的“输出”里，或者 `carterm script log -f`。
+
+| 能用的 | |
+|---|---|
+| `c.command(名称, 函数)`、`c.on(事件, 函数)`、`c.every(秒, 函数)` | 加命令；事件有 `opened`、`closed`、`connected`、`disconnected`、`finished`、`waiting`、`done`、`bell`、`directory`、`started`；定时 |
+| `c.open{host=, cwd=, run=, name=, focus=}`、`c.tabs()`、`c.tab(名称)` | 打开、列出、找标签页 |
+| `t:read()`、`t:send(文字, 键)`、`t:wait()`、`t:split{}`、`t:rename()`、`t:select()`、`t:status()`、`t:info()`、`t:close()` | 对一个标签页做的；它的字段和 `carterm tabs --json` 一样 |
+| `c.run(机器, 命令, {cwd=, timeout=, job=})`、`c.hosts()`、`c.here()` | 执行命令，得到 `code`、`out`、`err` |
+| `c.read(文件)`、`c.write(文件, 内容)`、`c.list(目录)`、`c.show(文件)` | 文件写成 `机器:路径` |
+| `c.notify(文字, 标题)`、`c.ask(问题, {答案…})`、`c.sleep(秒)`、`c.log(…)` | 通知、提问、等待、记录 |
+
+想用别的语言写，用 `carterm` 命令，事件来自 `carterm watch --json`。
+
+### 让 AI 用
+
+在 carTerm 的标签页里启动的 Claude Code、Codex、Pi 等，可以看别的标签页、在你的各台机器上执行命令和改文件、向你提问。
+
+- **Mac 上**：**设置 → Agent → 接入 agent…**，一键添加。
+- **Linux 和 Windows 上**：Claude Code 执行一次 `claude mcp add -s user carterm -- carterm mcp`（Linux 上找不到命令时写全 `~/.local/bin/carterm`）；Pi 执行一次 `carterm skill --install pi`。
+
+规矩在哪台机器上都一样：
+
+- 标成红色的机器，执行命令、写文件之前先问你；它的标签页只能看。
+- 往标签页里打字，每次都问你（Claude Code 经 MCP 时用它自己的确认）。脚本和你自己敲的 `carterm send` 不问。
+- 问题同时出现在 Mac 的窗口和打开着的网页上，手机也在内，先答的算数。两分钟没有人答，就当作不同意。
+
+agent 正在跑的命令列在标签栏右端，网页上在标签页列表下面：点开看输出，也能停掉。
+
+网页上选中终端里的一段文字，下面会出现“交给 agent”，和 ⌘L 一样：内容连同机器和目录放进正在跑的那个 agent 的输入框，不会自动发送。
+
 ## 在手机和平板上用
 
 用 iPhone 或 iPad 的浏览器看这台 Mac 上的标签页，也能打字：人不在电脑前时回答 Claude Code、看看训练跑到哪里、在服务器上敲几条命令。手机上的网页只是显示和输入，标签页由[后台](#后台会话由谁保管)保管，所以保管它的那台机器要开着。Mac 保管的，Mac 要醒着，carTerm 平时也要开着，打开一个开关后关着也行；由服务器保管的，Mac 关着也能用。两样都见下文。
@@ -268,7 +363,8 @@ curl -fsSL https://github.com/LiLinos/carTerm/releases/latest/download/install.s
 - 开机后自己起来，用你自己的 systemd 用户服务，没有就在 crontab 里加一行。重启之后，原来在跑的程序不会回来。
 - `carterm update` 会核对签名，要 OpenSSH 8.1 以上；更旧的系统重新运行上面的安装命令，效果一样。
 - 机器列表和设置是两个文本文件，可以直接改，格式见[设置文件](settings-file.md)。
-- AI 接口只在 Mac 上有。把数据库这类端口转到自己的电脑上，也只有 Mac 的窗口能做；看网页用列表顶上的“端口”。
+- 让 Claude Code、Pi 等用上 carTerm，见[命令行、脚本和 AI](#命令行脚本和-ai)。
+- 把数据库这类端口转到自己的电脑上，只有 Mac 的窗口能做；看网页用列表顶上的“端口”。
 - 几台装了 carTerm 的机器要合成一个列表，在网页上点 **添加机器或后台…**，或者在 Mac 上加，见[后台](#后台会话由谁保管)。
 
 ## 装在 Windows 上

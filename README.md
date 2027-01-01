@@ -27,7 +27,8 @@ What I do every day is mostly connecting to servers and developing with AI CLIs,
 
 - **Claude Code's status is on its tab**: an orange dot when it is waiting for you, green when it is done, red after an error. ⌘U goes to the tab that is waiting.
 - **Paste a screenshot to a CLI on the server.** carTerm uploads the image first and then fills in its path there. Dragging a file in from the Finder works the same way.
-- **AI tools can use the servers you are connected to.** Claude Code or Codex in a local tab runs commands and edits files on them through [carTerm's MCP server](#connect-ai-tools). On hosts you tagged red, it has to ask you first.
+- **AI tools can use the servers you are connected to.** Claude Code, Codex or Pi in a tab runs commands and edits files on them through [carTerm's interface](#connect-ai-tools). On hosts you tagged red, it has to ask you first.
+- **A command line and scripts.** `carterm` opens, reads and types into tabs, runs commands and copies files, on any of your machines. In Lua you can add commands of your own, or have something done when something happens ([how](docs/guide.md#command-line-scripts-and-ai)).
 - **Carry on from your phone.** See the Mac's tabs in the browser of an iPhone or iPad, answer the Claude Code that is waiting, run a few commands, or fix a line in a file. The phone connects through your own Tailscale network; tabs kept by a service on a server are there while the Mac is off. It is off by default; [how to set it up](docs/guide.md#on-a-phone-or-tablet).
 - **It works without a Mac too.** Install carTerm on a Linux machine that is always on, and the browser of a phone, a tablet or any computer is a complete terminal ([how](docs/guide.md#on-linux-without-a-mac)). It can also be installed on Windows ([how](docs/guide.md#on-windows)).
 - **Updates don't interrupt anything.** While a new version is installed, ssh sessions, an unsaved vim or a half-finished AI task in your tabs keep running. When you quit, carTerm asks whether they should stay; those that do come back with everything they printed.
@@ -71,7 +72,9 @@ For Claude Code, once:
 claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp
 ```
 
-**Settings → Agent → Connect Agents…** does the same with one click, and has the configuration for Codex and Gemini CLI (Gemini CLI is untested). It works for tools started in a carTerm local tab.
+**Settings → Agent → Connect Agents…** does the same with one click, and has the configuration for Codex and Gemini CLI (Gemini CLI is untested); for Pi it is one click there too. It works for tools started in a tab of carTerm.
+
+On a service on Linux or Windows, end the line above with `carterm mcp` instead; for Pi, run `carterm skill --install pi` once ([more](docs/guide.md#for-ai-tools)).
 
 Their own `ssh`, `scp` and `rsync` can use carTerm's connections too, with `-F ~/.carterm/ssh_config`; the MCP server tells them so. Hosts you tagged red are left out.
 

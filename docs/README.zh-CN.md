@@ -27,7 +27,8 @@ Windows 上有 MobaXterm，终端、远程文件、服务器列表都在一个�
 
 - **标签上能看到 Claude Code 的状态**：等你回答时是橙点，做完是绿点，出错是红点。⌘U 跳到在等你的那个标签。
 - **截图可以直接粘贴给服务器上的 CLI**：carTerm 先把图传上去，再填入服务器上的路径。从访达拖文件进来也一样。
-- **AI 可以用你已经连上的服务器**：本机标签里的 Claude Code、Codex 通过 [carTerm 的 MCP 服务](#接入-ai-工具)在服务器上执行命令、改文件。标成红色的主机，动手前会先问你。
+- **AI 可以用你已经连上的服务器**：标签页里的 Claude Code、Codex、Pi 通过 [carTerm 的接口](#接入-ai-工具)在服务器上执行命令、改文件。标成红色的主机，动手前会先问你。
+- **能用命令和脚本操作**：`carterm` 命令在任何一台机器上打开、读写标签页，执行命令、复制文件；用 Lua 可以加自己的命令，或者在某件事发生时做点什么。[用法](guide.zh-CN.md#命令行脚本和-ai)。
 - **离开电脑也能接着用**：在 iPhone、iPad 的浏览器里看这台 Mac 上的标签，回答在等你的 Claude Code，敲几条命令，或者改文件里的一行。手机经过你自己的 Tailscale 网络连过来；由服务器保管的标签页，Mac 关着也能看。默认关闭，[设置方法](guide.zh-CN.md#在手机和平板上用)。
 - **没有 Mac 也能用**：在一台常开的 Linux 上装好 carTerm，手机、平板和任何电脑的浏览器打开就是完整的终端，[做法](guide.zh-CN.md#装在-linux-上)。Windows 上也能装，[做法](guide.zh-CN.md#装在-windows-上)。
 - **更新时程序不会断**：装新版本期间，标签里的 ssh 会话、没存盘的 vim、跑到一半的 AI 任务都继续运行。退出时也可以选择留着它们，再打开时连同期间的输出一起回来。
@@ -71,7 +72,9 @@ Claude Code 执行一次：
 claude mcp add -s user carterm -- /Applications/CarTerm.app/Contents/MacOS/CarTerm --mcp
 ```
 
-也可以在 **设置 → Agent → 接入 agent…** 里一键添加；那里还有 Codex 和 Gemini CLI 的配置（Gemini CLI 未实测）。在 carTerm 本机标签里启动的工具才能使用。
+也可以在 **设置 → Agent → 接入 agent…** 里一键添加；那里还有 Codex 和 Gemini CLI 的配置（Gemini CLI 未实测），Pi 在那里也是一键。在 carTerm 的标签页里启动的工具才能使用。
+
+在 Linux 和 Windows 的后台上，把上面那一行最后的部分换成 `carterm mcp`；Pi 执行一次 `carterm skill --install pi`。[细节](guide.zh-CN.md#让-ai-用)。
 
 这些工具自己运行的 `ssh`、`scp`、`rsync` 也能走 carTerm 已有的连接：加上 `-F ~/.carterm/ssh_config`，它们从 MCP 的说明里知道这一点。标成红色的主机除外。
 

@@ -158,6 +158,101 @@ The bottom panel also holds transfers and a local shell.
 - For several places at once, press ⇧↩ at each to keep it, then ⌘L and ↩ to hand them over together. Lines selected in a `git diff` come with their file and line number.
 - After sleep or a lost network, server tabs reconnect on their own, tmux sessions and port forwards included. After other disconnects, one click reconnects.
 
+## Command line, scripts and AI
+
+### The `carterm` command
+
+It works in every tab of carTerm, the same on a Mac, Linux and Windows. It sees and drives the tabs and machines of **all your services**, not only of the one you are at.
+
+```sh
+carterm tabs                                  # all tabs: id, what runs, folder, how long it has been silent
+carterm open pc -- nvidia-smi -l 2            # a new tab on pc that runs this; prints its id
+carterm read 3f2 --last                       # what the last command in that tab printed
+carterm send 3f2 'make test' --enter          # type into it
+carterm wait 3f2 --timeout 600                # until the command has ended
+carterm run pc -- 'df -h | head -3'           # run it on pc; output and exit code are its own
+carterm run pc --job train -- ./train.sh      # goes on when you disconnect; the same again waits on
+carterm cp pc:~/out/loss.png .                # copy a file; either side may be machine:path
+carterm ask "Deploy to production?" Deploy Later   # asks in the Mac's window and on your phone, prints the answer
+```
+
+- A tab is the beginning of its id, or part of its name. Without one, it is the tab you are in.
+- `carterm help` lists the commands, `carterm help open` all options of one. Completion: put `source <(carterm completion zsh)` into your `.zshrc`; bash, fish and PowerShell have it too.
+- A single word after `--` is a line for the shell and may have `|` and `&&` in it. Several words are a program and its arguments, passed on as they are, spaces and quotes included.
+- After Ctrl-C has ended the command that `open` was given, the tab goes on with a shell. With `--wait`, `open` waits for its end, closes the tab, and has its exit code.
+- For other terminals on a Mac, make a link: `sudo ln -s /Applications/CarTerm.app/Contents/Helpers/bin/carterm /usr/local/bin/carterm`.
+
+**For programs.** Into a pipe it writes one line each, with tabs between the fields and no heading. With `--json`, `tabs`, `hosts`, `read`, `where`, `watch`, `jobs` and `script` have a fixed format; fields may be added, but do not change:
+
+| Command | Fields |
+|---|---|
+| `tabs` | `id`, `name`, `title`, `service` (which one keeps it), `machine` (where it is), `host` (what it is logged in to; `null` on the service's own machine), `program` and `command` (what runs), `folder`, `at_prompt`, `state` (`working`, `waiting`, `done`, `error`, `attention`, `connecting`, `lost`, `ended`), `message`, `idle` (seconds without output), `full_screen`, `read_only` |
+| `hosts` | `here` (this one); `machines`: `name`, `detail` (address), `red`, `connected`, `service` (its own) |
+| `watch` | one per line: `event`, `tab`; `finished` also has `command`, `code`, `seconds` |
+| `jobs` | `name`, `command`, `state`, `code`, `started` |
+
+Exit codes: 0 done; 1 it did not work; 2 wrong usage; 3 the user said no or did not answer; 4 no such tab, machine or job; 124 the time was over; 255 the connection is lost. `run` and `open --wait` have those of the command.
+
+### Scripts
+
+Written in Lua, they add commands of your own to carTerm, or do something when something happens. Make one in **Settings → Scripts**, on the Mac or on the page. The files are in `~/.config/carterm/scripts/`, so your own editor will do as well.
+
+```lua
+local c = require "carterm"
+
+-- One more command in the command palette; Settings → Shortcuts can give it a key
+c.command("Start work", function()
+  local t = c.open { host = "pc", cwd = "~/proj", run = "claude" }
+  t:split { side = "right", run = "nvidia-smi -l 2" }
+  c.open { host = "nas", run = "docker logs -f web" }
+end)
+
+-- A notification when a command that took more than ten minutes has ended
+c.on("finished", function(tab, e)
+  if e.seconds > 600 then c.notify(tab.name .. " has ended with " .. e.code) end
+end)
+
+-- A look at the disk every hour
+c.every(3600, function()
+  local r = c.run("nas", "df --output=pcent / | tail -1")
+  if tonumber(r.out:match("%d+")) > 90 then c.notify("The disk of nas is nearly full") end
+end)
+```
+
+- **A new or changed script runs once you have clicked Allow in Settings → Scripts.** What you save in the page's editor is allowed with that. Neither the command line nor an agent can do it for you.
+- Scripts are the same on all your services, as the list of machines is. The service that keeps a tab handles its events, so each is answered once; `c.every` runs only where the file was last changed.
+- The commands are in the Mac's command palette and in **View → Scripts**; on the page, behind the scroll next to the gear, and on a phone also in **⋯** of an open tab. `carterm script run "Start work"` does the same.
+- To run one when certain text appears in the output, pick the command under “Script” in a rule of **Settings → Terminal → Triggers**. The line is the function's second argument.
+- Errors name the file and the line. They are under “Output” in the settings, and in `carterm script log -f`.
+
+| What there is | |
+|---|---|
+| `c.command(name, f)`, `c.on(event, f)`, `c.every(seconds, f)` | a command; an event: `opened`, `closed`, `connected`, `disconnected`, `finished`, `waiting`, `done`, `bell`, `directory`, `started`; by the clock |
+| `c.open{host=, cwd=, run=, name=, focus=}`, `c.tabs()`, `c.tab(name)` | open, list and find tabs |
+| `t:read()`, `t:send(text, keys)`, `t:wait()`, `t:split{}`, `t:rename()`, `t:select()`, `t:status()`, `t:info()`, `t:close()` | what a tab can do; its fields are those of `carterm tabs --json` |
+| `c.run(machine, command, {cwd=, timeout=, job=})`, `c.hosts()`, `c.here()` | run a command; you get `code`, `out`, `err` |
+| `c.read(file)`, `c.write(file, text)`, `c.list(folder)`, `c.show(file)` | a file is `machine:path` |
+| `c.notify(text, title)`, `c.ask(question, {answers…})`, `c.sleep(seconds)`, `c.log(…)` | tell, ask, wait, write down |
+
+For other languages there are the `carterm` command and the events of `carterm watch --json`.
+
+### For AI tools
+
+Claude Code, Codex, Pi and others that were started in a tab of carTerm can look at your other tabs, run commands and edit files on your machines, and ask you questions.
+
+- **On a Mac:** **Settings → Agent → Connect Agents…** adds it with one click.
+- **On Linux and Windows:** for Claude Code, run `claude mcp add -s user carterm -- carterm mcp` once (on Linux, write `~/.local/bin/carterm` if the command is not found); for Pi, `carterm skill --install pi`.
+
+The rules are the same on every machine:
+
+- On a machine tagged red, you are asked before a command runs or a file is written. Its tabs can only be looked at.
+- You are asked each time something is to be typed into a tab (Claude Code asks you itself when it goes through MCP). Scripts, and `carterm send` when you type it, do not ask.
+- A question appears in the Mac's window and on every open page at once, your phone included; the first answer counts. After two minutes without one, it is a no.
+
+What agents are running is at the right end of the tab bar, and under the list of tabs on the page: click it to see the output, or to stop it.
+
+Select something in a terminal on the page and “Give to Agent” appears below it. Like ⌘L, it puts the text with its machine and folder into the input of the agent that is running. It is not sent.
+
 ## On a phone or tablet
 
 See this Mac's tabs in the browser of an iPhone or iPad, and type in them: answer Claude Code, look how far a training run is, or run a few commands on a server while you are away from the desk. The page only shows them and takes what you type. Tabs are kept by a [service](#the-service-who-keeps-your-sessions), so the machine that keeps a tab has to be on. For those kept by this Mac, the Mac has to be awake, with carTerm open unless you turn on a switch; for those given to a server, the Mac may be off. Both are described below.
@@ -268,7 +363,8 @@ It needs no administrator rights, downloads about 5 MB and runs on x86-64 and AR
 - It starts with the computer, by a systemd service of your own user, or by a line in your crontab where there is none. Programs that were running before a restart do not come back.
 - `carterm update` checks the signature and needs OpenSSH 8.1 or newer for it. On an older system, run the command above again; it does the same.
 - The machines and settings are two text files that you can edit; see [Settings files](settings-file.md).
-- The interface for AI tools is only on the Mac. Bringing a port such as a database's to your own computer also takes the Mac's window; for web pages, use “Ports” at the top of the list.
+- To let Claude Code, Pi and others use carTerm, see [Command line, scripts and AI](#command-line-scripts-and-ai).
+- Bringing a port such as a database's to your own computer takes the Mac's window; for web pages, use “Ports” at the top of the list.
 - To link several machines with carTerm into one list, choose **Add a Machine or Service…** on the page, or do it from a Mac; see [The service](#the-service-who-keeps-your-sessions).
 
 ## On Windows
