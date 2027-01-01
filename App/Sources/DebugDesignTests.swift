@@ -54,7 +54,7 @@ enum DebugDesignTests {
         "web": web,
         "machines": machines,
         "hub": hub, "hubJoin": hubJoin, "byAddress": byAddress, "byAddressUse": byAddressUse,
-        "linked": linked, "linkedLive": linkedLive, "linkedHand": linkedHand, "linkedHandLive": linkedHandLive,
+        "linked": linked, "linkedLive": linkedLive, "linkedHand": linkedHand, "linkedHandLive": linkedHandLive, "linkedMachines": linkedMachines,
     ]
 
     /// The file list's columns against its panel, after every way the panel gets a width.

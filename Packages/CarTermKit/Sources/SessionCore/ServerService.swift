@@ -240,6 +240,9 @@ public enum ServerService {
     /// That one lets another in, which says who it is on the input (`LinkedAsk.admit`); the
     /// answer has the records.
     public static var linkAdmit: Said { Said(["link", "admit"]) }
+    /// That one hears what another service has of the network's machines, on the input, and
+    /// says what it has itself (`SharedMachines.Answer`).
+    public static var linkMachines: Said { Said(["link", "machines"]) }
     /// That one takes a tab over: what is known of it on the input (`LinkedAsk.take`).
     public static var linkTake: Said { Said(["link", "take"]) }
 

@@ -333,6 +333,9 @@ final class HubSheet: NSWindowController {
                     return
                 }
                 Hub.shared.add(hub.value)
+                // One network first: it goes by the network's list of machines (§23.14 第 3 步).
+                await HubLogins.shared.tell(hub)
+                await Linked.shared.link(hub, again: true)
             }
             for r in others { HubLogins.shared.drop(r.name, on: hub.value) }
             var allWell = true

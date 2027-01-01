@@ -355,16 +355,21 @@ fn with<R>(changes: bool, f: impl FnOnce(&mut Kept, &str, &str) -> R) -> Option<
     Some(r)
 }
 
-/// For the others of the network. None: this service is in none.
+/// For the others of the network, with whose they are. None: this service is in none.
 pub fn state() -> Option<Value> {
-    with(false, |k, _, _| json!({ "items": k.items }))
+    with(false, |k, me, _| json!({ "items": k.items, "id": me }))
 }
 /// Which items these are, in a few letters: for whoever only wants to know when they are others.
 pub fn mark() -> String {
     with(false, |k, _, _| mark_of(&k.items)).unwrap_or_default()
 }
-/// What another service of the network has. true: something of it is new here.
+/// What another service of the network has. true: something of it is new here. Those of a
+/// service that is no member here are of another network, and not taken.
 pub fn take(theirs: &Value) -> bool {
+    let from = theirs["id"].as_str().unwrap_or("");
+    if !link().members().iter().any(|m| m.service && m.id.eq_ignore_ascii_case(from)) {
+        return false;
+    }
     let Ok(items) = serde_json::from_value::<Items>(theirs["items"].clone()) else { return false };
     with(true, |k, _, _| merge(&mut k.items, items)).unwrap_or(false)
 }
@@ -420,7 +425,8 @@ pub fn asked(a: Asked) -> Value {
     }
     // What the machines are called here, by which item each is: for a Mac that asks for one.
     let names: Map<String, Value> = with(false, |k, _, _| k.base.iter().map(|(n, h)| (h.born.clone(), n.clone().into())).collect()).unwrap_or_default();
-    let mut v = json!({ "t": "machines", "state": state(), "names": names });
+    // `at`: which items these are now, as the line that carTerm watches says it (`mesh::told`).
+    let mut v = json!({ "t": "machines", "state": state(), "names": names, "at": mark() });
     if let Some(t) = told {
         (v["list"], v["renamed"], v["borns"], v["mark"]) = (json!(t.list), json!(t.renamed), json!(t.borns), t.mark.into());
     }
@@ -443,7 +449,10 @@ fn way(jump: &str, hosts: &Entry, aliases: &Entry, user: &str, depth: usize) -> 
     for (i, h) in jump.split(',').map(str::trim).filter(|h| !h.is_empty()).enumerate() {
         let its = hosts.get(h).and_then(Value::as_object).filter(|e| e.contains_key("hostName")).or_else(|| aliases.get(h).and_then(Value::as_object));
         let Some(e) = its.filter(|_| depth < 8) else {
-            out.push(if h.contains('@') || user.is_empty() { h.to_string() } else { format!("{user}@{h}") });
+            let (who, at) = h.rsplit_once('@').unwrap_or((user, h));
+            // As ssh reads one on the way: an IPv6 address in brackets.
+            let at = if at.matches(':').count() > 1 && !at.starts_with('[') { format!("[{at}]") } else { at.to_string() };
+            out.push(if who.is_empty() { at } else { format!("{who}@{at}") });
             continue;
         };
         if let Some(j) = e.get("proxyJump").and_then(Value::as_str).filter(|_| i == 0) {
@@ -451,7 +460,10 @@ fn way(jump: &str, hosts: &Entry, aliases: &Entry, user: &str, depth: usize) -> 
         }
         let (host, port) = (e["hostName"].as_str().unwrap_or(h), e.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()));
         let who = e.get("user").and_then(Value::as_str).unwrap_or(user);
-        out.push(format!("{}{}", if who.is_empty() { String::new() } else { format!("{who}@") }, own::with_port(host, port)));
+        // As ssh reads one on the way: an IPv6 address in brackets.
+        let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_string() };
+        let at = port.filter(|p| *p != 22).map_or(host.clone(), |p| format!("{host}:{p}"));
+        out.push(format!("{}{at}", if who.is_empty() { String::new() } else { format!("{who}@") }));
     }
     out.join(",")
 }
@@ -462,39 +474,66 @@ fn way(jump: &str, hosts: &Entry, aliases: &Entry, user: &str, depth: usize) -> 
 pub fn said_of(hosts: &Entry, aliases: &Entry, own_name: &str, user: &str) -> Said {
     let mut s = Said::default();
     let names: BTreeSet<&String> = hosts.keys().chain(aliases.keys()).collect();
-    for name in names.into_iter().filter(|n| own::is_name(n) && !n.starts_with("docker:")) {
-        // This machine itself is one of them when somebody has said where it is.
-        let (said, alias) = (hosts.get(name).map(|v| v.as_object()), aliases.get(name).and_then(Value::as_object).filter(|_| name != own_name));
-        // Something that is no machine: not ours to touch.
-        let Some(said) = said.unwrap_or(Some(&Map::new())).cloned() else { continue };
-        // Only a Mac gets there: through a proxy of its own, or by the page of its service.
-        if said.contains_key("proxy") || said.contains_key("service") {
-            continue;
-        }
-        let mut e: Entry = said.iter().filter(|(k, _)| is_shared(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-        if !e.contains_key("hostName") {
-            // Where it is stands in the ssh config here; without that, it is only a colour.
-            let Some(a) = alias else { continue };
-            for k in FIXED {
-                e.remove(k);
+    for name in names {
+        match entry_of(name, hosts, aliases, own_name, user) {
+            Some((e, is_alias)) => {
+                if is_alias {
+                    s.fixed.insert(name.clone());
+                }
+                s.list.insert(name.clone(), e);
             }
-            e.extend(a.iter().filter(|(k, _)| FIXED.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())));
-            e.insert(OWNER.into(), own_name.into());
-            s.fixed.insert(name.clone());
+            // What this server says nothing of keeps its name here, and whatever the others have
+            // under that name stays theirs. Its own name is free: for what the others know it as.
+            None if name != own_name => {
+                s.fixed.insert(name.clone());
+                s.hold.insert(name.clone());
+            }
+            None => {}
         }
-        let host = e["hostName"].as_str().unwrap_or("");
-        if host.is_empty() || host == "localhost" || host == "::1" || host.starts_with("127.") {
-            continue;
-        }
-        if !e.contains_key("user") && !user.is_empty() {
-            e.insert("user".into(), user.into());
-        }
-        if let Some(j) = e.get("proxyJump").and_then(Value::as_str).map(|j| way(j, hosts, aliases, user, 0)) {
-            e.insert("proxyJump".into(), j.into());
-        }
-        s.list.insert(name.clone(), tidy(e));
     }
     s
+}
+/// One of them as the others are to have it, and whether its address stands in the ssh config
+/// here. None: nothing that they could use.
+fn entry_of(name: &str, hosts: &Entry, aliases: &Entry, own_name: &str, user: &str) -> Option<(Entry, bool)> {
+    if !own::is_name(name) || name.starts_with("docker:") {
+        return None;
+    }
+    // This machine itself is one of them when somebody has said where it is.
+    let alias = aliases.get(name).and_then(Value::as_object).filter(|_| name != own_name);
+    // Something that is no machine: not ours to touch.
+    let said = match hosts.get(name) {
+        Some(v) => v.as_object()?.clone(),
+        None => Map::new(),
+    };
+    // Only a Mac gets there: through a proxy of its own, or by the page of its service.
+    if said.contains_key("proxy") || said.contains_key("service") {
+        return None;
+    }
+    let mut e: Entry = said.iter().filter(|(k, _)| is_shared(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let is_alias = !e.contains_key("hostName");
+    if is_alias {
+        // Where it is stands in the ssh config here; without that, it is only a colour.
+        let a = alias?;
+        for k in FIXED {
+            e.remove(k);
+        }
+        e.extend(a.iter().filter(|(k, _)| FIXED.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())));
+        e.insert(OWNER.into(), own_name.into());
+    }
+    // This machine itself, a virtual machine on it perhaps: nobody else gets there. Behind
+    // another machine it is that one's.
+    let host = e.get("hostName").and_then(Value::as_str).unwrap_or("");
+    if host.is_empty() || !e.contains_key("proxyJump") && (host == "localhost" || host == "::1" || host.starts_with("127.")) {
+        return None;
+    }
+    if !e.contains_key("user") && !user.is_empty() {
+        e.insert("user".into(), user.into());
+    }
+    if let Some(j) = e.get("proxyJump").and_then(Value::as_str).map(|j| way(j, hosts, aliases, user, 0)) {
+        e.insert("proxyJump".into(), j.into());
+    }
+    Some((tidy(e), is_alias))
 }
 
 /// hosts.json as it is to be, when the list is to be as `told` has it. `said`: what it says
@@ -550,7 +589,7 @@ pub fn look() -> bool {
     let _one = ONE.lock().unwrap();
     let mine = link().who().map(|w| w.0).unwrap_or_default();
     let others = link().members().iter().filter(|m| m.service).count() > 1;
-    let mut news = false;
+    let (mut news, mut wrote) = (false, false);
     // Again when what was written is another list than was said.
     for _ in 0..3 {
         let o = own::load();
@@ -558,11 +597,14 @@ pub fn look() -> bool {
         let Ok(hosts) = own::hosts() else { break };
         let (aliases, unknown) = own::far(&o);
         let mut said = said_of(hosts.as_ref().unwrap_or(&Map::new()), &aliases, &o.name, &std::env::var("USER").unwrap_or_default());
-        said.hold = unknown;
+        // Those of the ssh config here that it does not resolve just now: as they were.
+        said.fixed.extend(unknown.iter().cloned());
+        said.hold.extend(unknown);
         said.lost = hosts.is_none();
         let hosts = hosts.unwrap_or_default();
         let can = |name: &str, v: &Entry| own::machine(name, &Value::Object(v.clone())).is_ok();
-        let Some(told) = with(true, |k, me, name| { let yields = others && !k.begun; k.tell(me, name, &said, &How { seen: None, direct: true, yields, can: &can }) }) else { break };
+        // Made here, by the name that this machine goes by in its own files.
+        let Some(told) = with(true, |k, me, _| { let yields = others && !k.begun; k.tell(me, &o.name, &said, &How { seen: None, direct: true, yields, can: &can }) }) else { break };
         news |= told.news;
         let mut new = written(&hosts, &said, &told, &o.name);
         // The one that runs on this machine goes by the name that its machine has.
@@ -588,6 +630,11 @@ pub fn look() -> bool {
             crate::log(&format!("machines: {}", e[1]), true);
             break;
         }
+        wrote = true;
+    }
+    // Its ssh goes by the list as it is now.
+    if wrote && let Err(e) = own::ssh_folder(&own::load()) {
+        crate::log(&format!("ssh: {e}"), true);
     }
     news
 }
@@ -880,23 +927,27 @@ mod tests {
             "web": { "color": "red" },
             "near": { "color": "blue" },
             "here": { "color": "green" },
-            "box": { "hostName": "localhost" },
+            "box": { "hostName": "localhost" }, "vm": { "hostName": "127.0.0.1", "port": 2222, "proxyJump": "nas" },
             "far": { "hostName": "10.0.0.7", "proxy": "nc %h %p" }, "paged": { "hostName": "10.0.0.77", "service": "https://paged.example" },
             "gate": { "hostName": "10.0.0.6", "port": 2200, "proxyJump": "bastion.lan" },
-            "jump": { "hostName": "10.0.0.8", "user": "ops", "proxyJump": "gate,web", "remoteLang": "" },
+            "jump": { "hostName": "10.0.0.8", "user": "ops", "proxyJump": "gate,web,fd7a:115c::9,[fd7a:115c::a]:2201", "remoteLang": "" },
             "docker:x": {}, "a b": { "hostName": "10.0.0.9" },
         });
         let aliases = json!({ "web": { "hostName": "203.0.113.20", "user": "deploy", "port": 2222 }, "here": { "hostName": "10.0.0.99" } });
         let (hosts, aliases) = (hosts.as_object().unwrap(), aliases.as_object().unwrap());
         let s = said_of(hosts, aliases, "here", "lin");
-        assert_eq!(s.list.keys().collect::<Vec<_>>(), ["gate", "jump", "nas", "web"]);
+        assert_eq!(s.list.keys().collect::<Vec<_>>(), ["gate", "jump", "nas", "vm", "web"]);
+        // One on the loopback address of another machine is that machine's to get to.
+        assert_eq!(Value::Object(s.list["vm"].clone()), json!({ "hostName": "127.0.0.1", "port": 2222, "user": "lin", "proxyJump": "lin@10.0.0.1" }));
         assert_eq!(Value::Object(s.list["nas"].clone()), json!({ "hostName": "10.0.0.1", "user": "lin" }));
         assert_eq!(Value::Object(s.list["web"].clone()), json!({ "hostName": "203.0.113.20", "user": "deploy", "port": 2222, "color": "red", "from": "here" }));
         // Those on the way as addresses, and of the first its own way.
         assert_eq!(s.list["gate"]["proxyJump"], "lin@bastion.lan");
-        assert_eq!(s.list["jump"]["proxyJump"], "lin@bastion.lan,lin@10.0.0.6:2200,deploy@203.0.113.20:2222");
+        assert_eq!(s.list["jump"]["proxyJump"], "lin@bastion.lan,lin@10.0.0.6:2200,deploy@203.0.113.20:2222,lin@[fd7a:115c::9],lin@[fd7a:115c::a]:2201");
         assert_eq!(s.list["jump"]["remoteLang"], "");
-        assert!(s.fixed.contains("web") && s.fixed.len() == 1);
+        // What it says nothing of keeps its name here, and is nobody's to delete.
+        assert_eq!(s.fixed.iter().map(String::as_str).collect::<Vec<_>>(), ["a b", "box", "docker:x", "far", "near", "paged", "web"]);
+        assert_eq!(s.hold.iter().map(String::as_str).collect::<Vec<_>>(), ["a b", "box", "docker:x", "far", "near", "paged"]);
         // This machine itself, once somebody has said where it is.
         let mut with_me = hosts.clone();
         with_me.insert("here".into(), json!({ "color": "green", "hostName": "10.0.0.99", "serviceId": "id-of-here", "font": "Menlo", "later": [1] }));
@@ -917,7 +968,7 @@ mod tests {
         assert_eq!(w["nas"], json!({ "hostName": "10.0.0.1", "port": 22, "theme": "dracula", "identityFile": "~/.ssh/id", "color": "orange", "user": "root" }));
         assert!(!w.contains_key("web") && !w.contains_key("jump"));
         assert_eq!(w["new"], json!({ "hostName": "10.0.0.20", "user": "lin" }));
-        assert!(w["far"] == hosts["far"] && w["box"] == hosts["box"] && w["near"] == hosts["near"] && w.contains_key("docker:x") && w["gate"] == hosts["gate"]);
+        assert!(w["far"] == hosts["far"] && w["box"] == hosts["box"] && w["near"] == hosts["near"] && w.contains_key("docker:x") && w["gate"] == hosts["gate"] && w["vm"] == hosts["vm"]);
         // Called otherwise: what only this machine has of it goes along. Two change places.
         let swap = |n: &String| match n.as_str() { "nas" => "gate".to_string(), "gate" => "nas".to_string(), _ => n.clone() };
         let told = Told { list: s.list.iter().map(|(n, v)| (swap(n), v.clone())).collect(), renamed: vec![("nas".into(), "gate".into()), ("gate".into(), "nas".into())], ..Default::default() };

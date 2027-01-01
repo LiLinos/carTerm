@@ -335,7 +335,7 @@ final class AppContext {
         #if DEBUG
         if let f = UserDefaults.standard.string(forKey: "selfTestAgentSSHFile") {
             // Those that came from a server count as well where that is what is tested.
-            return SSHConfigHostLister().hosts(configPath: f) + (UserDefaults.standard.string(forKey: "selfTest") == "hubJoin" ? settings.savedHosts.map(\.name) : [])
+            return SSHConfigHostLister().hosts(configPath: f) + (["hubJoin", "linkedMachines"].contains(UserDefaults.standard.string(forKey: "selfTest")) ? settings.savedHosts.map(\.name) : [])
         }
         #endif
         let config = configAliases()

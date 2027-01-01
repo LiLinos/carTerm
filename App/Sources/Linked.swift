@@ -87,7 +87,7 @@ final class Linked {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { Linked.shared.start() } }
     }
 
-    private func asked(_ question: Data) async -> Data? {
+    func asked(_ question: Data) async -> Data? {
         guard let service = KeptPrograms.shared.service else { return nil }
         return await Task.detached { service.asks(question) }.value
     }
@@ -116,6 +116,9 @@ final class Linked {
         net = new
         follow()
         if isMoved { ServerPrograms.shared.linkAgain(Array(ids.keys)) }
+        // The machines of the network are others than this Mac last took, or it has not looked
+        // since it runs (`LinkedMachines`).
+        if new.isMember, new.machines != nil, new.machines != LinkedMachines.shared.at || !LinkedMachines.shared.hasLooked { LinkedMachines.shared.look() }
     }
 
     // MARK: What this Mac keeps
@@ -218,7 +221,7 @@ final class Linked {
         case .same:
             trouble[name] = nil
             await carry(to: t)
-        case .linked: trouble[name] = L("它已经和别的后台连在一起。先在那边把它拿出来，再加到这里。")
+        case .linked: trouble[name] = L("它已经和别的后台连在一起。先在那边把它移除，再添加到这里。")
         case .admitHere:
             // The one on that machine was set up anew: its key of before is nobody's any more.
             let stale = mine.services.filter { $0.key != key && $0.id.caseInsensitiveCompare(id) == .orderedSame }
@@ -238,6 +241,8 @@ final class Linked {
             if let why { failed(name, why) } else { trouble[name] = nil }
         }
         appLog.info("link \(name, privacy: .public): \(self.trouble[name] ?? "one network", privacy: .public)")
+        // One network: its machines and this Mac's are one list (`LinkedMachines`).
+        if trouble[name] == nil { await LinkedMachines.shared.meet(t) }
     }
     private var retried: Set<String> = []
     /// The two hear each other's records by way of carTerm. Where a service is, is in what it
@@ -259,7 +264,7 @@ final class Linked {
             trouble[name] = L("它已被移除，现在独立运行。")
             return
         }
-        trouble[name] = why == "linked" ? L("它已经和别的后台连在一起。先在那边把它拿出来，再加到这里。") : L("没有和这台 Mac 的后台连成一片：\(why ?? L("没有回答"))")
+        trouble[name] = why == "linked" ? L("它已经和别的后台连在一起。先在那边把它移除，再添加到这里。") : L("没有和这台 Mac 的后台连成一片：\(why ?? L("没有回答"))")
     }
     private static func lastLine(_ s: String) -> Data { Data((s.split(separator: "\n").last ?? "").utf8) }
 

@@ -59,6 +59,7 @@ final class Hub {
         ServerPrograms.shared.renamed(old, new)
         WebAccess.shared.renamed(old, new)
         Linked.shared.renamed(old, new)
+        LinkedMachines.shared.renamed(old, new)
         if let n = others.removeValue(forKey: old) { others[new] = n }
         all.rename(old, new)
     }
@@ -87,7 +88,7 @@ final class Hub {
         HubWatch.shared.forget(name)
     }
     /// Nothing of it is left on that one.
-    func cleared(_ name: String) { all.cleared(name); HubLogins.shared.cleared(name) }
+    func cleared(_ name: String) { all.cleared(name); LinkedMachines.shared.forget(name) }
     /// Its own program held its terminals, and is not to any more: what this Mac has put there
     /// goes once nothing of this Mac's runs there.
     func left(_ name: String) { all.left(name) }
@@ -140,6 +141,10 @@ final class Hub {
     func start() {
         for n in [SettingsStore.savedHostsDidChange, SettingsStore.hostSettingsDidChange, Palette.didChange, AppContext.profilesDidChange] {
             observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { ServerPrograms.shared.tellHub() } })
+        }
+        // The machines are one list with those of the other services (§23.14 第 3 步).
+        for n in [SettingsStore.savedHostsDidChange, SettingsStore.hostSettingsDidChange, Self.didChange] {
+            observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { LinkedMachines.shared.lookSoon() } })
         }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { ServerPrograms.shared.lookAgain() } })
         HubWatch.shared.start()

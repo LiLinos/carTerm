@@ -82,8 +82,11 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
     /// By the ids of the services.
     public var known: [String: Known]
     public var handed: [Handed]
+    /// Which machines the network has, in a few letters: another when they are others
+    /// (`SharedMachines`). None: a service of before that.
+    public var machines: String?
 
-    private enum CodingKeys: String, CodingKey { case key, id, standing, services, devices, known, handed }
+    private enum CodingKeys: String, CodingKey { case key, id, standing, services, devices, known, handed, machines }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         key = try c.decodeIfPresent(String.self, forKey: .key)
@@ -93,6 +96,7 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
         devices = try c.decodeIfPresent([Member].self, forKey: .devices) ?? []
         known = try c.decodeIfPresent([String: Known].self, forKey: .known) ?? [:]
         handed = try c.decodeIfPresent([Handed].self, forKey: .handed) ?? []
+        machines = try c.decodeIfPresent(String.self, forKey: .machines)
     }
     public init?(_ message: Data) {
         guard let n = try? JSONDecoder().decode(LinkedNet.self, from: message) else { return nil }
@@ -192,6 +196,15 @@ public enum LinkedAsk {
     public static func take(_ tab: LinkedNet.Tab, from: String, text: String) -> Data {
         let its = (try? JSONEncoder().encode(tab)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? [:]
         return data(["tab": tab.id, "from": from, "its": its, "text": text])
+    }
+    /// The network's machines (`Service/src/machines.rs`). `said`: this Mac's own list, and
+    /// `seen`: which answer that list is like; `renamed`: what is called otherwise here since.
+    /// `theirs`: the items of another service, which carTerm carries where the two have no line.
+    public static func machines(said: SharedMachines.Said? = nil, seen: String? = nil, renamed: [(String, String)] = [], theirs: Data? = nil) -> Data {
+        var o = JSON.Object([("t", .string("machines")), ("said", said?.json), ("seen", seen.map(JSON.string))])
+        if !renamed.isEmpty { o["renamed"] = .array(renamed.map { .array([.string($0.0), .string($0.1)]) }) }
+        if let theirs, let t = try? JSONText(String(decoding: theirs, as: UTF8.self)).value, t != .null { o["theirs"] = t }
+        return Data(JSON.object(o).flat.utf8)
     }
     /// Why it said no; nil: it did not.
     public static func failure(_ answer: Data?) -> String? {
