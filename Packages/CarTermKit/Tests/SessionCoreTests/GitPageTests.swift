@@ -137,7 +137,9 @@ import Testing
         let r = try some()
         defer { r.remove() }
         #expect(try run(r, "diff", "press Return", "", "a b.txt").out.contains("+2"))
-        #expect(try run(r, "diff", "press Return", "staged", "staged").out.hasSuffix("press Return\u{1b}[0m"))
+        // It waits when the command took no full second by the clock: one that began just before a
+        // new second does not, so it is tried again.
+        #expect(try (0..<3).contains { _ in try run(r, "diff", "press Return", "staged", "staged").out.hasSuffix("press Return\u{1b}[0m") })
         #expect(try run(r, "diff", "", "new", "new/x").out.contains("+++ b/new/x"))
         #expect(try run(r, "show", "", "HEAD").out.contains("With a body"))
         let pull = try run(r, "pull", "done", "failed", "--ff-only").out
