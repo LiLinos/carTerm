@@ -52,7 +52,7 @@ h1, h2 { font-weight: 600; }
 #gear { flex: none; width: 40px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--dim); } #gear svg { width: 20px; height: 20px; stroke-width: 1.5; } #gear:active { opacity: .5; } #add { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; } #add svg { width: 20px; height: 20px; stroke-width: 1.7; } #add:active { opacity: .5; }
 #machine { flex: 0 1 auto; min-width: 0; max-width: 72%; display: flex; align-items: center; gap: 9px; min-height: 40px; color: inherit; } #machine:active:not([disabled]) { opacity: .5; } #mark:empty { display: none; }
 /* Several services (§23.14): the sign of each, and what a tap on them says of each. */
-#machine.many { max-width: none; flex: 1 1 auto; } #machine.many #mark { flex: none; display: flex; align-items: center; gap: 6px; } #machine.many h1 { font-size: 15px; font-weight: 500; color: var(--dim); }
+#machine.many { max-width: none; } #machine.many #mark { flex: none; display: flex; align-items: center; gap: 6px; } #machine.many h1 { font-size: 15px; font-weight: 500; color: var(--dim); }
 #menu .service { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; } #menu .service .sign { flex: none; width: 14px; display: flex; justify-content: center; } #menu .service span:not(.sign) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #menu .service em { flex: none; font-style: normal; font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; } #menu .service.off span:not(.sign) { color: var(--dim); }
 #menu button.service { padding: 0 14px; } #menu .service.add { color: light-dark(#a16207, var(--accent)); } #menu .service.add svg { width: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
@@ -63,8 +63,12 @@ h1, h2 { font-weight: 600; }
 #tabs h3.off { display: flex; align-items: center; gap: 8px; } #tabs h3.off .sign { flex: none; width: 14px; display: flex; justify-content: center; } #tabs h3.off svg { width: 11px !important; } #tabs h3.off .says { min-width: 0; overflow: hidden; } #tabs h3.off .parts { display: flex; flex-wrap: wrap; margin-left: -.95em; } #tabs h3.off .parts span { position: relative; padding-left: .95em; white-space: nowrap; } #tabs h3.off .parts span::before { content: '·'; position: absolute; left: .3em; }
 .group.away .grip { display: none; } .group.away .tab:active { background: none; } .group.away .name { color: var(--dim); } .group.away .sub { color: var(--faint); } .group.away .act[disabled] { opacity: .5; }
 #hub { flex: none; padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-style: normal; font-size: 12px; line-height: 18px; }
+/* One more service: beside what it is about, and drawn as that is, so that it is not taken for the plus of a new tab. */
+#join { flex: none; width: 34px; height: 40px; margin: 0 -7px; display: flex; align-items: center; justify-content: center; color: light-dark(#a16207, var(--accent)); } #join svg { width: 18px; height: 18px; padding: 4px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; } #join:active { opacity: .5; }
 #list h1 { flex: 0 1 auto; min-width: 0; font-size: 17px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#count { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 18px; color: var(--dim); font-variant-numeric: tabular-nums; } #count b { font-weight: 400; color: var(--warn); } #count:has(b) { flex: none; }
+/* The delay is there whole or not at all. */
+@container (max-width: 44px) { #count .ms { display: none; } }
+#count { container-type: inline-size; flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 18px; color: var(--dim); font-variant-numeric: tabular-nums; } #count b { font-weight: 400; color: var(--warn); } #count:has(b) { flex: none; }
 #tabs { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(12px + var(--bottom)); }
 #tabs h3 { font-size: 12.5px; font-weight: 500; line-height: 16px; color: var(--faint); padding: 14px calc(16px + var(--left)) 5px; }
 .tab { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 0 calc(16px + var(--right)) 0 calc(16px + var(--left)); position: relative; }
@@ -501,7 +505,7 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 .desk.listed #list { display: flex; animation: comes .14s ease-out; } @keyframes comes { from { transform: translateX(-24px); opacity: 0; } }
 .desk #shade { display: none; } .desk.listed #shade { display: block; position: absolute; inset: 0; z-index: 4; background: none; opacity: 1; pointer-events: auto; }
 .desk #list header { height: 38px; padding: 6px 6px 0 14px; } .desk #list h1 { font-size: 14px; line-height: 20px; } .desk #count { font-size: 13px; } .desk #machine { min-height: 26px; } .desk #machine:hover:not([disabled]) svg { color: var(--text); }
-.desk #lost { position: absolute; inset: var(--strip) 0 0; z-index: 3; background: var(--bg); } .desk #hub { font-size: 11.5px; line-height: 16px; }
+.desk #lost { position: absolute; inset: var(--strip) 0 0; z-index: 3; background: var(--bg); } .desk #hub { font-size: 11.5px; line-height: 16px; } .desk #join { height: 26px; } .desk #join svg { width: 16px; height: 16px; padding: 3.5px; } .desk #join:hover svg { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 .desk #add { width: 30px; height: 26px; color: var(--dim); } .desk #add:hover { color: var(--text); } .desk #add svg { width: 13px; height: 13px; stroke-width: 2; }
 .desk #tabs { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 34%, transparent) transparent; } .desk #tabs h3 { font-size: 11.5px; padding: 12px 14px 4px; }
 .desk .tab, .desk .tab.host { min-height: 29px; height: 29px; padding: 0 14px 0 10px; gap: 9px; } .desk .tab:hover { background: var(--hover); } .desk .tab.current { background: var(--selected); }

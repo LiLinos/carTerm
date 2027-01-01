@@ -786,7 +786,7 @@ function showMachine() {
   $('mac').textContent = !many ? mac || 'carTerm' : off.length === 1 ? W.awayOne(called(off[0])) : off.length ? W.awayMany(off.length) : W.services(links.size + 1);
   $('machine').classList.toggle('many', many);
   $('gear').hidden = !mac;
-  $('hub').textContent = W.hub; $('hub').hidden = many || home.lost || !mac;
+  $('hub').textContent = W.hub; $('hub').hidden = many || home.lost || !mac; $('join').hidden = lost || home.lost || !mac;
   $('app').classList.toggle('lost', lost); $('lost').hidden = !lost;
   if (!lost) return;
   const seen = kept.get('seen', 0), [h, text, again, last, hint, instead] = $('lost').children;
@@ -803,7 +803,7 @@ $('lost').children[2].onclick = e => {
 
 function showLatency() {
   const c = cur(), many = several(), now = c.latency != null ? ' · ' + W.ms(c.latency) : '';
-  $('count').replaceChildren(many ? '' : c.lost ? warning(W.lost) : c.online || !c.mac ? now.slice(3) : warning(W.reconnecting));
+  $('count').replaceChildren(many ? '' : c.lost ? warning(W.lost) : c.online || !c.mac ? el('span', 'ms', now.slice(3)) : warning(W.reconnecting));
   if (desk) {
     const said = front()?.status;
     return desk.status.replaceChildren(!c.online ? warning(many && isAway(c) ? W.awayOne(called(c)) : c.lost ? W.lost : W.reconnecting) : said ? el('span', 'now', said + (said === W.unsaved ? ` · ${apple ? '⌘' : 'Ctrl+'}S` : '')) : many ? called(c) + now : now.slice(3));
@@ -978,6 +978,7 @@ function connect(name) {
   say({ t: 'new', host: name, ...room() }, k?.online && k.hosts.some(x => x.name === name && !x.readOnly) ? k : home);
 }
 $('gear').onclick = () => setup.settings();
+$('join').onclick = () => { showMenu(false); addService(); };
 $('add').onclick = () => say({ t: 'new', ...room() });
 $('again').onclick = () => say({ t: 'reconnect', tab: pane.id });
 function ring(n) {
@@ -1460,7 +1461,7 @@ $('pair').querySelector('form').addEventListener('submit', e => { e.preventDefau
 
 // What does not change but with the language.
 function label() {
-  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('gear').ariaLabel = W.sheet.settings; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
+  typing.name(); $('picture').querySelector('button').ariaLabel = W.closeIt; $('add').ariaLabel = W.add; $('gear').ariaLabel = W.sheet.settings; $('join').title = $('join').ariaLabel = W.addService; $('direct').ariaLabel = W.terminal; $('side').ariaLabel = W.list; $('again').textContent = W.again;
   $('which').children[0].textContent = W.all; $('which').children[1].textContent = W.files; $('which').children[3].textContent = W.ports.title; git.draw(); ports.draw();
 }
 
