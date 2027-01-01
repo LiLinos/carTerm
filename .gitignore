@@ -33,4 +33,7 @@ Spikes/**/Generated/
 
 # App
 App/Generated/
+
+# cargo run in Service/ without our build script (its own files are under build/service)
+Service/target/
 __pycache__/
