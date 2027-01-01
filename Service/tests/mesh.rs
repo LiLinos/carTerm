@@ -168,6 +168,70 @@ fn records_that_carterm_carries() {
     eprintln!("found each other {took:.1} s after the records were carried");
 }
 
+/// The machines of both are one list (§23.14, step 3, `machines.rs`): each has its own
+/// hosts.json, and what is changed in one is changed in the other over their line.
+#[test]
+fn machines_of_one_network() {
+    let (a, b) = (One::new("m"), One::new("n"));
+    let file = |o: &One| o.home.join(".config/carterm/hosts.json");
+    let write = |o: &One, v: Value| { fs::create_dir_all(o.home.join(".config/carterm")).unwrap(); fs::write(file(o), v.to_string()).unwrap() };
+    let read = |o: &One| fs::read_to_string(file(o)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_default();
+    // As when a hand has changed the file: the next one who asks finds it.
+    let look = |o: &One| o.ask(json!({ "t": "machines", "theirs": { "items": {} } }));
+    write(&a, json!({ "nas": { "hostName": "10.0.0.1", "identityFile": "~/.ssh/id" }, "web": { "hostName": "10.0.0.2", "color": "red", "theme": "dracula" } }));
+    write(&b, json!({ "nas": { "hostName": "192.168.1.5" }, "gpu": { "hostName": "10.0.0.3", "user": "ml" } }));
+    // What each is called.
+    for (o, name) in [(&a, "m"), (&b, "n")] {
+        fs::write(o.home.join(".config/carterm/settings.json"), json!({ "name": name }).to_string()).unwrap();
+        look(o);
+    }
+    let (ma, mb) = (a.members(), b.members());
+    let said = a.ask(json!({ "t": "admit", "key": mb["key"], "service": true, "id": mb["id"], "name": "n" }));
+    assert_eq!(b.ask(json!({ "t": "join", "records": said["records"] }))["standing"], "member");
+    let names = |o: &One| read(o).as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+    // Two of one name that are two machines both stay; the one that came gives the name.
+    let took = comes("one list", || names(&a) == ["gpu", "nas", "nas@n", "web"] && names(&b) == names(&a));
+    eprintln!("one list after {took:.1} s");
+    let (fa, fb) = (read(&a), read(&b));
+    assert_eq!(fa["nas"], json!({ "hostName": "10.0.0.1", "identityFile": "~/.ssh/id" }));
+    assert_eq!(fb["nas"], json!({ "hostName": "10.0.0.1", "user": "me" }));
+    assert_eq!(fb["nas@n"], json!({ "hostName": "192.168.1.5" }));
+    // Who logs in is said to the other, and how it looks on one screen is not.
+    assert_eq!((&fb["web"], &fa["gpu"]), (&json!({ "hostName": "10.0.0.2", "user": "me", "color": "red" }), &json!({ "hostName": "10.0.0.3", "user": "ml" })));
+    // Changed by hand on one, deleted on the other.
+    write(&a, { let mut v = read(&a); v["gpu"]["remoteCommand"] = "htop".into(); v });
+    write(&b, { let mut v = read(&b); v.as_object_mut().unwrap().remove("web"); v });
+    look(&a);
+    look(&b);
+    comes("what was changed", || read(&b)["gpu"]["remoteCommand"] == "htop" && !names(&a).contains(&"web".to_string()));
+    assert_eq!(read(&a)["nas"]["identityFile"], "~/.ssh/id");
+    // carTerm's own list, on a Mac: said to its service, which says what it is to be.
+    if cfg!(target_os = "macos") {
+        let c = One::bare("o");
+        let _carterm = c.line();
+        c.ask(json!({ "t": "me", "id": "0A1B2C3D-0000-4000-8000-00000000000C", "name": "o", "mark": "" }));
+        let mc = c.members();
+        let said = a.ask(json!({ "t": "admit", "key": mc["key"], "service": true, "id": mc["id"], "name": "o" }));
+        assert_eq!(c.ask(json!({ "t": "join", "records": said["records"] }))["standing"], "member");
+        let mine = json!({ "list": { "mac-only": { "hostName": "10.0.0.9", "user": "me" } } });
+        let first = c.ask(json!({ "t": "machines", "said": mine }));
+        assert_eq!(first["list"].as_object().map(|l| l.keys().cloned().collect::<Vec<_>>()), Some(vec!["mac-only".to_string()]), "{first}");
+        // It has no page, so nobody has a line to it: carTerm carries what each has to the other.
+        let theirs = a.ask(json!({ "t": "machines", "theirs": first["state"] }));
+        let second = c.ask(json!({ "t": "machines", "said": mine, "seen": first["mark"], "theirs": theirs["state"] }));
+        assert_eq!(second["list"].as_object().map(|l| l.keys().cloned().collect::<Vec<_>>()), Some(["gpu", "mac-only", "nas", "nas@n"].map(String::from).to_vec()), "{second}");
+        assert_eq!(second["list"]["gpu"]["remoteCommand"], "htop");
+        comes("the Mac's machine", || names(&b).contains(&"mac-only".to_string()) && names(&a).contains(&"mac-only".to_string()));
+        // What the machines are called there, by which each is.
+        assert_eq!(theirs["names"][second["borns"]["gpu"].as_str().unwrap()], "gpu");
+    }
+    // Taken away, one is by itself: its list stays as it is, and is no longer told.
+    a.ask(json!({ "t": "expel", "key": mb["key"] }));
+    comes("that it was taken away", || b.members()["standing"] != "member");
+    assert!(!b.home.join(".carterm/server/service.machines").exists() && names(&b).contains(&"gpu".to_string()));
+    let _ = ma;
+}
+
 /// One of them keeps a tab on another machine; the other takes it over, and the first lets go.
 #[test]
 fn a_tab_goes_from_one_to_the_other() {

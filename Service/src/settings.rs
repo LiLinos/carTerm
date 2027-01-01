@@ -50,6 +50,7 @@ fn answer(web: &'static Web, p: &Arc<Peer>, a: &Asked) -> Result<Value, Wrong> {
             own::keep(a.was.as_deref(), &a.name, a.set.clone())?;
             if let Some(w) = a.was.as_deref().filter(|w| *w != a.name) {
                 web.away.renamed(w, &a.name);
+                crate::machines::renamed(w, &a.name);
             }
             // A tab there may be asked for next.
             web.look_again();

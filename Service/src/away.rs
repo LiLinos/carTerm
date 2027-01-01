@@ -332,11 +332,12 @@ impl Away {
             return;
         }
         let mut read = self.read.lock().unwrap();
-        let now = own::stamp();
-        if !anyway && *read == now {
+        if !anyway && *read == own::stamp() {
             return;
         }
-        *read = now;
+        // The machines of the network and those here, each as the other has it now (§23.14).
+        crate::machines::look();
+        *read = own::stamp();
         let o = own::load();
         o.problems.iter().for_each(|p| log(&p[1], true));
         if let Err(e) = own::ssh_folder(&o) {

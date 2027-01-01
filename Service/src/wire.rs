@@ -215,7 +215,14 @@ pub enum Ask {
         /// The tabs that it keeps, and where their programs hang (`mesh.rs`).
         #[serde(default)]
         tabs: Option<serde_json::Value>,
+        /// The machines of the network, as it has them (`machines.rs`).
+        #[serde(default)]
+        machines: Option<serde_json::Value>,
     },
+    /// On a Mac: carTerm's list of machines, as the others are to have it; the answer says what
+    /// it is to be. And what one service has of the network's machines, which carTerm carries
+    /// to another that has no line to it (`machines.rs`).
+    Machines(crate::machines::Asked),
     /// From another machine: who is on this line, as the page's port has made sure (`afar.rs`).
     From { id: String },
 

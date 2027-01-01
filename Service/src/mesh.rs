@@ -87,7 +87,7 @@ fn tabs() -> Value {
     mesh().keeps.lock().unwrap().as_array().into_iter().flatten().filter(|t| t["id"].as_str().is_some_and(|i| runs(i) || runs(&i.to_lowercase()))).cloned().collect()
 }
 fn says() -> Value {
-    json!({ "records": link().all(), "tabs": tabs(), "id": link().who().map(|w| w.0) })
+    json!({ "records": link().all(), "tabs": tabs(), "id": link().who().map(|w| w.0), "machines": crate::machines::state() })
 }
 
 /// carTerm says what this Mac keeps.
@@ -107,6 +107,8 @@ pub fn watch(line: &Arc<Line>) {
 pub fn told(records: bool) -> Value {
     let mut m = link().told(records);
     (m["known"], m["handed"]) = (known(), handed().into_iter().map(|(tab, to)| json!({ "tab": tab, "to": to })).collect());
+    // The machines of the network are others than before: carTerm asks for them (`machines.rs`).
+    m["machines"] = crate::machines::mark().into();
     m
 }
 fn tell() {
@@ -189,10 +191,13 @@ pub fn known() -> Value {
 
 /// Another member says what it knows, on its line to here; it is told what is known here.
 /// `from`: its id, if the line comes from another machine.
-pub fn met(line: &Arc<Line>, from: Option<&str>, records: Vec<Entry>, tabs: Option<Value>) {
+pub fn met(line: &Arc<Line>, from: Option<&str>, records: Vec<Entry>, tabs: Option<Value>, machines: Option<Value>) {
     link().take(records);
     // Only a service of this network keeps tabs that count.
     let service = from.filter(|f| link().members().iter().any(|m| m.service && m.id == *f));
+    if service.is_some() && machines.as_ref().is_some_and(crate::machines::take) {
+        crate::machines::heard();
+    }
     if let Some(id) = service {
         let mut all = mesh().others.lock().unwrap();
         let o = all.entry(id.into()).or_default();
@@ -413,6 +418,9 @@ mod dial {
                 continue;
             }
             link().take(serde_json::from_value(v["records"].clone()).unwrap_or_default());
+            if link().members().iter().any(|m| m.service && m.id == id) && crate::machines::take(&v["machines"]) {
+                crate::machines::heard();
+            }
             let mut all = mesh().others.lock().unwrap();
             let Some(o) = all.get_mut(id) else { break };
             o.heard = Some(Instant::now());

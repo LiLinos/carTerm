@@ -255,6 +255,14 @@ impl Link {
     fn place(&self) -> io::Result<PathBuf> {
         self.state.lock().unwrap().place.clone().ok_or_else(|| io::ErrorKind::NotFound.into())
     }
+    /// A file of this service beside its key.
+    pub fn beside(&self, kind: &str) -> Option<PathBuf> {
+        self.place().ok().map(|p| p.with_extension(kind))
+    }
+    /// A Mac's own, whose list of machines is carTerm's: every other has its own files.
+    pub fn is_carterms(&self) -> bool {
+        cfg!(target_os = "macos") && !crate::web::web().is_a_server()
+    }
 
     // The key.
 
@@ -398,6 +406,8 @@ impl Link {
         if self.standing() != Standing::Member {
             return Err(io::Error::other("this service was taken away from its network"));
         }
+        // What the first one has of machines counts before anybody comes (`machines.rs`).
+        crate::machines::look();
         let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
         self.add(Entry { what: "add".into(), key: key.into(), service, id: id.into(), name, ..Entry::default() })
     }
@@ -550,6 +560,7 @@ impl Link {
         drop(s);
         self.changed();
         self.says();
+        crate::machines::joined();
         Ok(())
     }
     /// Taken away, this service is by itself again: no list, and another key the next time.
@@ -564,6 +575,7 @@ impl Link {
         for kind in ["link", "link.pub", "members"] {
             let _ = std::fs::remove_file(place.with_extension(kind));
         }
+        crate::machines::left();
         crate::web::web().left_network();
         crate::mesh::changed();
     }

@@ -99,7 +99,7 @@ pub struct Machine {
 pub struct Own {
     /// This one, as the user calls it; its colour and what it starts with are those of its entry.
     pub name: String,
-    me: Machine,
+    pub(crate) me: Machine,
     pub theme: String,
     pub machines: Vec<Machine>,
     /// What is wrong with the files, in Chinese and in English.
@@ -127,7 +127,7 @@ fn address(s: &str) -> Option<(String, Option<u16>)> {
 fn label(name: &str) -> String {
     name.replace('@', "_at_")
 }
-fn with_port(host: &str, port: Option<u16>) -> String {
+pub fn with_port(host: &str, port: Option<u16>) -> String {
     match port.filter(|p| *p != 22) {
         Some(p) if host.contains(':') => format!("[{host}]:{p}"),
         Some(p) => format!("{host}:{p}"),
@@ -293,6 +293,27 @@ pub fn load() -> Own {
     o
 }
 
+/// hosts.json as it is. Ok(None): there is none. Err: it cannot be read as it is.
+pub fn hosts() -> Result<Option<Map<String, Value>>, ()> {
+    match text_of("hosts.json") {
+        None => Ok(None),
+        Some(t) => jsonc::read(&t).ok().and_then(|v| v.as_object().cloned()).map(Some).ok_or(()),
+    }
+}
+/// The machines of the user's own ssh config here where others get there too, each with where
+/// it leads; and those of which ssh does not say just now where they lead.
+pub fn far(o: &Own) -> (Map<String, Value>, std::collections::BTreeSet<String>) {
+    let is_listed = |n: &str| o.machines.iter().any(|m| m.host.is_none() && m.name == n);
+    let is_far = |m: &Machine| !m.by_command && m.host.as_ref().is_some_and(|h| h != "localhost" && h != "::1" && !h.starts_with("127."));
+    let all = aliases();
+    let unknown = all.iter().filter(|(n, m)| m.host.is_none() && is_listed(n)).map(|(n, _)| n.clone()).collect();
+    let far = all.into_iter().filter(|(n, m)| is_far(m) && is_listed(n)).map(|(n, m)| {
+        let its = [("hostName", m.host.map(Value::from)), ("user", m.user.map(Value::from)), ("port", m.port.filter(|p| *p != 22).map(Value::from)), ("proxyJump", m.jump.map(Value::from))];
+        (n, its.into_iter().filter_map(|(k, v)| Some((k.to_string(), v?))).collect::<Map<_, _>>().into())
+    }).collect();
+    (far, unknown)
+}
+
 /// The way to one of them, without a look at the others.
 pub fn one(name: &str) -> Option<Machine> {
     let all = jsonc::read(&text_of("hosts.json")?).ok()?;
@@ -449,11 +470,7 @@ pub fn told() -> io::Result<Value> {
     let o = load();
     let dir = ssh_folder(&o)?;
     let file = |f: &str| { let t = text_of(f).unwrap_or_default(); json!({ "mark": mark(&t), "text": t }) };
-    let is_far = |m: &Machine| !m.by_command && m.host.as_ref().is_some_and(|h| h != "localhost" && h != "::1" && !h.starts_with("127."));
-    let own: Map<_, _> = aliases().into_iter().filter(|(n, m)| is_far(m) && o.machines.iter().any(|m| m.host.is_none() && m.name == *n)).map(|(n, m)| {
-        let its = [("hostName", m.host.map(Value::from)), ("user", m.user.map(Value::from)), ("port", m.port.filter(|p| *p != 22).map(Value::from)), ("proxyJump", m.jump.map(Value::from))];
-        (n, its.into_iter().filter_map(|(k, v)| Some((k.to_string(), v?))).collect::<Map<_, _>>().into())
-    }).collect();
+    let own = far(&o).0;
     Ok(json!({ "name": o.name, "user": std::env::var("USER").unwrap_or_default(), "hosts": file("hosts.json"), "settings": file("settings.json"), "aliases": own, "problems": o.problems, "key": fs::read_to_string(dir.join("key.pub"))?.trim() }))
 }
 /// Keys of machines that somebody knows, beside those that were accepted here.
@@ -528,6 +545,19 @@ fn quoted(s: &str) -> String {
     if s.contains([' ', '\'']) { format!("\"{s}\"") } else { s.into() }
 }
 impl Own {
+    /// The machines on the way without those up to this one itself, which is there already:
+    /// the list is the same on every service of the network (§23.14). None: it is the last.
+    pub(crate) fn past_here(&self, jump: &str) -> Option<String> {
+        let Some(mine) = &self.me.host else { return Some(jump.into()) };
+        let is_here = |h: &&str| {
+            let Some((host, port)) = address(h.rsplit_once('@').map_or(h, |(_, a)| a)) else { return false };
+            let port = port.unwrap_or(22);
+            host == *mine && port == self.me.port.unwrap_or(22) || self.me.alternates.iter().any(|(h, p)| *h == host && p.or(self.me.port).unwrap_or(22) == port)
+        };
+        let hops: Vec<&str> = jump.split(',').collect();
+        let from = hops.iter().rposition(|h| *h == self.name || is_here(h)).map_or(0, |i| i + 1);
+        (from < hops.len()).then(|| hops[from..].join(","))
+    }
     pub fn config(&self, dir: &str) -> String {
         let theirs: Vec<_> = ["id_ed25519", "id_ecdsa", "id_rsa"].map(|k| format!("{}/.ssh/{k}", home())).into_iter().filter(|k| Path::new(k).exists()).collect();
         // Ours before those of the user: it asks for no passphrase.
@@ -545,7 +575,7 @@ impl Own {
                 l.extend(m.user.iter().map(|u| format!("User {u}")));
                 // One of the others, by its name, or an address.
                 let hop = |h: &str| if self.machines.iter().any(|m| m.name == h) { label(h) } else { h.into() };
-                l.extend(m.jump.iter().map(|j| format!("ProxyJump {}", j.split(',').map(hop).collect::<Vec<_>>().join(","))));
+                l.extend(m.jump.iter().filter_map(|j| self.past_here(j)).map(|j| format!("ProxyJump {}", j.split(',').map(hop).collect::<Vec<_>>().join(","))));
             }
             // Another address, another connection.
             let id = format!("{}\n{}", m.name, l.join("\n")).bytes().fold(2_166_136_261u32, |h, b| (h ^ b as u32).wrapping_mul(16_777_619));
@@ -555,7 +585,8 @@ impl Own {
         }
         // Those on the way that have no entry of their own.
         let hop = |h: &str| address(h.rsplit_once('@').map_or(h, |(_, a)| a)).map(|(h, _)| h);
-        let mut hops: Vec<_> = self.machines.iter().filter_map(|m| m.jump.as_ref()).flat_map(|j| j.split(',')).filter(|h| !self.machines.iter().any(|m| m.name == *h)).filter_map(hop).collect();
+        let past: Vec<_> = self.machines.iter().filter_map(|m| m.jump.as_ref()).filter_map(|j| self.past_here(j)).collect();
+        let mut hops: Vec<_> = past.iter().flat_map(|j| j.split(',')).filter(|h| !self.machines.iter().any(|m| m.name == *h)).filter_map(hop).collect();
         hops.sort();
         hops.dedup();
         hops.retain(|h| !self.machines.iter().any(|m| m.name == *h));

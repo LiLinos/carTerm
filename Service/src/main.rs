@@ -21,6 +21,7 @@ mod jsonc;
 mod link;
 mod links;
 mod list;
+mod machines;
 mod macs;
 mod marks;
 mod mesh;
@@ -484,7 +485,8 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>) {
                 Ok(()) => _ = line.json(&link::link().told(false)),
                 Err(e) => failed(e.to_string()),
             },
-            (Ask::Meet { records, tabs }, None) => mesh::met(&line, from_id.as_deref(), records, tabs),
+            (Ask::Meet { records, tabs, machines }, None) => mesh::met(&line, from_id.as_deref(), records, tabs, machines),
+            (Ask::Machines(a), None) => _ = line.json(&machines::asked(a)),
             (Ask::From { id }, None) => from_id = Some(id),
             #[cfg(windows)]
             (Ask::Question { login, text }, None) => _ = wire::tell(s, &Tell::Answer { text: ssh::asked(&login, &text) }, None),
