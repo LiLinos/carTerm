@@ -381,7 +381,8 @@ It needs no administrator rights and downloads about 12 MB. When it is done, the
 - The hosts of your `.ssh\config` are in the list already. You log in to a machine once; its tabs, files and ports share that connection. Keys in ssh-agent and 1Password work too.
 - It runs in the background once you have logged in to Windows, so that phones can connect at any time. To stop that, turn it off in **Task Manager → Startup apps**; phones can then connect only after you have opened carTerm once.
 - Phones and other computers come in through Tailscale, installed on Windows. While the computer sleeps, it cannot be reached; logging out or restarting Windows ends the programs that are running.
-- The Git view needs [Git for Windows](https://git-scm.com/downloads/win).
+- The Git view, and commands run on this computer by `carterm run` or by agents, need [Git for Windows](https://git-scm.com/downloads/win).
+- PowerShell does not report where a command begins and ends, so `finished` in scripts and in `carterm watch` stays silent there.
 - If you have a Mac too, it can [join this computer](#the-service-who-keeps-your-sessions) without an ssh server on Windows.
 - The rest is as [on Linux](#on-linux-without-a-mac); use the `carterm` command in a new PowerShell window. To take carTerm away, run `carterm remove` or uninstall it in **Settings → Apps → Installed apps**; the machines and settings in `.config\carterm` of your user folder stay.
 

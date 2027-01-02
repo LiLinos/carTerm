@@ -650,6 +650,8 @@ fn open(by: &By, a: &Value, line: &Arc<Line>) -> Said {
         (None, None) => None,
         (None, Some(_)) if host.is_none() => None,
         _ if by_sh => Some(begins(command, cwd.filter(|_| host.is_some() || command.is_some()), waits)),
+        // PowerShell says only whether it went well, if it is not told to say more.
+        _ if waits => command.map(|c| format!("{c}\nif ($?) {{ exit 0 }} elseif ($LASTEXITCODE) {{ exit $LASTEXITCODE }} else {{ exit 1 }}")),
         _ => command.map(String::from),
     };
     let id = if has_desk() {

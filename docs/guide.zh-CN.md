@@ -381,7 +381,8 @@ irm https://github.com/LiLinos/carTerm/releases/latest/download/install.ps1 | ie
 - `.ssh\config` 里的主机直接就在列表里。一台机器登录一次，标签页、文件和端口共用这条连接；ssh-agent 和 1Password 里的密钥也能用。
 - 登录 Windows 后它自己在后台运行，手机随时能连。不想这样，在 **任务管理器 → 启动应用** 里关掉；那以后打开过一次 carTerm 才能连。
 - 手机和别的电脑经 Tailscale，装在 Windows 上就行。电脑睡眠时连不上；注销或重启 Windows，正在跑的程序会结束。
-- 看 Git 要先装 [Git for Windows](https://git-scm.com/downloads/win)。
+- 看 Git、用 `carterm run` 或让 agent 在这台电脑上执行命令，要先装 [Git for Windows](https://git-scm.com/downloads/win)。
+- PowerShell 的标签页不报告命令的开始和结束，所以脚本的 `finished` 和 `carterm watch finished` 在这里没有动静。
 - 有 Mac 的话，可以[从 Mac 上接过来](#后台会话由谁保管)，不用在 Windows 上开 ssh。
 - 其余和[装在 Linux 上](#装在-linux-上)一样，`carterm` 命令在新开的 PowerShell 窗口里用。不要了就运行 `carterm remove`，或者在 **设置 → 应用 → 安装的应用** 里卸载；用户文件夹的 `.config\carterm` 里，机器列表和设置留着。
 

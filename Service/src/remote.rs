@@ -123,15 +123,15 @@ impl There {
 
 // Commands (§14.5a).
 
-/// Runs `$1` in a login bash (or sh), in a process group of its own where `setsid` exists, its input
-/// /dev/null; meanwhile reads this script's own input, the pipe that we hold, and stops the group
+/// Runs `$1` in a login bash (or sh), in a process group of its own, its input /dev/null; meanwhile reads this script's own input, the pipe that we hold, and stops the group
 /// when that ends: closing it is how a command that was called off is stopped there. Killing the
 /// local ssh does not do that: with a ControlMaster the master holds the session's descriptors, and
-/// the command runs on. Without setsid (macOS) the shell is stopped, then the children it had
-/// (stopping them first would let it run its next command). `wait` is quiet, or sh tells of the
+/// the command runs on. Without setsid (macOS, Git's bash on Windows) it is job control that makes
+/// the group; where sh has none either, the shell is stopped, then the children it had (stopping
+/// them first would let it run its next command). `wait` is quiet, or sh tells of the
 /// stopped command with a line of this script in it. fd 3 because a background list's input is
 /// /dev/null in a non-interactive shell.
-const LOGIN: &str = r#"exec 3<&0; if command -v bash >/dev/null 2>&1; then b=bash; else b=sh; fi; if command -v setsid >/dev/null 2>&1; then setsid "$b" -l -c "$1" </dev/null 3<&- & else "$b" -l -c "$1" </dev/null 3<&- & fi; p=$!; { cat <&3 >/dev/null 2>&1; kill -TERM -"$p" 2>/dev/null || { c=$(pgrep -P "$p" 2>/dev/null); kill -TERM "$p" 2>/dev/null; [ -n "$c" ] && kill -TERM $c 2>/dev/null; }; } & w=$!; exec 3<&-; wait "$p" 2>/dev/null; s=$?; kill "$w" 2>/dev/null; exit $s"#;
+const LOGIN: &str = r#"exec 3<&0; if command -v bash >/dev/null 2>&1; then b=bash; else b=sh; fi; if command -v setsid >/dev/null 2>&1; then setsid "$b" -l -c "$1" </dev/null 3<&- & else set -m 2>/dev/null; "$b" -l -c "$1" </dev/null 3<&- & set +m 2>/dev/null; fi; p=$!; { cat <&3 >/dev/null 2>&1; kill -TERM -"$p" 2>/dev/null || { c=$(pgrep -P "$p" 2>/dev/null); kill -TERM "$p" 2>/dev/null; [ -n "$c" ] && kill -TERM $c 2>/dev/null; }; } & w=$!; exec 3<&-; wait "$p" 2>/dev/null; s=$?; kill "$w" 2>/dev/null; exit $s"#;
 
 /// `command` in `cwd`, and not at all where that cannot be entered. Not `cd … && command`: then only
 /// its first part depends on the cd, and with `&` at the end of its first line the cd itself goes to
@@ -690,13 +690,16 @@ mod tests {
         assert!(e.status != 0 && o.is_empty());
         // Time is over, or somebody stops it: it is gone, with what it has started.
         let mark = format!("3{}", std::process::id());
-        let (e, ..) = ran(&format!("sleep {mark} & sleep {mark}"), None, 300, &Stop::default());
+        let (e, ..) = ran(&format!("sleep {mark} & sh -c 'sleep {mark}; true'; true"), None, 400, &Stop::default());
         assert!(e.timed_out);
         let stop = Stop::default();
         let s = stop.clone();
         thread::spawn(move || { thread::sleep(Duration::from_millis(300)); s.now() });
         let (e, ..) = ran(&format!("sleep {mark}"), None, 60_000, &stop);
         assert!(!e.timed_out && e.status != 0);
+        thread::sleep(Duration::from_millis(200));
+        let left = Command::new("pgrep").args(["-f", &format!("sleep {mark}")]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&left.stdout), "");
     }
 
     #[test]

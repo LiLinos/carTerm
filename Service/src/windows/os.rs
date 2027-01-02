@@ -487,6 +487,12 @@ fn for_https(s: &str) -> Option<String> {
 pub fn to_terminal() {
     // SAFETY: plain call. -1: the one that has started us.
     unsafe { AttachConsole(u32::MAX) };
+    // What we start and leave behind does not hold them: whoever reads what we print would wait
+    // for its end too. Those that are to have them are given a copy.
+    for h in [io::stdin().as_raw_handle(), io::stdout().as_raw_handle(), io::stderr().as_raw_handle()] {
+        // SAFETY: plain call; one that is none is refused.
+        unsafe { SetHandleInformation(h.cast(), 1, 0) };
+    }
 }
 /// What is stopped here goes at once, with what it has started.
 pub fn heeds(_: impl Fn() + Send + 'static) {}
