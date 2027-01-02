@@ -274,8 +274,9 @@ const state = {
   view: kept.get('view', 'fold'), size: kept.get('size', computer ? 13 : phone ? 12 : short < 800 ? 16 : 15),  // A point is smaller on an iPad mini.
   // The times and the numbers beside the lines, on a computer (§22.10).
   numbers: kept.get('numbers', true),
-  // The list on a tablet: beside the terminal, as it was left; upright, and on a computer, over it, only to choose.
-  beside: kept.get('list', true), over: false,
+  // The list on a computer and a landscape tablet: beside the terminal, as it was left; on an
+  // upright tablet: over it, only to choose.
+  beside: kept.get(computer ? 'docked' : 'list', true), over: false,
   // The tabs in this device's own order, by their ids (§21.9); the one whose menu is open.
   order: kept.get('order', []), held: null,
   // Of single tabs: what was chosen for a full-screen program; the size of text it was given by
@@ -284,10 +285,6 @@ const state = {
   // What the list shows: the tabs, the files, git or ports; the tab that was looked at last (§22.11).
   side: kept.get('side', 'tabs'), last: null,
 };
-// The first time on a computer the list is open beside the terminal, until it is shut or a tab is
-// chosen in it: what there is, and where the settings are (§23.15).
-let greets = computer && !kept.get('desk', null);
-if (computer) state.over = greets || (state.side !== 'tabs' && kept.get('docked', false));
 
 // renewing: the service is becoming a new version, and this page with it. itsLang: what the service speaks.
 // renewed: it has, and what was open is opened again.
@@ -311,8 +308,8 @@ const page = {
   computer, phone, kept, state, layout: { get: () => kept.get('desk', {}), set: v => kept.set('desk', v) }, say, room, show, coming: () => coming(), words: () => W, colors: t => themeFor(t?.host).colors.terminal, tab: id => (id?.startsWith('file:') ? docs.get(id) ?? (page.open ? docOf(placeOf(id)) : { id, title: nameOf(placeOf(id).path), file: true, loose: true }) : state.tabs.find(t => t.id === id)),
   drawn: p => { if (p === pane) keyboard.place(); },
   // What only the window of a computer needs.
-  front: p => { pane = p; keyboard?.to(p.screen); }, take: () => keyboard.take(), list: showList, listed: () => state.over,
-  docked: () => state.over && (greets || state.side !== 'tabs'), forget: id => { docs.get(id)?.end(); docs.delete(id); filed.set(id, null); },
+  front: p => { pane = p; keyboard?.to(p.screen); }, take: () => keyboard.take(), list: showList, listed: () => state.beside,
+  forget: id => { docs.get(id)?.end(); docs.delete(id); filed.set(id, null); },
   sign, end: t => signs(t), menu: tabMenu, close, reconnect: t => say({ t: 'reconnect', tab: t.id }),
   settings: () => setup.settings(), scripts: { any: () => !!agents?.commands().length, open: e => runs(e) }, add: (like, r) => say({ t: 'new', like, ...(r ?? room(pane)) }),
   icons: {
@@ -322,6 +319,7 @@ const page = {
   },
 };
 $('app').classList.toggle('desk', computer);
+if (computer) $('app').classList.toggle('listed', state.beside);
 // The open files of a computer, by their ids; of a phone or a tablet, one over the other.
 const docs = new Map(), stack = [];
 const desk = computer ? new Desk(page, $('desk'), $('stage')) : null;
@@ -415,7 +413,7 @@ function heard(l, m, life) {
     case 'screen': then(p => { p.picture = m; }); break;
     case 'commands': then(p => p.commands(m)); break;
     case 'gone': gone(l, m.stream); break;
-    case 'opened': born.set(m.tab, l); if (asked && performance.now() - asked.at < 20000) { asked.act(m.tab); if (!desk) { passed(m.tab); passing = { id: m.tab, ends: asked.ends }; } asked = null; } if (desk) { if (!greets) tuck(); desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
+    case 'opened': born.set(m.tab, l); if (asked && performance.now() - asked.at < 20000) { asked.act(m.tab); if (!desk) { passed(m.tab); passing = { id: m.tab, ends: asked.ends }; } asked = null; } if (desk) { desk.opened(m.tab, m.stream); keyboard.take(); } else choose(m.tab); break;
     case 'doors': l.doors = m; if (l === side()) ports.told(m); break;
     case 'git': case 'ports': case 'port': case 'folder': case 'file': case 'saved': case 'machine': case 'keep': case 'drop': case 'settings': case 'set': case 'take': case 'admit': case 'records': case 'expel': case 'near': case 'work': case 'script': case 'agents': l.answer(m); break;
     case 'past': for (const p of panes()) if (p.at === l) p.talk.heard(m); break;
@@ -648,7 +646,7 @@ function room(p = pane) {
 
 function choose(id) {
   showMenu(false);
-  if (desk) { tuck(); desk.choose(id); return keyboard.take(); }
+  if (desk) { desk.choose(id); return keyboard.take(); }
   passed(id);
   state.over = false;
   while (stack.length) stack.pop().end();
@@ -682,8 +680,8 @@ $('back').onclick = goBack;
 // Without a tab there is nothing but the list.
 function showList(on) {
   if (desk) {
-    if (on != null) { state.over = on; if (!on) greets = false; if (state.side !== 'tabs') kept.set('docked', on); }
-    $('app').classList.toggle('listed', state.over); $('app').classList.toggle('docks', page.docked());
+    if (on != null) { state.beside = on; kept.set('docked', on); }
+    $('app').classList.toggle('listed', state.beside);
     files.look();
     return desk.draw();
   }
@@ -697,10 +695,9 @@ function showList(on) {
 }
 $('side').onclick = () => showList($('app').classList.contains('away'));
 $('shade').onclick = () => showList(false);
-upright.addEventListener('change', () => { state.over = false; showList(); });
+if (!desk) upright.addEventListener('change', () => { state.over = false; showList(); });
 // At once in the new width, not after the wait below.
 $('list').addEventListener('transitionend', e => { if (e.target === $('list') && pane.id && pane.grid) pane.place(); });
-const tuck = () => { if (greets || !page.docked()) showList(false); };
 
 // From the left edge to the right: back, on a tablet the list. iOS does so itself in Safari, and then ends the touch;
 // not in a page opened from the home screen.
@@ -1586,12 +1583,12 @@ function setSide(side) {
   state.side = side; kept.set('side', side);
   $('app').classList.toggle('filing', side !== 'tabs'); $('files').dataset.side = side;
   for (const b of $('which').children) b.classList.toggle('on', b.dataset.side === side);
-  if (desk) showList(state.over); else files.look();
+  files.look();
 }
 for (const b of $('which').children) b.onclick = () => setSide(b.dataset.side);
 document.addEventListener('keydown', e => {
   const taken = e.key === 'Escape' && !$('menu').hidden ? (showMenu(false), true)
-    : desk && !$('app').hidden && !document.querySelector('dialog[open]') && (e.key === 'Escape' && state.over && !page.docked() ? (showList(false), true) : desk.key(e));
+    : desk && !$('app').hidden && !document.querySelector('dialog[open]') && desk.key(e);
   // Neither the program's nor the browser's.
   if (taken || saves(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);

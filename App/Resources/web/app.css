@@ -522,14 +522,12 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 ::highlight(hit) { background: color-mix(in srgb, var(--accent) 42%, var(--bg)); color: var(--fore); }
 ::highlight(hit-now) { background: var(--accent); color: var(--bg); }
 
-/* The list, over the terminals. */
-.desk #list, .desk.showing #list { display: none; position: absolute; z-index: 5; inset: 0 auto 0 0; width: 280px; margin: 0; padding: 0; visibility: visible; border-right: 1px solid color-mix(in srgb, var(--dim) 20%, var(--panel)); box-shadow: 14px 0 34px var(--deep); clip-path: inset(0 -60px 0 0); transition: none; }
+/* The list, beside the terminals. */
+.desk #list { display: none; position: absolute; z-index: 5; inset: 0 auto 0 0; width: 280px; margin: 0; padding: 0; visibility: visible; border-right: 1px solid color-mix(in srgb, var(--dim) 20%, var(--panel)); transition: none; }
 .desk .top { height: var(--strip); padding: 0 10px 0 var(--title, 0px); align-items: center; background: var(--chrome); app-region: drag; -webkit-app-region: drag; } .desk .top > * { app-region: no-drag; -webkit-app-region: no-drag; } .desk .top .corner { height: 100%; flex: none; display: flex; align-items: center; justify-content: center; color: var(--accent); }
 .desk .top .seg { height: 24px; font-size: 12.5px; border-radius: 6px; background: color-mix(in srgb, var(--dim) 10%, var(--chrome)); } .desk .seg button { border-radius: 4.5px; } .desk .seg button:not(.on):hover { color: var(--text); }
-/* The files stay, beside the terminals and not over them. */
-.desk.docks #list { box-shadow: none; clip-path: none; animation: none !important; } .desk.docks #desk { left: 280px; } .desk.docks #shade { display: none !important; }
-.desk.listed #list { display: flex; animation: comes .14s ease-out; } @keyframes comes { from { transform: translateX(-24px); opacity: 0; } }
-.desk #shade { display: none; } .desk.listed #shade { display: block; position: absolute; inset: 0; z-index: 4; background: none; opacity: 1; pointer-events: auto; }
+.desk.listed #list { display: flex; } .desk.listed :is(#desk, #lost) { left: 280px; }
+.desk #shade { display: none; }
 .desk #list header { height: 38px; padding: 6px 6px 0 14px; } .desk #list h1 { font-size: 14px; line-height: 20px; } .desk #count { font-size: 13px; } .desk #machine { min-height: 26px; } .desk #machine:hover:not([disabled]) svg { color: var(--text); }
 .desk #lost { position: absolute; inset: var(--strip) 0 0; z-index: 3; background: var(--bg); } .desk #hub { font-size: 11.5px; line-height: 16px; }
 .desk #add { width: 30px; height: 26px; color: var(--dim); } .desk #add:hover { color: var(--text); } .desk #add svg { width: 13px; height: 13px; stroke-width: 2; }
@@ -566,4 +564,4 @@ article .shot { font-style: normal; color: var(--faint); } article .shot img { m
 .desk #offer { position: absolute; z-index: 4; right: 14px; top: 10px; max-width: calc(100% - 28px); min-height: 0; padding: 9px 10px 9px 14px; border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--selected)); border-radius: 9px; background: var(--selected); box-shadow: 0 8px 26px rgb(0 0 0 / .4); font: 13px/18px system-ui, sans-serif; } .desk #offer button { height: 24px; padding: 0 12px; border-radius: 6px; }
 #setup.small.paged .pages button { min-height: 28px; font-size: 13.5px; } #setup.small.paged nav .seek { height: 28px; font-size: 13px; } #setup.small.paged .pages .found { min-height: 42px; } #setup.small .line:has(.two) { min-height: 48px; } #setup.small small { font-size: 12px; } #setup.small .may input { width: 32px; height: 20px; } #setup.small .may input::after { width: 16px; } #setup.small .may input:checked::after { translate: 12px 0; } #setup.small .size button { height: 30px; width: 34px; font-size: 17px; } #setup.small kbd { font-size: 12.5px; }
 #setup:where(.small) { font-size: 13.5px; line-height: 19px; } #setup.small h3 { font-size: 12px; } #setup.small .line { min-height: 38px; } #setup.small input { height: 36px; font-size: 13.5px; } #setup.small label { min-width: 70px; font-size: 13px; } #setup.small .end { font-size: 13px; } #setup.small button.do { height: 32px; } #setup.small .note { font-size: 12.5px; line-height: 18px; } #setup.small .dots button { width: 18px; height: 18px; } #setup.small .seg { height: 29px; font-size: 13px; } #setup.small h2 { font-size: 15px; } #setup.small footer button { height: 28px; padding: 0 15px; border-radius: 7px; font-size: 13px; } #setup.small footer .bad { padding: 0; } #setup.small button:not([disabled]):hover:not(.yes):not(.on) { filter: brightness(1.12); }
-@media (prefers-reduced-motion: reduce) { .desk.listed #list, .pulling .leaf { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pulling .leaf { transition: none; } }

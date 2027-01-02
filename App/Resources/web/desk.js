@@ -288,7 +288,7 @@ export class Desk {
       const t = a.pane.tab;
       a.foot.hidden = !t?.over;
       a.said.textContent = t?.broken ?? ''; a.again.textContent = W.again; a.again.hidden = !!t?.readOnly;
-      const left = !a.box.x && !a.box.y && !this.page.docked(), right = !a.box.y && a.box.x + a.box.w >= end, l = a.tabs.map(id => this.page.tab(id)).filter(Boolean);
+      const left = !a.box.x && !a.box.y && !this.page.listed(), right = !a.box.y && a.box.x + a.box.w >= end, l = a.tabs.map(id => this.page.tab(id)).filter(Boolean);
       // One that is the same stays the same element: it may be under the mouse just now.
       const known = a.leaves, was = known.get(a.on)?.classList.contains('on');
       a.leaves = new Map(l.map(t => { const s = JSON.stringify([t, W.close]), e = known.get(t.id); if (e?.sign === s) return [t.id, e]; const n = this.leaf(a, t); n.sign = s; return [t.id, n]; }));
