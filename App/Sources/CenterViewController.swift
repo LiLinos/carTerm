@@ -987,6 +987,9 @@ final class CenterViewController: NSViewController {
         add(L("复制标签页"), s.editingFile == nil) { [weak self] in self?.duplicate(s) }
         if !s.isLocal { add(L("重新连接")) { s.reconnect() } }
         menu.addItem(.separator())
+        if s.canDetachFromWindow {
+            add(L("从这个窗口移出")) { [weak self] in self?.detachTab(id) }
+        }
         add(L("关闭标签页")) { [weak self] in self?.requestCloseTab(id) }
         add(L("关闭其他标签页"), g.sessions.count > 1) { [weak self] in self?.closeTabs(g.sessions.filter { $0 !== s }) }
         add(L("关闭右侧标签页"), i + 1 < g.sessions.count) { [weak self] in self?.closeTabs(Array(g.sessions[(i + 1)...])) }
@@ -1128,14 +1131,25 @@ final class CenterViewController: NSViewController {
         if !all.isEmpty { NotificationCenter.default.post(name: closedDidChange, object: nil) }
     }
 
-    /// Kept for ⇧⌘T unless the shell ended by itself (closed on a clean exit) or there is
-    /// nothing to reopen (a file only shown).
+    /// Removes a server-kept tab from this window without ending its remote session (§25.1).
+    func detachTab(_ id: UUID? = nil) {
+        guard let tid = id ?? active?.id, let s = sessions.first(where: { $0.id == tid }), s.canDetachFromWindow else { return }
+        let name = s.tabTitle, keeper = s.keptBy
+        s.detachFromWindow()
+        closeTab(tid, quietly: false, ending: false)
+        let short = name.count > 24 ? name.prefix(24) + "…" : name
+        say(L("已移出“\(short)”，仍在 \(Machines.name(keeper)) 上运行"), for: 3)
+    }
+
+    /// Kept for ⇧⌘T unless the shell ended by itself (closed on a clean exit), was taken over
+    /// elsewhere (`isTaken`), or there is nothing to reopen (a file only shown).
     private func closeRemembering(_ s: SessionViewController) {
-        let live = s.isRunning && !s.closingItself && s.tmuxSession == nil
+        let isRemoteKept = s.isOnServer && s.keptBy != Machines.mac && !s.isTaken
+        let live = s.isRunning && !s.closingItself && !s.isTaken && s.tmuxSession == nil
         let idle = s.isAtPrompt, name = s.tabTitle
         var closed: ClosedTab?
         let home = workspace(containing: s.id), place = workspaces.firstIndex { $0 === home }
-        if !s.closingItself, s.tmuxSession == nil, live || s.savedTab != nil, let g = group(containing: s.id) {
+        if !s.closingItself, !s.isTaken, s.tmuxSession == nil, live || s.savedTab != nil, let g = group(containing: s.id) {
             let c = ClosedTab(tab: s.savedTab, group: g, index: g.sessions.firstIndex { $0 === s } ?? g.sessions.count, live: live ? s : nil, center: self)
             closed = c
             Self.remember(c)
@@ -1152,10 +1166,16 @@ final class CenterViewController: NSViewController {
         // A shell that ended by itself in another group does not take the keyboard there.
         closeTab(s.id, quietly: s.closingItself, ending: !live)
         if let home, let place, !workspaces.contains(where: { $0 === home }) { closed?.workspace = (home, place) }
-        guard live, !idle else { return }
+        guard live, !idle || isRemoteKept else { return }
         let short = name.count > 24 ? name.prefix(24) + "…" : name, n = Int(Self.secondsToUndo)
-        say(ShortcutCenter.shared.display("menu.reopenClosedTab:").map { L("已关闭“\(short)”，\(n) 秒内按 \($0) 恢复") }
-            ?? L("已关闭“\(short)”，\(n) 秒内可从“会话”菜单恢复"), for: 5)
+        if isRemoteKept {
+            let whereName = s.target?.value ?? Machines.name(s.keptBy)
+            say(ShortcutCenter.shared.display("menu.reopenClosedTab:").map { L("已关闭 \(whereName) 上的“\(short)”，\(n) 秒内按 \($0) 恢复") }
+                ?? L("已关闭 \(whereName) 上的“\(short)”，\(n) 秒内可从“会话”菜单恢复"), for: 5)
+        } else {
+            say(ShortcutCenter.shared.display("menu.reopenClosedTab:").map { L("已关闭“\(short)”，\(n) 秒内按 \($0) 恢复") }
+                ?? L("已关闭“\(short)”，\(n) 秒内可从“会话”菜单恢复"), for: 5)
+        }
     }
 
     /// The last closed tab, back where it was when that group is here, else in the focused

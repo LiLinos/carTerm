@@ -968,14 +968,31 @@ final class SessionViewController: NSViewController {
     private func newStart() -> Int { starts += 1; return starts }
     private func isCurrent(_ n: Int) -> Bool { n == starts && !isClosed }
 
+    /// True when this tab is kept by another service and can be removed from this window without
+    /// ending the remote session (§25.1). Local Mac tabs and tmux windows are excluded.
+    var canDetachFromWindow: Bool {
+        !Hub.shared.isAlone && isOnServer && keptBy != Machines.mac && tmuxWindow == nil && editingFile == nil && !isTaken
+    }
+
+    /// Removes this server-kept tab from the Mac window without ending the remote session, and
+    /// clears its Mac-exclusive size lock so phones and browsers can resize it (§25.1).
+    func detachFromWindow() {
+        guard canDetachFromWindow else { return }
+        let keeperHost = keptBy, tabID = id
+        isOnServer = false
+        closeSession(byUser: false)
+        ServerPrograms.shared.loosen(tabID, on: keeperHost)
+    }
+
     /// Ends the session for good (tab closing). `byUser`: also what a server keeps (§23.7)
     /// when carTerm is just being quit.
     func closeSession(byUser: Bool = false) {
         isClosed = true
         styleObservers.forEach(NotificationCenter.default.removeObserver)
         styleObservers = []
-        // One that only shows a file does not come back with the others.
-        if isOnServer, byUser || editingReadOnly || !ServerPrograms.shared.isQuitting, let carrier {
+        // One that only shows a file does not come back with the others. One taken over by another
+        // client (`isTaken`) is never ended when this stub closes (§25.1).
+        if isOnServer, !isTaken, byUser || editingReadOnly || !ServerPrograms.shared.isQuitting, let carrier {
             ServerPrograms.shared.end(id, on: carrier.value)
             // Where the machine's own program holds the terminal for whoever keeps the tab
             // (§23.14), that is told as well: the program there would go on for nobody.

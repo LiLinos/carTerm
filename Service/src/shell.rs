@@ -65,6 +65,7 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         ["end", ids @ ..] => close(ids).map(|()| 0),
         ["rename", id, name @ ..] => about("rename", json!({ "id": id, "name": name.join(" ") })).map(|_| 0),
         ["seen", id] => about("seen", json!({ "id": id })).map(|_| 0),
+        ["loosen", id] => about("loosen", json!({ "id": id })).map(|_| 0),
         // The one that runs goes on as this one; ssh sessions come back to it by themselves.
         ["update"] => update(&env::current_exe()?).map(|()| 0),
         ["by", id] => macs::put_by(id).map(|_| 0),

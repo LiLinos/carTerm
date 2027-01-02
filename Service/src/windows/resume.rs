@@ -39,6 +39,8 @@ struct Saved {
     answered: u64,
     #[serde(default)]
     given_name: Option<String>,
+    #[serde(default)]
+    loose: bool,
     /// Lengths of what follows, one terminal after the other.
     kept: usize,
     picture: usize,
@@ -98,6 +100,7 @@ fn give(line: Own, to: &Own, pid: u32, all: &Service) -> io::Result<Infallible> 
             board: now.core.news().board.clone(),
             answered: now.answered,
             given_name: now.given_name.clone(),
+            loose: now.loose,
             kept: now.kept.len(),
             picture: picture.len(),
         });
@@ -148,6 +151,7 @@ pub fn restore(all: &Arc<Service>) {
         rest = &rest[s.kept + s.picture..];
         (now.end, now.answered, now.away, now.ended, now.closed) = (s.end, s.answered, s.away, s.ended, s.closed);
         now.given_name = s.given_name;
+        now.loose = s.loose;
         let pty = match Pty::taken(s.pty.unwrap_or_default()) {
             Ok(p) => p,
             Err(e) => {

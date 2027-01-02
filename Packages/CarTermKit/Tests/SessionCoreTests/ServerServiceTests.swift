@@ -114,6 +114,7 @@ import TestSupport
         #expect(ServerService.watch.words == ["watch"])
         #expect(ServerService.rename("t1", to: "my tab").words == ["rename", "t1", "my tab"])
         #expect(ServerService.seen("t1").words == ["seen", "t1"])
+        #expect(ServerService.loosen("t1").words == ["loosen", "t1"])
     }
 
     @Test func whichTabs() throws {

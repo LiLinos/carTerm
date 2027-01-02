@@ -704,6 +704,19 @@ impl Away {
         };
         Meta { given_name, read_only, hangs, times: tab.map_or(0, |t| t.times) }
     }
+    /// Clears Mac-exclusive size lock when a Mac detaches without closing (§25.1).
+    pub fn loosen(&self, tab: &str) -> bool {
+        let mut kit = self.kit.lock().unwrap();
+        let Some(k) = kit.as_mut() else { return false };
+        k.find_all();
+        let Some(t) = k.tabs.iter_mut().find(|t| t.id.eq_ignore_ascii_case(tab)) else { return false };
+        if t.grid.is_some() {
+            return false;
+        }
+        let size = t.term().map(|x| { let n = x.now.lock().unwrap(); (n.size.cols, n.size.rows) }).unwrap_or((100, 30));
+        t.grid = Some(size);
+        true
+    }
     /// "": it is called by its program again.
     pub fn names(&self, tab: &str, name: &str) -> bool {
         let mut kit = self.kit.lock().unwrap();
@@ -1316,12 +1329,15 @@ impl Kit {
         new.sort_by_key(|t| t.started);
         for t in new {
             let mut web = self.told(&t.id, t.host.as_deref());
-            let given = t.now.lock().unwrap().given_name.clone();
+            let (given, grid) = {
+                let n = t.now.lock().unwrap();
+                (n.given_name.clone(), n.loose.then_some((n.size.cols, n.size.rows)))
+            };
             let named = given.is_some();
             if let Some(g) = given {
                 web.insert("title".into(), g.into());
             }
-            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named, status: None, new: false, again: false, renamed: named, tty: None, grid: None, times: 0 });
+            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named, status: None, new: false, again: false, renamed: named, tty: None, grid, times: 0 });
         }
     }
     fn can_go_on(&self, t: &Tab) -> bool {
@@ -1514,5 +1530,16 @@ mod tests {
         }
         assert_eq!((folder("/Users/me", "/Users/me"), folder("/Users/me/src/", "/Users/me"), folder("/", "/Users/me")), ("~".into(), "src".into(), "/".into()));
         assert_eq!(typable("a\r\nb\u{1b}[31m\u{7f}\t中"), "a\nb[31m\t中");
+    }
+
+    #[test]
+    fn loosen_clears_mac_size_lock() {
+        let away = Away::default();
+        let tab = Tab { id: "3f2504e0-4f89-41d3-9a0c-0305e82c3301".into(), web: Map::new(), host: None, named: false, status: None, new: false, renamed: false, again: false, tty: None, grid: None, times: 0 };
+        let shell = Launch { argv: vec![], env: BTreeMap::new(), cwd: "/".into(), status: None };
+        away.take(Some(Kit { mac: String::new(), mark: None, tabs: vec![tab], hosts: vec![], shell, env: BTreeMap::new(), colors: Value::Null, words: BTreeMap::new(), rules: None, shut: vec![], server: Some(Map::new()), machines: vec![] }));
+        assert!(away.loosen("3F2504E0-4F89-41D3-9A0C-0305E82C3301"));
+        assert!(!away.loosen("3F2504E0-4F89-41D3-9A0C-0305E82C3301"));
+        assert!(away.tab("3f2504e0-4f89-41d3-9a0c-0305e82c3301").unwrap().grid.is_some());
     }
 }

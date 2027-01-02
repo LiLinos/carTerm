@@ -139,6 +139,8 @@ pub struct Now {
     pub printed: Option<Instant>,
     /// Name given by the user; overrides automatic title.
     pub given_name: Option<String>,
+    /// Mac explicitly detached from this tab so devices may drive its size (§25.1).
+    pub loose: bool,
 }
 
 /// The name in a mark. One cut in two by a read is missed: it is asked for again.
@@ -161,7 +163,7 @@ fn nanoseconds() -> u64 {
 
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, answered: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, marks: None, asked: false, there: None, looked: None, printed: None, given_name: None }
+        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, answered: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, marks: None, asked: false, there: None, looked: None, printed: None, given_name: None, loose: false }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {
@@ -489,6 +491,9 @@ impl Term {
         let n = now.core.news();
         n.bell = false;
         n.board.seen();
+    }
+    pub fn loosen(&self) {
+        self.now.lock().unwrap().loose = true;
     }
     pub fn listed(&self) -> Listed<'_> {
         let front = self.front();

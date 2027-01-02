@@ -217,6 +217,8 @@ public enum ServerService {
     public static func rename(_ id: String, to name: String) -> Said { Said(["rename", id, name]) }
     /// Clears attention and finished notices for a tab on its service.
     public static func seen(_ id: String) -> Said { Said(["seen", id]) }
+    /// Clears Mac-exclusive size lock on a server-kept tab when detached from this Mac (§25.1).
+    public static func loosen(_ id: String) -> Said { Said(["loosen", id]) }
 
     // MARK: Its machines and settings (§23.12)
 

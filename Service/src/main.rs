@@ -480,6 +480,17 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>, mut from_id: Option<Str
                 }
                 let _ = wire::tell(s, &Tell::Done, None);
             }
+            (Ask::Loosen { id }, None) => {
+                let mut changed = web::web().away.loosen(&id);
+                if let Some(t) = all.term(&id) {
+                    t.loosen();
+                    changed = true;
+                }
+                if changed {
+                    web::web().tabs_changed();
+                }
+                let _ = wire::tell(s, &Tell::Done, None);
+            }
             (Ask::Quit, None) => {
                 let _ = wire::tell(s, &Tell::Done, None);
                 thread::spawn(|| quit(false));

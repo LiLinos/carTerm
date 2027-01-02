@@ -137,6 +137,8 @@ pub enum Ask {
     Rename { id: String, name: String },
     /// Somebody looked at it: clears bell and finished notices.
     Seen { id: String },
+    /// Mac explicitly detached from this tab: clear Mac-exclusive size lock so devices can resize it (§25.1).
+    Loosen { id: String },
     /// Go on as another version of this program. `far`: also when it is in use: ssh sessions
     /// come back by themselves.
     Update {

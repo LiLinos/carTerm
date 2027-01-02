@@ -392,6 +392,13 @@ final class ServerPrograms {
         Task { _ = await run(ServerService.seen(id.uuidString.lowercased()), on: t) }
     }
 
+    /// Clears Mac-exclusive size lock when this Mac detaches a tab without ending it (§25.1).
+    func loosen(_ id: UUID, on host: String) {
+        let host = names[host] ?? host
+        guard let t = context.target(for: host) else { return }
+        Task { _ = await run(ServerService.loosen(id.uuidString.lowercased()), on: t) }
+    }
+
     // MARK: Closed here
 
     private static let key = "serverProgramsToEnd.v1"
