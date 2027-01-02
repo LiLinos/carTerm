@@ -1251,6 +1251,7 @@ final class CenterViewController: NSViewController {
 
     func refresh() {
         KeptPrograms.shared.changed()
+        AllTabs.shared.refreshSoon()
         emptyPage.isHidden = !workspace.sessions.isEmpty
         // The keyboard went to an area behind the enlarged one: all of them again.
         if let e = tree.enlarged, e !== focusedGroup {

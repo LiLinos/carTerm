@@ -844,8 +844,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func closeAllSessions() { center.closeAll() }
 
     func editMachine(_ key: String) { MachineSettings.present(key) }
-    /// A tab for a program that a server keeps (§23.7).
-    func open(_ target: SSHTarget, onServer id: UUID, keeper: SSHTarget) { center.openTab(target, onServer: id, keeper: keeper) }
+    /// A tab for a program that a server keeps (§23.7, §25.5).
+    func open(_ target: SSHTarget, onServer id: UUID, keeper: SSHTarget, namedTitle: String? = nil, remoteReadOnly: Bool = false) {
+        let s = center.openTab(target, onServer: id, keeper: keeper)
+        if let namedTitle { s.takeName(namedTitle) }
+        if remoteReadOnly { s.isRemoteReadOnly = true }
+    }
     /// A tab that another service kept is this Mac's from now on (§23.14 换手), under its id.
     @discardableResult
     func take(_ target: SSHTarget, id: UUID, times: Int) -> SessionViewController {

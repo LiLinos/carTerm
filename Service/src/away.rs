@@ -154,6 +154,14 @@ pub struct Change {
 }
 
 #[derive(Default)]
+pub struct Meta {
+    pub given_name: Option<String>,
+    pub read_only: bool,
+    pub hangs: &'static str,
+    pub times: u64,
+}
+
+#[derive(Default)]
 pub struct Away {
     kit: Mutex<Option<Kit>>,
     /// On a server: its files as they were read last (`own`).
@@ -673,13 +681,43 @@ impl Away {
         false
     }
 
+    pub fn meta(&self, id: &str, host: Option<&str>, front: Option<&Process>) -> Meta {
+        let default_hangs = if host.is_none() { "here" } else { "ssh" };
+        let kit = self.kit.lock().unwrap();
+        let Some(k) = kit.as_ref() else {
+            return Meta { given_name: None, read_only: false, hangs: default_hangs, times: 0 };
+        };
+        let tab = k.tabs.iter().find(|t| t.id.eq_ignore_ascii_case(id));
+        let given_name = tab.filter(|t| t.named).and_then(|t| t.web.get("title").and_then(Value::as_str)).filter(|s| !s.is_empty()).map(String::from);
+        let read_only = match tab {
+            Some(t) => k.is_read_only(t, front),
+            None => host.is_some_and(|h| k.hosts.iter().find(|x| x.name == h).is_some_and(|x| x.web.get("readOnly").is_some_and(|v| v == true))),
+        };
+        let raw_hangs = tab.and_then(|t| t.web.get("hangs").and_then(Value::as_str))
+            .or_else(|| host.and_then(|h| k.hosts.iter().find(|x| x.name == h)).and_then(|x| x.web.get("hangs").and_then(Value::as_str)));
+        let hangs = match raw_hangs {
+            Some("here") => "here",
+            Some("tmux") => "tmux",
+            Some("kept") => "kept",
+            Some("ssh") => "ssh",
+            _ => default_hangs,
+        };
+        Meta { given_name, read_only, hangs, times: tab.map_or(0, |t| t.times) }
+    }
     /// "": it is called by its program again.
     pub fn names(&self, tab: &str, name: &str) -> bool {
         let mut kit = self.kit.lock().unwrap();
-        let Some(t) = kit.as_mut().and_then(|k| k.tabs.iter_mut().find(|t| t.id.eq_ignore_ascii_case(tab))) else { return false };
-        let name: String = typable(name).replace(['\n', '\t'], " ").trim().chars().take(80).collect();
-        (t.named, t.renamed) = (!name.is_empty(), true);
-        t.web.insert("title".into(), name.into());
+        let Some(k) = kit.as_mut() else { return false };
+        k.find_all();
+        let Some(t) = k.tabs.iter_mut().find(|t| t.id.eq_ignore_ascii_case(tab)) else { return false };
+        let clean: String = typable(name).replace(['\n', '\t'], " ").trim().chars().take(80).collect();
+        (t.named, t.renamed) = (!clean.is_empty(), true);
+        t.web.insert("title".into(), clean.clone().into());
+        let term = t.term();
+        drop(kit);
+        if let Some(term) = term {
+            term.rename(&clean);
+        }
         true
     }
     /// `anyway`: also one that is not to be typed in.
@@ -759,6 +797,7 @@ impl Away {
         web.insert("loose".into(), true.into());
         if !name.is_empty() {
             web.insert("title".into(), name.into());
+            t.rename(name);
         }
         k.tabs.push(Tab { id: id.clone(), web, host: host.map(String::from), named: !name.is_empty(), status, new: true, again: false, renamed: !name.is_empty(), tty: None, grid: Some(grid), times: 0 });
         Ok(id)
@@ -1198,7 +1237,9 @@ impl Away {
         web.insert("loose".into(), true.into());
         let named = text("title").filter(|_| its.get("named").is_some_and(|n| n == true));
         if let Some(n) = named {
-            web.insert("title".into(), typable(n).chars().take(80).collect::<String>().into());
+            let clean: String = typable(n).chars().take(80).collect();
+            t.rename(&clean);
+            web.insert("title".into(), clean.into());
         }
         k.tabs.push(Tab { id, web, host: Some(host), named: named.is_some(), status, new: true, again: false, renamed: named.is_some(), tty: None, grid: Some(grid), times });
         Ok(())
@@ -1274,8 +1315,13 @@ impl Kit {
         let mut new: Vec<_> = all().all().into_iter().filter(|t| !self.tabs.iter().any(|x| x.id.eq_ignore_ascii_case(&t.id))).filter(|t| { let n = t.now.lock().unwrap(); n.ended.is_none() && !n.closed }).collect();
         new.sort_by_key(|t| t.started);
         for t in new {
-            let web = self.told(&t.id, t.host.as_deref());
-            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named: false, status: None, new: false, again: false, renamed: false, tty: None, grid: None, times: 0 });
+            let mut web = self.told(&t.id, t.host.as_deref());
+            let given = t.now.lock().unwrap().given_name.clone();
+            let named = given.is_some();
+            if let Some(g) = given {
+                web.insert("title".into(), g.into());
+            }
+            self.tabs.push(Tab { id: t.id.clone(), web, host: t.host.clone(), named, status: None, new: false, again: false, renamed: named, tty: None, grid: None, times: 0 });
         }
     }
     fn can_go_on(&self, t: &Tab) -> bool {

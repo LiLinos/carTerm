@@ -131,6 +131,10 @@ public final class HostConnection {
     public private(set) var state: ConnectionState = .idle {
         didSet {
             guard state != oldValue else { return }
+            if target.page == nil {
+                if state == .ready, sshWatchInvocation != nil { startSSHWatch() }
+                else if state != .ready { stopSSHWatchProcess() }
+            }
             for o in observers.values { o(state) }
         }
     }
@@ -139,6 +143,12 @@ public final class HostConnection {
     private let timing: Timing
     private var observers: [UUID: (ConnectionState) -> Void] = [:]
     private var pollTask: Task<Void, Never>?
+
+    // Standing terminal watch over ssh (§25.2).
+    private var sshWatch: StandingProgram?
+    private var sshWatchInvocation: Invocation?
+    private var sshWatchRetry: Task<Void, Never>?
+    private var sshWatchUnsupported = false
 
     // Without ssh.
 
@@ -241,7 +251,62 @@ public final class HostConnection {
         pollTask = nil
         watch?.end()
         watch = nil
+        stopSSHWatchProcess()
         answer(false)
+    }
+
+    /// Starts standing terminal watching over an ssh ControlMaster (`carterm-service watch`).
+    /// Starts immediately when ready, and automatically resumes whenever the connection becomes ready.
+    public func watchTerminals(_ invocation: Invocation) {
+        guard target.page == nil else { return }
+        sshWatchInvocation = invocation
+        sshWatchUnsupported = false
+        if state == .ready, sshWatch == nil { startSSHWatch() }
+    }
+
+    /// Stops standing ssh terminal watching (e.g. when this Mac leaves the service).
+    public func stopWatchingTerminals() {
+        sshWatchInvocation = nil
+        sshWatchUnsupported = false
+        stopSSHWatchProcess()
+    }
+
+    private func stopSSHWatchProcess() {
+        sshWatchRetry?.cancel()
+        sshWatchRetry = nil
+        sshWatch?.end()
+        sshWatch = nil
+    }
+
+    private func startSSHWatch() {
+        guard target.page == nil, state == .ready, sshWatch == nil, !sshWatchUnsupported, let inv = sshWatchInvocation else { return }
+        sshWatchRetry?.cancel()
+        sshWatchRetry = nil
+        let its = StandingProgram(inv)
+        var heardAny = false
+        its.heard = { [weak self] line, complaint in
+            guard let self, self.sshWatch === its else { return }
+            if let line {
+                if line.hasPrefix("terminals ") {
+                    heardAny = true
+                    self.onTerminals?(String(line.dropFirst("terminals ".count)))
+                }
+                return
+            }
+            self.sshWatch = nil
+            // An older server that does not know `watch` exits immediately without output.
+            if !heardAny || complaint.contains("unknown words") {
+                self.sshWatchUnsupported = true
+                return
+            }
+            guard self.state == .ready, self.sshWatchInvocation != nil else { return }
+            self.sshWatchRetry = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                self?.startSSHWatch()
+            }
+        }
+        sshWatch = its
     }
 
     /// Without ssh: `ready` comes by itself once it is there, also after a failure.

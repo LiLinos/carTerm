@@ -61,7 +61,10 @@ pub fn does(args: &[&str]) -> io::Result<i32> {
         }
         ["leave", id] => leave(id).map(|()| 0),
         ["list"] => about("list", json!({})).map(|a| println!("{}", a.map_or(json!([]), |a| a["terms"].clone()))).map(|()| 0),
+        ["watch"] => watch().map(|()| 0),
         ["end", ids @ ..] => close(ids).map(|()| 0),
+        ["rename", id, name @ ..] => about("rename", json!({ "id": id, "name": name.join(" ") })).map(|_| 0),
+        ["seen", id] => about("seen", json!({ "id": id })).map(|_| 0),
         // The one that runs goes on as this one; ssh sessions come back to it by themselves.
         ["update"] => update(&env::current_exe()?).map(|()| 0),
         ["by", id] => macs::put_by(id).map(|_| 0),
@@ -215,6 +218,68 @@ pub fn update(program: &Path) -> io::Result<()> {
     let now = (0..60).find_map(|_| service(false).map_err(|_| thread::sleep(Duration::from_millis(50))).ok()).map_or(Value::Null, |s| s.2["build"].clone());
     if now == BUILD { Ok(()) } else { Err(io::Error::other(format!("still {now}"))) }
 }
+/// Streams `terminals <list>` whenever terminals or their status change, until stdin closes
+/// (a line on stdin asks for the current list now). Does not start an idle service.
+fn watch() -> io::Result<()> {
+    use std::io::{BufRead, Write};
+    use std::net::Shutdown;
+    use std::sync::mpsc;
+    enum Event {
+        Ask,
+        Said(u32, Option<Value>),
+    }
+    let (tx, rx) = mpsc::channel();
+    let ask_tx = tx.clone();
+    thread::spawn(move || {
+        io::stdin().lock().lines().map_while(Result::ok).for_each(|_| _ = ask_tx.send(Event::Ask));
+        exit(0);
+    });
+    let (mut n, mut wait, mut had_none) = (0u32, 2u64, false);
+    loop {
+        n = n.wrapping_add(1);
+        match service(false) {
+            Ok((line, mut from, _)) if ask(&line, "watch", json!({})).is_ok() => {
+                wait = 2;
+                had_none = false;
+                let tx = tx.clone();
+                thread::spawn(move || {
+                    while let Some(f) = from.frame() {
+                        if let Frame::Json(j) = f {
+                            let _ = tx.send(Event::Said(n, serde_json::from_slice(&j).ok()));
+                        }
+                    }
+                    let _ = tx.send(Event::Said(n, None));
+                });
+                let mut within = Duration::from_secs(8);
+                loop {
+                    match rx.recv_timeout(within) {
+                        Ok(Event::Ask) if ask(&line, "list", json!({})).is_ok() => within = Duration::from_secs(8),
+                        Ok(Event::Said(m, _)) if m != n => {}
+                        Ok(Event::Said(_, Some(v))) => {
+                            if v["terms"].is_array() {
+                                println!("terminals {}", v["terms"]);
+                                let _ = io::stdout().flush();
+                            }
+                            within = Duration::from_secs(365 << 16);
+                        }
+                        _ => break,
+                    }
+                }
+                let _ = line.shutdown(Shutdown::Both);
+            }
+            _ => {
+                if !had_none {
+                    println!("terminals []");
+                    let _ = io::stdout().flush();
+                    had_none = true;
+                }
+            }
+        }
+        while let Ok(Event::Said(..)) = rx.recv_timeout(Duration::from_secs(wait)) {}
+        wait = (wait * 2).min(10);
+    }
+}
+
 /// They are told to end, and have ended: whoever asks next what goes on is not told of them.
 fn close(ids: &[&str]) -> io::Result<()> {
     about("end", json!({ "ids": ids }))?;

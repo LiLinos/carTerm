@@ -133,6 +133,10 @@ pub enum Ask {
     Left,
     /// End those.
     End { ids: Vec<String> },
+    /// Gives a terminal a user name; empty clears it back to automatic.
+    Rename { id: String, name: String },
+    /// Somebody looked at it: clears bell and finished notices.
+    Seen { id: String },
     /// Go on as another version of this program. `far`: also when it is in use: ssh sessions
     /// come back by themselves.
     Update {
@@ -272,6 +276,24 @@ pub struct Listed<'a> {
     /// The machine it is on; None: this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<i8>,
+    #[serde(rename = "waitingSince", skip_serializing_if = "Option::is_none")]
+    pub waiting_since: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub named: Option<bool>,
+    #[serde(rename = "readOnly", skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hangs: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub times: Option<u64>,
 }
 
 #[derive(Serialize)]

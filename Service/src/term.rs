@@ -137,6 +137,8 @@ pub struct Now {
     pub looked: Option<Instant>,
     /// It printed something then.
     pub printed: Option<Instant>,
+    /// Name given by the user; overrides automatic title.
+    pub given_name: Option<String>,
 }
 
 /// The name in a mark. One cut in two by a read is missed: it is asked for again.
@@ -159,7 +161,7 @@ fn nanoseconds() -> u64 {
 
 impl Now {
     pub fn new(core: Core, size: Size) -> Now {
-        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, answered: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, marks: None, asked: false, there: None, looked: None, printed: None }
+        Now { core, tint: None, pictures: None, watch: vec![], size, kept: VecDeque::new(), end: 0, from: 0, answered: 0, away: None, line: None, ended: None, closed: false, bound: false, hears: false, tty: None, marks: None, asked: false, there: None, looked: None, printed: None, given_name: None }
     }
 
     fn printed(&mut self, b: &[u8], pty: &Pty) {
@@ -400,6 +402,8 @@ impl Term {
         let ended = now.ended;
         now.away = None;
         now.from = now.end;
+        now.core.news().bell = false;
+        now.core.news().board.seen();
         now.trim();
         if ended.is_none() {
             now.line = Some(line.clone());
@@ -476,18 +480,74 @@ impl Term {
         }
         false
     }
+    pub fn rename(&self, name: &str) {
+        let clean: String = crate::away::typable(name).replace(['\n', '\t'], " ").trim().chars().take(80).collect();
+        self.now.lock().unwrap().given_name = (!clean.is_empty()).then_some(clean);
+    }
+    pub fn seen(&self) {
+        let mut now = self.now.lock().unwrap();
+        let n = now.core.news();
+        n.bell = false;
+        n.board.seen();
+    }
     pub fn listed(&self) -> Listed<'_> {
         let front = self.front();
-        let now = self.now.lock().unwrap();
+        let meta = crate::web::web().away.meta(&self.id, self.host.as_deref(), front.as_ref());
+        let is_local = self.host.is_none();
+        let waits = is_local && front.as_ref().is_some_and(|p| procs::is_shell(&p.name));
+        let mut now = self.now.lock().unwrap();
+        if waits {
+            now.core.news().board.ended();
+            now.core.news().progress = None;
+        }
+        let raw_title = String::from_utf8_lossy(now.core.title()).into_owned();
+        let (title, named) = match now.given_name.clone().or(meta.given_name) {
+            Some(g) => (g, Some(true)),
+            None => (raw_title, None),
+        };
+        let ended = now.ended.is_some();
+        let (state, words, detail, progress, waiting_since) = if ended {
+            (None, None, None, None, None)
+        } else {
+            let n = now.core.news();
+            let top = n.board.top_with_since();
+            let (state, words) = match top.map(|(r, _)| (r.state, r.kind)) {
+                Some((crate::status::BLOCKED, k)) => (Some("blocked"), ["blocked", "permission", "question", "auth"].get(k as usize).copied()),
+                Some((crate::status::ERROR, _)) => (Some("error"), Some("error")),
+                Some((crate::status::DONE, _)) => (Some("done"), Some("done")),
+                _ if n.bell => (Some("attention"), None),
+                Some((crate::status::WORKING, _)) => (Some("working"), Some("working")),
+                _ => (None, None),
+            };
+            let detail = match state {
+                Some("blocked" | "error") => top.and_then(|(r, _)| r.says.as_ref()).map(|s| s.chars().take(200).collect()),
+                _ => None,
+            };
+            let waiting_since = match state {
+                Some("blocked") => top.and_then(|(_, s)| s),
+                _ => None,
+            };
+            let progress = n.progress.or_else(|| top.and_then(|(r, _)| r.progress));
+            (state, words, detail, progress, waiting_since)
+        };
         Listed {
             id: &self.id,
-            title: String::from_utf8_lossy(now.core.title()).into_owned(),
+            title,
             program: front.as_ref().map(Process::effective).unwrap_or_default(),
             directory: front.as_ref().and_then(Process::directory).unwrap_or_default(),
             started: self.started / 1000,
             shown: now.line.is_some(),
-            ended: now.ended.is_some(),
+            ended,
             host: self.host.as_deref(),
+            state,
+            words,
+            detail,
+            progress,
+            waiting_since,
+            named,
+            read_only: meta.read_only.then_some(true),
+            hangs: Some(meta.hangs),
+            times: (meta.times > 0).then_some(meta.times),
         }
     }
     pub fn front(&self) -> Option<Process> {

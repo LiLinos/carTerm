@@ -9,6 +9,7 @@ import WebRemote
 @MainActor
 final class DeviceTabs {
     static let shared = DeviceTabs()
+    static let didChange = Notification.Name("CarTermDeviceTabsDidChange")
     /// In the order they were opened.
     private(set) var sessions: [SessionViewController] = []
     private var timer: Timer?
@@ -85,6 +86,7 @@ final class DeviceTabs {
     private func changed() {
         app?.waitingChanged()
         KeptPrograms.shared.changed()
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
     func close(_ s: SessionViewController) {

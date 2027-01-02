@@ -378,9 +378,11 @@ final class SessionViewController: NSViewController {
     /// The user wants this tab without the machine that has the service.
     private var isDirect = false
     /// Another carTerm has it now: closing this tab does not end it, reconnecting takes it back.
-    private var isTaken = false
+    private(set) var isTaken = false
     /// The machine without ssh that has it does not know this Mac (any more).
     private(set) var isUnpaired = false
+    /// Remote keeper reported this tab as red/read-only (protects against local agents, §25.5).
+    var isRemoteReadOnly = false
 
     // MARK: Over to the next run (technical-design.md §20)
 

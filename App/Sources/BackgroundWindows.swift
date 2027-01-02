@@ -6,12 +6,17 @@ import SessionCore
 @MainActor
 final class BackgroundWindows: NSObject, NSMenuDelegate {
     static let shared = BackgroundWindows()
+    static let didChange = Notification.Name("CarTermBackgroundWindowsDidChange")
 
     /// The last one closed first.
     private(set) var all: [MainWindowController] = []
 
-    func add(_ w: MainWindowController) { remove(w); all.insert(w, at: 0) }
-    func remove(_ w: MainWindowController) { all.removeAll { $0 === w } }
+    func add(_ w: MainWindowController) { remove(w); all.insert(w, at: 0); NotificationCenter.default.post(name: Self.didChange, object: nil) }
+    func remove(_ w: MainWindowController) {
+        let before = all.count
+        all.removeAll { $0 === w }
+        if all.count != before { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+    }
 
     func bringBack(_ w: MainWindowController) {
         w.window?.makeKeyAndOrderFront(nil)

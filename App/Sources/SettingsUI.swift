@@ -586,11 +586,31 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 }
 
 /// Desktop notifications from OSC 9/777 (e.g. Claude Code finishing) when not focused.
-final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, Sendable {
+final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let shared = NotificationPresenter()
+    private let dedupLock = NSLock()
+    private var recentDedup: [String: Date] = [:]
+
+    /// Stable dedup key for a tab's waiting state across local and remote watch (§25.5).
+    static func dedupKey(id: String, since: Date?) -> String {
+        let bucket = since.map { Int($0.timeIntervalSince1970 / 5) } ?? 0
+        return "\(id.lowercased()):\(bucket)"
+    }
+
+    private func shouldSkip(dedupKey: String?) -> Bool {
+        guard let dedupKey else { return false }
+        let now = Date()
+        return dedupLock.withLock {
+            recentDedup = recentDedup.filter { now.timeIntervalSince($0.value) < 60 }
+            if let prev = recentDedup[dedupKey], now.timeIntervalSince(prev) < 60 { return true }
+            recentDedup[dedupKey] = now
+            return false
+        }
+    }
 
     /// `session`: clicking the notification brings that tab forward.
-    func post(title: String, body: String, session: UUID? = nil) {
+    func post(title: String, body: String, session: UUID? = nil, dedupKey: String? = nil) {
+        guard !shouldSkip(dedupKey: dedupKey) else { return }
         #if DEBUG
         // Self-tests log what they would show; nothing appears on the author's screen.
         if UserDefaults.standard.string(forKey: "selfTest") != nil {
@@ -621,7 +641,13 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate, S
         let id = (response.notification.request.content.userInfo["session"] as? String).flatMap(UUID.init(uuidString:))
         completionHandler()
         guard let id else { return }
-        Task { @MainActor in (NSApp.delegate as? AppDelegate)?.showSession(id) }
+        Task { @MainActor in
+            if let tab = AllTabs.shared.all.first(where: { $0.id == id.uuidString.lowercased() }) {
+                AllTabs.shared.open(tab)
+            } else {
+                (NSApp.delegate as? AppDelegate)?.showSession(id)
+            }
+        }
     }
 }
 

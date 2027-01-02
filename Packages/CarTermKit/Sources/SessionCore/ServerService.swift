@@ -80,6 +80,65 @@ public enum ServerService {
         public var ended: Bool
         /// The machine it is on; nil: that server itself.
         public var host: String?
+        /// blocked, error, done, working, attention.
+        public var state: String?
+        /// Canonical key: blocked, permission, question, auth, error, done, working.
+        public var words: String?
+        public var detail: String?
+        public var progress: Int?
+        /// Seconds since 1970 when it entered the current blocked state.
+        public var waitingSince: Double?
+        public var named: Bool?
+        public var readOnly: Bool?
+        public var hangs: String?
+        public var times: Int?
+
+        public init(id: String, title: String = "", program: String = "", directory: String = "", started: Double = 0,
+                    shown: Bool = false, ended: Bool = false, host: String? = nil, state: String? = nil, words: String? = nil,
+                    detail: String? = nil, progress: Int? = nil, waitingSince: Double? = nil, named: Bool? = nil,
+                    readOnly: Bool? = nil, hangs: String? = nil, times: Int? = nil) {
+            self.id = id; self.title = title; self.program = program; self.directory = directory; self.started = started
+            self.shown = shown; self.ended = ended; self.host = host; self.state = state; self.words = words
+            self.detail = detail; self.progress = progress; self.waitingSince = waitingSince; self.named = named
+            self.readOnly = readOnly; self.hangs = hangs; self.times = times
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, title, program, directory, started, shown, ended, host
+            case state, words, detail, progress, waitingSince, named, readOnly, hangs, times
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+            program = (try? c.decodeIfPresent(String.self, forKey: .program)) ?? ""
+            directory = (try? c.decodeIfPresent(String.self, forKey: .directory)) ?? ""
+            started = (try? c.decodeIfPresent(Double.self, forKey: .started)) ?? 0
+            shown = (try? c.decodeIfPresent(Bool.self, forKey: .shown)) ?? false
+            ended = (try? c.decodeIfPresent(Bool.self, forKey: .ended)) ?? false
+            host = try? c.decodeIfPresent(String.self, forKey: .host)
+            state = try? c.decodeIfPresent(String.self, forKey: .state)
+            words = try? c.decodeIfPresent(String.self, forKey: .words)
+            detail = try? c.decodeIfPresent(String.self, forKey: .detail)
+            progress = try? c.decodeIfPresent(Int.self, forKey: .progress)
+            waitingSince = try? c.decodeIfPresent(Double.self, forKey: .waitingSince)
+            named = try? c.decodeIfPresent(Bool.self, forKey: .named)
+            readOnly = try? c.decodeIfPresent(Bool.self, forKey: .readOnly)
+            hangs = try? c.decodeIfPresent(String.self, forKey: .hangs)
+            times = try? c.decodeIfPresent(Int.self, forKey: .times)
+        }
+    }
+
+    private struct LossyTerminal: Decodable {
+        var value: Terminal?
+        init(from decoder: Decoder) throws { value = try? Terminal(from: decoder) }
+    }
+
+    /// Decodes a JSON array of terminals, skipping any single malformed element (§25.2).
+    public static func parseTerminals(_ json: String) -> [Terminal]? {
+        guard let raw = try? JSONDecoder().decode([LossyTerminal].self, from: Data(json.utf8)) else { return nil }
+        return raw.compactMap(\.value)
     }
 
     public static var probe: Said { Said(["probe"], script: """
@@ -108,7 +167,7 @@ public enum ServerService {
             case "own": f.hasOwn = v == "yes"
             case "on": f.goesOn = v == "yes"
             case "since": f.since = Double(v).map(Date.init(timeIntervalSince1970:))
-            case "terminals": f.terminals = (try? JSONDecoder().decode([Terminal].self, from: Data(v.utf8))) ?? []
+            case "terminals": f.terminals = parseTerminals(v) ?? []
             default: break
             }
         }
@@ -152,6 +211,12 @@ public enum ServerService {
     }
 
     public static func end(_ ids: [String]) -> Said { Said(["end"] + ids) }
+    /// Standing stream of terminals and lightweight status over ssh (`shell.rs`).
+    public static var watch: Said { Said(["watch"]) }
+    /// Syncs a tab's user-given name to the service; empty clears it back to automatic.
+    public static func rename(_ id: String, to name: String) -> Said { Said(["rename", id, name]) }
+    /// Clears attention and finished notices for a tab on its service.
+    public static func seen(_ id: String) -> Said { Said(["seen", id]) }
 
     // MARK: Its machines and settings (§23.12)
 

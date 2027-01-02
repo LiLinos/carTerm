@@ -116,15 +116,15 @@ pub fn reach(at: &str, line: &Arc<Line>, from: &mut Incoming) -> io::Result<()> 
     Ok(())
 }
 
-/// Says which terminals there are, now and whenever others are or somebody else shows them.
+/// Says which terminals there are, now and whenever anything about them changes (rate-limited to 1s).
 pub fn watches(line: &Arc<Line>, all: &'static Service) {
     let line = Arc::downgrade(line);
     thread::spawn(move || {
         let mut had = None;
         while let Some(l) = line.upgrade() {
-            let now: Vec<_> = all.all().iter().map(|t| { let n = t.now.lock().unwrap(); (t.id.clone(), t.started, n.line.is_some(), n.ended.is_some()) }).collect();
+            let now = all.listed();
             if had.as_ref() != Some(&now) {
-                if !l.json(&all.listed()) {
+                if !l.json(&now) {
                     break;
                 }
                 had = Some(now);

@@ -97,6 +97,25 @@ import TestSupport
         #expect(ServerService.parse("") == nil)
     }
 
+    @Test func parseTerminalsIsLenientAndReadsExtendedFields() throws {
+        let json = """
+        [
+          {"id":"t1","title":"build","program":"make","directory":"/src","started":100,"shown":true,"ended":false,"host":"gpu","state":"blocked","words":"permission","detail":"Allow rm?","progress":40,"waitingSince":1234,"named":true,"readOnly":true,"hangs":"kept","times":3},
+          {"bad":123},
+          {"id":"t2","started":200}
+        ]
+        """
+        let parsed = try #require(ServerService.parseTerminals(json))
+        #expect(parsed.count == 2)
+        #expect(parsed[0].id == "t1" && parsed[0].state == "blocked" && parsed[0].words == "permission")
+        #expect(parsed[0].detail == "Allow rm?" && parsed[0].progress == 40 && parsed[0].waitingSince == 1234)
+        #expect(parsed[0].named == true && parsed[0].readOnly == true && parsed[0].hangs == "kept" && parsed[0].times == 3)
+        #expect(parsed[1].id == "t2" && parsed[1].title == "" && parsed[1].shown == false)
+        #expect(ServerService.watch.words == ["watch"])
+        #expect(ServerService.rename("t1", to: "my tab").words == ["rename", "t1", "my tab"])
+        #expect(ServerService.seen("t1").words == ["seen", "t1"])
+    }
+
     @Test func whichTabs() throws {
         var s = HostSettings()
         let t = try SSHTarget("web")

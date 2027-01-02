@@ -332,6 +332,7 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>, mut from_id: Option<Str
             (Frame::Json(j), _) => j,
             // From another machine (`at.rs`), where nobody has its descriptor.
             (Frame::Bytes(b), Some(t)) => {
+                t.now.lock().unwrap().core.news().bell = false;
                 t.pty.typed(&b);
                 continue;
             }
@@ -457,6 +458,24 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>, mut from_id: Option<Str
                     }
                 }
                 if changed {
+                    web::web().tabs_changed();
+                }
+                let _ = wire::tell(s, &Tell::Done, None);
+            }
+            (Ask::Rename { id, name }, None) => {
+                let mut changed = web::web().away.names(&id, &name);
+                if let Some(t) = all.term(&id) {
+                    t.rename(&name);
+                    changed = true;
+                }
+                if changed {
+                    web::web().tabs_changed();
+                }
+                let _ = wire::tell(s, &Tell::Done, None);
+            }
+            (Ask::Seen { id }, None) => {
+                if let Some(t) = all.term(&id) {
+                    t.seen();
                     web::web().tabs_changed();
                 }
                 let _ = wire::tell(s, &Tell::Done, None);

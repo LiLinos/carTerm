@@ -86,6 +86,9 @@ final class ServerPrograms {
         }
         let wish = wishes(t)
         guard isHub || wish || Hub.shared.before.contains(t.value) || !toEnd(t.value).isEmpty else { return }
+        if t.page == nil, isHub || wish {
+            context.registry.connection(for: t).onTerminals = { [weak self] in self?.heard($0, from: t) }
+        }
         Task {
             await endThose(on: t)
             if wish {
@@ -95,6 +98,7 @@ final class ServerPrograms {
                     appLog.error("program on \(t.value, privacy: .public): \(why, privacy: .public)")
                     if isNew { say(L("\(t.value)：断线后程序不会继续运行。\(why)"), 10) }
                 }
+                if found[t]?.build.isEmpty == false { startSSHWatch(t) }
                 return
             }
             guard isHub else { return }
@@ -111,14 +115,23 @@ final class ServerPrograms {
                 await Linked.shared.gone(t.value)
                 return say(L("\(t.value) 上的后台已经删掉，以后的会话由这台 Mac 保管"), 10)
             }
+            if t.page == nil { startSSHWatch(t) }
             await HubLogins.shared.hubConnected(t)
             await page(on: t)
             await Linked.shared.link(t)
         }
     }
 
+    private func startSSHWatch(_ t: SSHTarget) {
+        guard t.page == nil, Hub.shared.isJoined(t) || wishes(t) else { return }
+        let c = context.registry.connection(for: t)
+        c.onTerminals = { [weak self] in self?.heard($0, from: t) }
+        c.watchTerminals(ServerService.watch.invocation(on: t, controlPath: context.controlPath))
+    }
+
     /// This Mac does without the service there: no page of this Mac's there any more.
     func leave(_ t: SSHTarget) async {
+        context.registry.connection(for: t).stopWatchingTerminals()
         await clear(t)
     }
     /// "断线后程序继续运行" is on for it (§23.14): a machine without a service, whose own small
@@ -341,22 +354,42 @@ final class ServerPrograms {
     func refresh(_ t: SSHTarget) async {
         if let f = ServerService.parse(await run(ServerService.probe, on: t).stdout) { take(f, of: t) }
     }
-    /// The same, as it says by itself: a list as `probe` has it.
+    /// The same, as it says by itself: a JSON array of terminals from `watch` (§25.2).
     private func heard(_ list: String, from t: SSHTarget) {
-        guard var f = found[t], let now = ServerService.parse("system \(f.system)\nterminals \(list)")?.terminals else { return }
+        guard let now = ServerService.parseTerminals(list) else { return }
+        var f = found[t] ?? ServerService.Found()
         f.terminals = now
         take(f, of: t)
     }
     /// It is no longer in the list.
-    func forget(_ t: SSHTarget) { if found.removeValue(forKey: t) != nil { NotificationCenter.default.post(name: Self.didChange, object: nil) } }
+    func forget(_ t: SSHTarget) {
+        context.registry.connection(for: t).stopWatchingTerminals()
+        if found.removeValue(forKey: t) != nil { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+    }
 
     /// All that is there of it goes, and what it keeps ends; nil: done.
     func remove(from t: SSHTarget) async -> String? {
+        context.registry.connection(for: t).stopWatchingTerminals()
         let r = await run(ServerService.remove, on: t)
         found[t] = nil
         if r.status == 0 { Hub.shared.cleared(t.value) }
         NotificationCenter.default.post(name: Self.didChange, object: nil)
         return r.status == 0 ? nil : Self.last(r.stderr) ?? L("没有连着这台服务器。")
+    }
+
+    /// Syncs a user-given tab name (or empty to revert to automatic) to the service keeping it (§25.5).
+    func rename(_ id: UUID, to name: String?, on host: String) {
+        let host = names[host] ?? host
+        guard let t = context.target(for: host) else { return }
+        let clean = name ?? ""
+        Task { _ = await run(ServerService.rename(id.uuidString.lowercased(), to: clean), on: t) }
+    }
+
+    /// Clears bell / finished status for a tab on the service keeping it (§25.5).
+    func seen(_ id: UUID, on host: String) {
+        let host = names[host] ?? host
+        guard let t = context.target(for: host) else { return }
+        Task { _ = await run(ServerService.seen(id.uuidString.lowercased()), on: t) }
     }
 
     // MARK: Closed here
