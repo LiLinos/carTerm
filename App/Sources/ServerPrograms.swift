@@ -363,10 +363,17 @@ final class ServerPrograms {
 
     private static let key = "serverProgramsToEnd.v1"
     private func toEnd(_ host: String) -> [String] { (Hub.defaults.dictionary(forKey: Self.key) as? [String: [String]])?[host] ?? [] }
+    /// Lowercased ids of remote tabs closed while their service was offline (§25.2).
+    var pendingEndIDs: Set<String> {
+        let all = Hub.defaults.dictionary(forKey: Self.key) as? [String: [String]] ?? [:]
+        return Set(all.values.flatMap { $0 }.map { $0.lowercased() })
+    }
     private func setToEnd(_ ids: [String], _ host: String) {
         var all = Hub.defaults.dictionary(forKey: Self.key) as? [String: [String]] ?? [:]
+        let old = all
         all[host] = ids.isEmpty ? nil : ids
         if all.isEmpty { Hub.defaults.removeObject(forKey: Self.key) } else { Hub.defaults.set(all, forKey: Self.key) }
+        if all != old { NotificationCenter.default.post(name: Self.didChange, object: nil) }
     }
     /// By what a machine was called before: an open tab knows it by the name it had then.
     private var names: [String: String] = [:]
@@ -393,8 +400,8 @@ final class ServerPrograms {
     /// What goes on on that machine that no tab here shows, and who keeps it: itself, or the one
     /// that has the service or had it.
     func left(on t: SSHTarget) -> [(keeper: SSHTarget, its: ServerService.Terminal)] {
-        let here = here
-        return found.flatMap { k, f in f.terminals.filter { ($0.host ?? k.value) == t.value && !$0.ended && !here.contains($0.id.lowercased()) }.map { (k, $0) } }.sorted { $0.its.started < $1.its.started }
+        let here = here, ending = pendingEndIDs
+        return found.flatMap { k, f in f.terminals.filter { ($0.host ?? k.value) == t.value && !$0.ended && !here.contains($0.id.lowercased()) && !ending.contains($0.id.lowercased()) }.map { (k, $0) } }.sorted { $0.its.started < $1.its.started }
     }
 
     private func say(_ s: String, _ seconds: Double) { (NSApp.delegate as? AppDelegate)?.keyWindowController?.say(s, for: seconds) }

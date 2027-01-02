@@ -442,10 +442,22 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>, mut from_id: Option<Str
                 let _ = wire::tell(s, &Tell::Left { ids, away: web::web().away.changes() }, None);
             }
             (Ask::End { ids }, None) => {
-                for t in ids.iter().filter_map(|i| all.term(i)) {
-                    if !t.close() {
-                        all.forget(&t);
+                let mut changed = false;
+                for i in &ids {
+                    if web::web().away.shuts(i, true) {
+                        changed = true;
+                    } else if let Some(t) = all.term(i) {
+                        let host = t.host.clone();
+                        if !t.close() {
+                            all.forget(&t);
+                        }
+                        if let Some(h) = host {
+                            away::Away::end_on_host(&h, i);
+                        }
                     }
+                }
+                if changed {
+                    web::web().tabs_changed();
                 }
                 let _ = wire::tell(s, &Tell::Done, None);
             }

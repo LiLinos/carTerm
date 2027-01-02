@@ -736,9 +736,14 @@ final class SessionViewController: NSViewController {
         }
     }
 
+    /// Reclaiming this local terminal from another carTerm that took it over (§25.5).
+    private var reattachesLocal = false
     /// Who is to keep what is started now; what is kept already stays where it is.
     private func takeKeeper() {
-        if isTaken { isOnServer = true; isTaken = false }
+        if isTaken {
+            if isLocal { reattachesLocal = true } else { isOnServer = true }
+            isTaken = false
+        }
         guard !isOnServer, let target else { return }
         var s = AppContext.shared.settings.hostSettings(for: target.value)
         s.remoteCommand = remoteCommandOverride ?? s.launchCommand
@@ -854,6 +859,14 @@ final class SessionViewController: NSViewController {
 
     /// This Mac's login shell (libghostty runs it when no command is given).
     private func startLocalTerminal() {
+        if reattachesLocal {
+            reattachesLocal = false
+            if let t = TerminalEngine.shared.adoptSurface(.init(inService: id, takesOver: true), grid: deviceGrid) {
+                attach(t.surface)
+                onChange?()
+                return
+            }
+        }
         // remoteCommandOverride is the editor command for local editor tabs. A local shell
         // opened "here" is just the login shell started in that directory.
         // Demo mode (§9.7): a shell with nothing of the author's configuration.
@@ -1661,17 +1674,20 @@ final class SessionViewController: NSViewController {
             // In front of the user: finishing is no news there.
             if !view.isHidden { b.seen() }
             statusBoard = b
-        case .childExited:
+        case .childExited(let code):
             statusBoard.programEnded()
             // The reader thread is done: an open control stream ends here (§15.2).
             tmuxGateway?.close()
             // libghostty's exit code is always 0 on macOS (login(1)); use the wrapper's file.
-            // A local shell has no wrapper: its end is always "clean".
-            let status = isLocal ? 0 : exitStatusFile.flatMap(TerminalLaunch.consumeExitStatus(at:))
+            // A local shell has no wrapper, except `Taken` when another carTerm reclaimed it (§25.5).
+            let takenLocal = isLocal && Int32(bitPattern: code) == ServerService.takenStatus
+            let status = isLocal ? (takenLocal ? ServerService.takenStatus : 0) : exitStatusFile.flatMap(TerminalLaunch.consumeExitStatus(at:))
             let end = SessionEnd(status: status)
             isUnpaired = status == ServicePage.unpairedStatus && carrier?.page != nil
             // Anything but a lost connection: it has ended, or another carTerm has it.
-            if isOnServer, end != .connectionLost, end != .unknown, !isUnpaired {
+            if takenLocal {
+                isTaken = true
+            } else if isOnServer, end != .connectionLost, end != .unknown, !isUnpaired {
                 isOnServer = false
                 isTaken = status == ServerService.takenStatus
             }

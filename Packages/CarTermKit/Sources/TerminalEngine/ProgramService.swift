@@ -199,11 +199,11 @@ public final class ProgramService: @unchecked Sendable {
         return (l, master, pid)
     }
 
-    private struct Attach: Encodable { var t = "attach"; var id: UUID, want: ProgramPast.What }
+    private struct Attach: Encodable { var t = "attach"; var id: UUID, want: ProgramPast.What, far: Bool }
 
-    func attach(_ id: UUID, want: ProgramPast.What) -> (terminal: Terminal, past: ProgramPast)? {
+    func attach(_ id: UUID, want: ProgramPast.What, far: Bool = false) -> (terminal: Terminal, past: ProgramPast)? {
         guard let l = connect()?.line else { return nil }
-        l.send(Attach(id: id, want: want))
+        l.send(Attach(id: id, want: want, far: far))
         guard let r = l.reply(), let pid = r.pid, let what = r.what, let master = l.descriptor() else {
             engineLog.error("service: has no terminal \(id)")
             return nil
@@ -312,6 +312,8 @@ final class ServiceLine: @unchecked Sendable {
     private(set) var seen: UInt64 = 0
     /// How the program ended; nil at the end of the line: the service is gone, not the program.
     private(set) var exit: (status: Int32, ms: UInt64)?
+    /// Another carTerm took over this terminal (`Tell::Taken`): the service is fine, the program goes on elsewhere.
+    private(set) var isTaken = false
     private(set) var isOver = false
 
     init(_ fd: Int32) { self.fd = fd }
@@ -345,7 +347,9 @@ final class ServiceLine: @unchecked Sendable {
                 from += n; rest -= n
                 if rest == 0 {
                     if messages != nil { messages!.append(json) } else if let r = try? JSONDecoder().decode(Reply.self, from: json) {
-                        if r.t == "exit" { exit = (r.status ?? 0, r.ms ?? 0); isOver = true } else { replies.append(r) }
+                        if r.t == "exit" { exit = (r.status ?? 0, r.ms ?? 0); isOver = true }
+                        else if r.t == "taken" { isTaken = true; isOver = true }
+                        else { replies.append(r) }
                     }
                     json = Data()
                 }

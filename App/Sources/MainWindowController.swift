@@ -847,9 +847,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// A tab for a program that a server keeps (§23.7).
     func open(_ target: SSHTarget, onServer id: UUID, keeper: SSHTarget) { center.openTab(target, onServer: id, keeper: keeper) }
     /// A tab that another service kept is this Mac's from now on (§23.14 换手), under its id.
-    func take(_ target: SSHTarget, id: UUID, times: Int) { center.openTab(target, select: false, onServer: id).takeOver(times: times) }
+    @discardableResult
+    func take(_ target: SSHTarget, id: UUID, times: Int) -> SessionViewController {
+        let s = center.openTab(target, select: false, onServer: id)
+        s.takeOver(times: times)
+        return s
+    }
     /// … or that of a service without a list of tabs of its own, which holds the terminal.
-    func take(_ target: SSHTarget, id: UUID, times: Int, keeper: SSHTarget) { center.openTab(target, select: false, onServer: id, keeper: keeper).handed(to: keeper, times: times, opened: false) }
+    @discardableResult
+    func take(_ target: SSHTarget, id: UUID, times: Int, keeper: SSHTarget) -> SessionViewController {
+        let s = center.openTab(target, select: false, onServer: id, keeper: keeper)
+        s.handed(to: keeper, times: times, opened: false)
+        return s
+    }
     func openTab(on key: String, beside s: SessionViewController?) {
         let t = Machines.target(key)
         // Its connection has gone from the lists meanwhile.

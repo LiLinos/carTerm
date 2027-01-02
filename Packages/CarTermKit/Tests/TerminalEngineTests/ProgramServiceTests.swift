@@ -270,4 +270,24 @@ private let serviceProgram = URL(fileURLWithPath: #filePath).deletingLastPathCom
         #expect(await until { kill(pid, 0) != 0 })
         #expect(runs.service.left().ids == [])
     }
+
+    /// Taking over a terminal from another connection sends `Taken` (253), does not double-read
+    /// the pty, and never disables the service (§25.5).
+    @Test func takenOverExitsCleanlyWithoutDisablingService() async throws {
+        let runs = try Runs(), id = UUID(), first = Read(), second = Read()
+        let p = try #require(runs.open("read x; echo got-$x; exit 0", id: id))
+        start(p, first)
+        try await Task.sleep(for: .milliseconds(100))
+        let (other, past) = try #require(runs.service.attach(id, want: .picture, far: true).map {
+            (HostPTY($0.terminal, id: id, keeper: nil, service: runs.service, stop: HostPTY.Stop(), isAdopted: true), $0.past)
+        })
+        start(other, second, first: { past.bytes() })
+        #expect(await until { first.exit != nil })
+        #expect(first.exit == HostPTY.takenStatus)
+        #expect(runs.service.isOn)
+        other.write(Data("ok\n".utf8))
+        #expect(await until { second.exit != nil })
+        #expect(second.exit == 0 && second.text.contains("got-ok"))
+        #expect(!first.text.contains("got-ok"))
+    }
 }

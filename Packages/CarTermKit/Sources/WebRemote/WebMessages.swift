@@ -97,7 +97,8 @@ public enum WebRequest: Equatable, Sendable {
         public var host: String?
         public var hangs: String?
         public var times: Int?
-        public init(title: String? = nil, host: String? = nil, hangs: String? = nil, times: Int? = nil) { (self.title, self.host, self.hangs, self.times) = (title, host, hangs, times) }
+        public var named: Bool?
+        public init(title: String? = nil, host: String? = nil, hangs: String? = nil, times: Int? = nil, named: Bool? = nil) { (self.title, self.host, self.hangs, self.times, self.named) = (title, host, hangs, times, named) }
     }
     /// Rows of a file, or the id of a service.
     private enum From: Decodable {

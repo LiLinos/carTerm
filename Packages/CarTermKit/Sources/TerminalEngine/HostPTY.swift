@@ -96,7 +96,7 @@ final class LocalPrograms: ProgramHost, @unchecked Sendable {
     }
 
     func adopt(_ p: LeftProgram, want: ProgramPast.What) -> (program: any TerminalProgram, past: ProgramPast?)? {
-        if p.isInService, let service, let (t, past) = service.attach(p.id, want: want) {
+        if p.isInService, let service, let (t, past) = service.attach(p.id, want: want, far: p.takesOver) {
             if p.master >= 0 { close(p.master) }
             return (HostPTY(t, id: p.id, keeper: keeper, service: service, stop: stop, isAdopted: true), past)
         }
@@ -262,6 +262,7 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
                 }
             }
             let end = line?.exit
+            let taken = line?.isTaken == true
             var status: Int32 = 0
             while isChild, waitpid(pid, &status, 0) < 0 && errno == EINTR {}
             leaveKeeper()
@@ -273,10 +274,11 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
             line?.finish()
             restLock.withLock { hasEnded = true }
             if let end { return exit(end.status, end.ms) }
+            let ms = UInt64(max(0, (ContinuousClock.now - started).components.seconds) * 1000)
+            if taken { return exit(Self.takenStatus, ms) }
             let code: Int32
             let sig = status & 0x7f
             if sig == 0 { code = (status >> 8) & 0xff } else { code = 128 + sig }
-            let ms = UInt64(max(0, (ContinuousClock.now - started).components.seconds) * 1000)
             exit(code, ms)
         }
         t.name = "carterm pty \(pid)"
@@ -302,10 +304,13 @@ final class HostPTY: TerminalProgram, @unchecked Sendable {
         return stop.isSet
     }
 
+    /// Status when another carTerm took over the terminal (`ServerService.takenStatus`).
+    static let takenStatus: Int32 = 253
+
     /// The line has ended, but not the program: the service is gone. The program's terminal is
     /// open here as well.
     private func lineIsLost() -> Bool {
-        guard let l = line, l.exit == nil else { return false }
+        guard let l = line, l.exit == nil, !l.isTaken else { return false }
         lineLock.withLock { _line = nil }
         service?.lost()
         // It cannot do that any more.

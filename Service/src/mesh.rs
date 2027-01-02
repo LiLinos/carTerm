@@ -112,7 +112,7 @@ fn tabs() -> Value {
     // Those of them whose programs are still there.
     let all = crate::ALL.get();
     let runs = |id: &str| all.and_then(|a| a.term(id)).is_some_and(|t| t.now.lock().unwrap().ended.is_none());
-    mesh().keeps.lock().unwrap().as_array().into_iter().flatten().filter(|t| t["id"].as_str().is_some_and(|i| runs(i) || runs(&i.to_lowercase()))).cloned().collect()
+    mesh().keeps.lock().unwrap().as_array().into_iter().flatten().filter(|t| t["id"].as_str().is_some_and(runs)).cloned().collect()
 }
 fn says() -> Value {
     let mut a = json!({ "records": link().all(), "tabs": tabs(), "id": link().who().map(|w| w.0), "machines": crate::machines::state(), "desk": api::has_desk(), "asks": consent::ours(), "scripts": scripts::mark() });
@@ -180,7 +180,7 @@ fn tell() {
 /// How often that tab has changed hands, by the word of the service that keeps it.
 pub fn times_of(service: &str, tab: &str) -> Option<u64> {
     let o = mesh().others.lock().unwrap();
-    o.get(service)?.tabs.as_array()?.iter().find(|t| t["id"] == tab).map(|t| t["times"].as_u64().unwrap_or(0))
+    o.get(service)?.tabs.as_array()?.iter().find(|t| t["id"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(tab))).map(|t| t["times"].as_u64().unwrap_or(0))
 }
 /// The tabs of this service that another one has as well, and has more right to: it has taken
 /// them over. Of two that took the same one at the same time, that with the larger id has it.
@@ -189,7 +189,7 @@ fn handed() -> Vec<(String, String)> {
     let o = mesh().others.lock().unwrap();
     ours.as_array().into_iter().flatten().filter_map(|t| {
         let (id, times) = (t["id"].as_str()?, t["times"].as_u64().unwrap_or(0));
-        let to = o.iter().find(|(other, o)| o.tabs.as_array().into_iter().flatten().any(|x| x["id"] == id && { let n = x["times"].as_u64().unwrap_or(0); n > 0 && (n > times || n == times && **other > mine) }))?;
+        let to = o.iter().find(|(other, o)| o.tabs.as_array().into_iter().flatten().any(|x| x["id"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(id)) && { let n = x["times"].as_u64().unwrap_or(0); n > 0 && (n > times || n == times && **other > mine) }))?;
         Some((id.to_string(), to.0.clone()))
     }).collect()
 }

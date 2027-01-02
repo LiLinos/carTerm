@@ -686,6 +686,7 @@ impl Away {
     pub fn shuts(&self, tab: &str, anyway: bool) -> bool {
         let mut kit = self.kit.lock().unwrap();
         let Some(k) = kit.as_mut() else { return false };
+        k.find_all();
         let Some(i) = k.tabs.iter().position(|t| t.id.eq_ignore_ascii_case(tab)) else { return false };
         let term = k.tabs[i].term();
         if !anyway && k.is_read_only(&k.tabs[i], term.as_ref().and_then(|t| t.front()).as_ref()) {
@@ -703,15 +704,26 @@ impl Away {
             all().forget(&t);
         }
         if let Some((reach, id)) = held {
-            thread::spawn(move || {
-                let own = format!(r#""$HOME/.carterm/bin/carterm-service" end {id}"#);
-                let words: Vec<_> = reach.iter().map(|w| w.replace(COMMAND, &own)).collect();
-                if let Some(p) = words.first() {
-                    let _ = procs::ended(Command::new(p).args(&words[1..]), PATIENCE);
-                }
-            });
+            Self::end_held(reach, id);
         }
         true
+    }
+    /// Ends a terminal held on `host` itself (§23.14) when `kit` is not loaded (e.g. page off).
+    pub fn end_on_host(host: &str, id: &str) {
+        if cfg!(target_os = "macos") || !own::one(host).is_some_and(|m| m.keeps) {
+            return;
+        }
+        let reach = vec![own::program(), "to".into(), host.into(), "exec".into(), COMMAND.into()];
+        Self::end_held(reach, id.to_lowercase());
+    }
+    fn end_held(reach: Vec<String>, id: String) {
+        thread::spawn(move || {
+            let own = format!(r#""$HOME/.carterm/bin/carterm-service" end {id}"#);
+            let words: Vec<_> = reach.iter().map(|w| w.replace(COMMAND, &own)).collect();
+            if let Some(p) = words.first() {
+                let _ = procs::ended(Command::new(p).args(&words[1..]), PATIENCE);
+            }
+        });
     }
 
     /// The tabs and the machines as they are now, for a program (`api.rs`).
@@ -1100,7 +1112,7 @@ impl Away {
         let term = {
             let mut kit = self.kit.lock().unwrap();
             let Some(k) = kit.as_mut() else { return false };
-            let Some(i) = k.tabs.iter().position(|t| t.id == id) else { return false };
+            let Some(i) = k.tabs.iter().position(|t| t.id.eq_ignore_ascii_case(id)) else { return false };
             let t = k.tabs.remove(i);
             // carTerm, when it is back, closes its own.
             if !t.new && k.server.is_none() {
@@ -1197,7 +1209,7 @@ impl Away {
         let old = {
             let mut kit = self.kit.lock().unwrap();
             let k = kit.as_mut()?;
-            let i = k.tabs.iter().position(|t| t.id == tab)?;
+            let i = k.tabs.iter().position(|t| t.id.eq_ignore_ascii_case(tab))?;
             let old = k.tabs[i].term().filter(|_| k.can_go_on(&k.tabs[i]))?;
             let (size, ended, look) = { let n = old.now.lock().unwrap(); (n.size, n.ended.is_some(), n.core.looks().clone()) };
             if !ended {
@@ -1259,7 +1271,7 @@ impl Kit {
         if self.server.is_none() {
             return;
         }
-        let mut new: Vec<_> = all().all().into_iter().filter(|t| !self.tabs.iter().any(|x| x.id == t.id)).filter(|t| { let n = t.now.lock().unwrap(); n.ended.is_none() && !n.closed }).collect();
+        let mut new: Vec<_> = all().all().into_iter().filter(|t| !self.tabs.iter().any(|x| x.id.eq_ignore_ascii_case(&t.id))).filter(|t| { let n = t.now.lock().unwrap(); n.ended.is_none() && !n.closed }).collect();
         new.sort_by_key(|t| t.started);
         for t in new {
             let web = self.told(&t.id, t.host.as_deref());

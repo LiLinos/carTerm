@@ -60,9 +60,31 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
         public var place: String?
         /// The folder its shell is in, for a new login by the one that takes it over.
         public var cwd: String?
-        public init(id: String, title: String, host: String? = nil, hangs: Hangs? = nil, times: Int? = nil, entry: Entry? = nil) {
-            (self.id, self.title, self.host, self.hangs, self.times, self.entry) = (id, title, host, hangs, times, entry)
+        /// The user gave it this name themselves (kept across handovers, §25.5).
+        public var named: Bool?
+        public var readOnly: Bool?
+        private enum CodingKeys: String, CodingKey { case id, title, host, hangs, times, entry, place, cwd, named, readOnly }
+        public init(id: String, title: String, host: String? = nil, hangs: Hangs? = nil, times: Int? = nil, entry: Entry? = nil, named: Bool? = nil, readOnly: Bool? = nil) {
+            (self.id, self.title, self.host, self.hangs, self.times, self.entry, self.named, self.readOnly) = (id, title, host, hangs, times, entry, named, readOnly)
         }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+            host = try? c.decodeIfPresent(String.self, forKey: .host)
+            hangs = try? c.decodeIfPresent(Hangs.self, forKey: .hangs)
+            times = try? c.decodeIfPresent(Int.self, forKey: .times)
+            entry = try? c.decodeIfPresent(Entry.self, forKey: .entry)
+            place = try? c.decodeIfPresent(String.self, forKey: .place)
+            cwd = try? c.decodeIfPresent(String.self, forKey: .cwd)
+            named = try? c.decodeIfPresent(Bool.self, forKey: .named)
+            readOnly = try? c.decodeIfPresent(Bool.self, forKey: .readOnly)
+        }
+    }
+
+    private struct LossyTab: Decodable {
+        var value: Tab?
+        init(from decoder: Decoder) { value = try? Tab(from: decoder) }
     }
 
     public struct Known: Decodable, Equatable, Sendable {
@@ -77,8 +99,8 @@ public struct LinkedNet: Decodable, Equatable, Sendable {
         private enum CodingKeys: String, CodingKey { case tabs, here, ago, version }
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            tabs = (try? c.decode([Tab].self, forKey: .tabs)) ?? []
-            here = try c.decodeIfPresent(Bool.self, forKey: .here) ?? false
+            tabs = ((try? c.decode([LossyTab].self, forKey: .tabs)) ?? []).compactMap(\.value)
+            here = (try? c.decodeIfPresent(Bool.self, forKey: .here)) ?? false
             ago = try? c.decodeIfPresent(Int.self, forKey: .ago)
             version = try? c.decodeIfPresent(String.self, forKey: .version)
         }

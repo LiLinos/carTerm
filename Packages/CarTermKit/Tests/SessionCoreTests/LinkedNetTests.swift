@@ -156,4 +156,15 @@ import Testing
         #expect(LinkedAsk.failure(Data(#"{"t":"failed","why":"no key"}"#.utf8)) == "no key")
         #expect(LinkedAsk.failure(admitted) == nil && LinkedAsk.failure(nil) != nil)
     }
+
+    @Test func lenientTabDecodingAndNamedPreservation() throws {
+        // A malformed sibling tab or an unexpected optional field type must not drop the whole list (§25.5).
+        let raw = Data(#"{"standing":"member","id":"A","services":[],"devices":[],"known":{"B":{"here":true,"tabs":[{"bad":1},{"id":"11111111-1111-4111-8111-111111111111","title":"work","hangs":"unknown_future","times":"bad","named":true,"readOnly":true}]}}}"#.utf8)
+        let n = try #require(LinkedNet(raw))
+        let tabs = try #require(n.known("B")?.tabs)
+        #expect(tabs.count == 1)
+        #expect(tabs[0].id == "11111111-1111-4111-8111-111111111111")
+        #expect(tabs[0].title == "work" && tabs[0].named == true && tabs[0].readOnly == true)
+        #expect(tabs[0].hangs == nil && tabs[0].times == nil)
+    }
 }

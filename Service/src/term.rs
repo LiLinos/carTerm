@@ -581,16 +581,17 @@ pub struct Service {
 
 impl Service {
     pub fn term(&self, id: &str) -> Option<Arc<Term>> {
-        self.terms.lock().unwrap().get(id).cloned()
+        self.terms.lock().unwrap().get(&id.to_lowercase()).cloned()
     }
     pub fn add(&self, t: &Arc<Term>) {
-        self.terms.lock().unwrap().insert(t.id.clone(), t.clone());
+        self.terms.lock().unwrap().insert(t.id.to_lowercase(), t.clone());
     }
     /// The tab's next terminal has the same id: that one stays.
     pub fn forget(&self, t: &Arc<Term>) {
         let mut all = self.terms.lock().unwrap();
-        if all.get(&t.id).is_some_and(|x| Arc::ptr_eq(x, t)) {
-            all.remove(&t.id);
+        let key = t.id.to_lowercase();
+        if all.get(&key).is_some_and(|x| Arc::ptr_eq(x, t)) {
+            all.remove(&key);
         }
         drop(all);
         crate::done();
@@ -614,5 +615,17 @@ mod tests {
         for b in [&b"\x1b]6973;carterm-tty=ttys0"[..], b"\x1b]6973;carterm-tty=ttys0;rm\x07", b"\x1b]6973;carterm-tty=pts\x07", b"no mark"] {
             assert_eq!(marked(b), None);
         }
+    }
+
+    #[test]
+    fn service_term_lookup_is_case_insensitive() {
+        let s = Service::default();
+        let pty = Pty::start(vec!["/bin/sh".into(), "-c".into(), "exit 0".into()], "/".into(), std::collections::BTreeMap::new(), Size { cols: 80, rows: 24, width: 800, height: 480 }).unwrap();
+        let t = Term::new("3F2504E0-4F89-41D3-9A0C-0305E82C3301".into(), None, pty, 0, Now::new(Core::new(Size { cols: 80, rows: 24, width: 800, height: 480 }), Size { cols: 80, rows: 24, width: 800, height: 480 }));
+        s.add(&t);
+        assert!(s.term("3f2504e0-4f89-41d3-9a0c-0305e82c3301").is_some());
+        assert!(s.term("3F2504E0-4F89-41D3-9A0C-0305E82C3301").is_some());
+        s.forget(&t);
+        assert!(s.term("3f2504e0-4f89-41d3-9a0c-0305e82c3301").is_none());
     }
 }

@@ -285,6 +285,8 @@ final class KeptPrograms {
     }
 
     private func handOver(soon: Bool) async {
+        // Settle tabs closed within the undo grace period so remote sessions do not leak (§25.1).
+        CenterViewController.finishClosedTabs()
         // The phones come back to the next carTerm by themselves, or stay with the service.
         let web = WebAccess.shared.leave(tabs: true)
         TerminalEngine.shared.stopReading()

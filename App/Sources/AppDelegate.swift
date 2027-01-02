@@ -691,6 +691,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         isTerminating = true
+        CenterViewController.finishClosedTabs()
         ServerPrograms.shared.isQuitting = true
         saveWorkspace()
         let quitStart = ContinuousClock.now

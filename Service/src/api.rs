@@ -355,7 +355,7 @@ fn here() -> String {
     web::web().away.kit().map(|k| k.mac).filter(|n| !n.is_empty()).or_else(|| link().who().map(|w| w.1)).unwrap_or_else(os::hostname)
 }
 fn term(id: &str) -> Option<Arc<Term>> {
-    ALL.get().and_then(|a| a.term(id).or_else(|| a.term(&id.to_lowercase())).or_else(|| a.term(&id.to_uppercase())))
+    ALL.get().and_then(|a| a.term(id))
 }
 
 /// `deep`: machines are asked what runs in front there, `Some` tab's alone.

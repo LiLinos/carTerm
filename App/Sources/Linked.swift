@@ -156,7 +156,9 @@ final class Linked {
     private var kept: [LinkedNet.Tab] {
         Self.sessions.filter { $0.keptBy == Machines.mac && $0.tmuxPaneOf == nil }.compactMap { s in
             guard let hangs = s.hangs else { return nil }
-            var t = LinkedNet.Tab(id: s.id.uuidString.lowercased(), title: s.plainTitle, host: hangs == .here ? nil : s.target?.value, hangs: hangs, times: s.handovers)
+            let red = s.target.map { AgentService.shared.isProduction($0) } == true
+            var t = LinkedNet.Tab(id: s.id.uuidString.lowercased(), title: s.plainTitle, host: hangs == .here ? nil : s.target?.value, hangs: hangs, times: s.handovers,
+                                  named: s.givenName != nil ? true : nil, readOnly: red ? true : nil)
             if hangs != .here, let name = s.target?.value { t.entry = entry(name) }
             return t
         }
@@ -451,7 +453,7 @@ final class Linked {
         } else {
             guard let to = Machines.target(key), Hub.shared.has(to) else { return L("它上面没有后台。") }
             guard await Hub.reach(to) else { return L("现在连不上它。") }
-            var its = LinkedNet.Tab(id: tab, title: s.plainTitle, host: HubLogins.shared.name(of: machine.value, on: to), hangs: s.hangs, times: s.handovers, entry: entry(machine.value))
+            var its = LinkedNet.Tab(id: tab, title: s.plainTitle, host: HubLogins.shared.name(of: machine.value, on: to), hangs: s.hangs, times: s.handovers, entry: entry(machine.value), named: s.givenName != nil ? true : nil)
             its.cwd = folder
             let (why, opened) = await take(its, from: from, at: to, machine)
             if let why { return why }
@@ -468,7 +470,8 @@ final class Linked {
         if key == Machines.mac {
             // Shown here from now on, in the window in front.
             guard let w = (NSApp.delegate as? AppDelegate)?.windowToOpenIn() else { return L("没有回答") }
-            w.take(machine, id: id, times: net?.times(after: i.id, mine: k.times ?? 0) ?? (k.times ?? 0) + 1)
+            let s = w.take(machine, id: id, times: net?.times(after: i.id, mine: k.times ?? 0) ?? (k.times ?? 0) + 1)
+            if k.named == true { s.takeName(k.title) }
         } else {
             guard let to = Machines.target(key), Hub.shared.has(to) else { return L("它上面没有后台。") }
             guard await Hub.reach(to) else { return L("现在连不上它。") }
@@ -480,7 +483,8 @@ final class Linked {
             // It has no list of tabs of its own: shown here, and it holds the terminal.
             if !opened {
                 guard let w = (NSApp.delegate as? AppDelegate)?.windowToOpenIn() else { return L("没有回答") }
-                w.take(machine, id: id, times: net?.times(after: i.id, mine: k.times ?? 0) ?? (k.times ?? 0) + 1, keeper: to)
+                let s = w.take(machine, id: id, times: net?.times(after: i.id, mine: k.times ?? 0) ?? (k.times ?? 0) + 1, keeper: to)
+                if k.named == true { s.takeName(k.title) }
             }
         }
         letGo(id, by: hub, now: key)
@@ -520,7 +524,13 @@ final class Linked {
         guard AppContext.shared.hostAliases().contains(name), let machine = Machines.target(name), machine.page == nil, !machine.isContainer,
               !AgentService.shared.isProduction(machine), let app = NSApp.delegate as? AppDelegate else { return "host" }
         let times = net?.times(after: id.uuidString.lowercased(), mine: its.times ?? 0) ?? (its.times ?? 0) + 1
-        if let grid { DeviceTabs.shared.take(machine, id: id, times: times, grid) } else { app.windowToOpenIn().take(machine, id: id, times: times) }
+        if let grid {
+            let s = DeviceTabs.shared.take(machine, id: id, times: times, grid)
+            if its.named == true { s.takeName(its.title) }
+        } else {
+            let s = app.windowToOpenIn().take(machine, id: id, times: times)
+            if its.named == true { s.takeName(its.title) }
+        }
         if let k = key(of: from) { letGo(id, by: k, now: Machines.mac) } else { said = nil; tellKeeps() }
         return nil
     }

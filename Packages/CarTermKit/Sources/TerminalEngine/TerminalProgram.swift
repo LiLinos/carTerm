@@ -96,10 +96,16 @@ public struct LeftProgram: Sendable {
     var memory: Int32?
     /// The service has it (§23.8); `master` is -1 when nobody else does.
     var isInService = false
+    /// Reclaim the terminal from another carTerm that is showing it now (`Ask::Attach { far: true }`).
+    var takesOver = false
 
     init(id: UUID, master: Int32, memory: Int32?) { self.id = id; self.master = master; self.memory = memory }
-    /// One of `ProgramService.left`.
-    public init(inService id: UUID) { self.init(id: id, master: -1, memory: nil); isInService = true }
+    /// One of `ProgramService.left`, or a local terminal reclaimed after `Taken`.
+    public init(inService id: UUID, takesOver: Bool = false) {
+        self.init(id: id, master: -1, memory: nil)
+        isInService = true
+        self.takesOver = takesOver
+    }
     public mutating func setInService() { isInService = true }
 
     /// Nobody shows it: it is hung up on.

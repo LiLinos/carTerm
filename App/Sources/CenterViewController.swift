@@ -1014,6 +1014,8 @@ final class CenterViewController: NSViewController {
         var center: CenterViewController? { get }
         /// Nothing left to open again once its programs have ended.
         var isSpent: Bool { get }
+        /// Tabs still alive in the undo window (§25.1).
+        var liveIDs: [UUID] { get }
         /// Its programs end; it can still be opened again as it was saved.
         func end()
         /// Back where it was, or in `c`; false when there is nothing to open.
@@ -1037,6 +1039,7 @@ final class CenterViewController: NSViewController {
         }
 
         var isSpent: Bool { tab == nil && live == nil }
+        var liveIDs: [UUID] { live.map { [$0.id] } ?? [] }
 
         /// The tab as it was, if its program still runs.
         func takeBack() -> SessionViewController? {
@@ -1077,6 +1080,7 @@ final class CenterViewController: NSViewController {
         }
 
         var isSpent: Bool { saved == nil && workspace == nil }
+        var liveIDs: [UUID] { workspace?.sessions.map(\.id) ?? [] }
 
         func end() {
             guard let w = workspace else { return }
@@ -1103,15 +1107,26 @@ final class CenterViewController: NSViewController {
         }
     }
 
+    static let closedDidChange = Notification.Name("CarTermClosedTabsDidChange")
     private static func remember(_ c: Closed) {
         closedTabs.append(c)
         if closedTabs.count > 20 { closedTabs.removeFirst().end() }
+        NotificationCenter.default.post(name: closedDidChange, object: nil)
     }
     /// How long a closed tab's program goes on.
     static var secondsToUndo = 10.0
     /// The whole app's, newest last; gone at quit.
     private static var closedTabs: [any Closed] = []
     static var canReopenClosedTab: Bool { !closedTabs.isEmpty }
+    /// Tabs currently in the undo grace period: hidden from global tab lists until ended or reopened.
+    static var closingIDs: Set<UUID> { Set(closedTabs.flatMap(\.liveIDs)) }
+    /// Ends every closed tab still in the undo grace period (e.g. before quit or handover, §25.1).
+    static func finishClosedTabs() {
+        let all = closedTabs
+        closedTabs = []
+        all.forEach { $0.end() }
+        if !all.isEmpty { NotificationCenter.default.post(name: closedDidChange, object: nil) }
+    }
 
     /// Kept for ⇧⌘T unless the shell ended by itself (closed on a clean exit) or there is
     /// nothing to reopen (a file only shown).
@@ -1129,6 +1144,7 @@ final class CenterViewController: NSViewController {
                     MainActor.assumeIsolated {
                         c.end()
                         if c.isSpent { Self.closedTabs.removeAll { $0 === c } }
+                        NotificationCenter.default.post(name: Self.closedDidChange, object: nil)
                     }
                 }
             }
@@ -1147,7 +1163,10 @@ final class CenterViewController: NSViewController {
     @discardableResult
     func reopenClosedTab() -> Bool {
         while let c = Self.closedTabs.popLast() {
-            if c.reopen(in: self) { return true }
+            if c.reopen(in: self) {
+                NotificationCenter.default.post(name: Self.closedDidChange, object: nil)
+                return true
+            }
         }
         return false
     }
