@@ -63,7 +63,16 @@ impl One {
         let _ = fs::remove_file(self.socket());
         let listener = UnixListener::bind(self.socket()).unwrap();
         let fd = listener.as_raw_fd();
-        let mut c = Command::new(PROGRAM);
+        // As an installation has it: from a folder that is gone once it runs (`ask`), with the
+        // program that stays in its place.
+        let (bin, from) = (self.home.join(".carterm/bin"), self.home.join("unpacked"));
+        for d in [&bin, &from] {
+            fs::create_dir_all(d).unwrap();
+            let to = d.join("carterm-service");
+            let _ = fs::remove_file(&to);
+            fs::hard_link(PROGRAM, &to).or_else(|_| fs::copy(PROGRAM, &to).map(|_| ())).unwrap();
+        }
+        let mut c = Command::new(from.join("carterm-service"));
         c.env_clear().env("HOME", &self.home).env("USER", "me").env("PATH", "/usr/bin:/bin").env("CARTERM_NEAR", "1").stdin(Stdio::null()).stderr(Stdio::null());
         // As its descriptor 3, which it may have here too.
         unsafe { c.pre_exec(move || { if fd == 3 { libc::fcntl(3, libc::F_SETFD, 0) } else { libc::dup2(fd, 3) }; Ok(()) }) };
@@ -84,6 +93,7 @@ impl One {
         loop {
             let mut head = [0; 5];
             its.read_exact(&mut head).unwrap();
+            let _ = fs::remove_dir_all(self.home.join("unpacked"));
             let mut b = vec![0; u32::from_be_bytes(head[..4].try_into().unwrap()) as usize - 1];
             its.read_exact(&mut b).unwrap();
             let v: Value = serde_json::from_slice(&b).unwrap();

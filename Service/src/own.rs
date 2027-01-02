@@ -224,7 +224,8 @@ pub fn stamp() -> Vec<Option<SystemTime>> {
     [place().join("hosts.json"), place().join("settings.json"), PathBuf::from(home()).join(".ssh/config")].into_iter().map(of).collect()
 }
 
-/// Our program, whichever version is there now.
+/// Our program, whichever version is there now: the file that this process is from may be gone. An
+/// installation starts the service from a folder that it takes away.
 pub fn program() -> String {
     let p = os::ours().join("bin").join(format!("carterm-service{}", std::env::consts::EXE_SUFFIX));
     let p = if p.exists() { p } else { std::env::current_exe().unwrap_or(p) };

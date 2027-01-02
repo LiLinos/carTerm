@@ -11,7 +11,7 @@ use std::net::{Shutdown, TcpStream};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
-use std::{env, iter, thread};
+use std::{iter, thread};
 
 fn pass(mut from: impl Read, mut to: impl Write) {
     let mut b = vec![0; 64 << 10];
@@ -51,7 +51,7 @@ pub fn here(words: &[String], line: &Arc<Line>, from: &mut Incoming) -> io::Resu
     let (argv, more) = if by_shell {
         os::line(&words[1], kit.as_ref().and_then(|k| k.env.get("SHELL")).map(String::as_str))
     } else {
-        (iter::once(env::current_exe()?.to_string_lossy().into_owned()).chain(words.iter().cloned()).collect(), None)
+        (iter::once(crate::own::program()).chain(words.iter().cloned()).collect(), None)
     };
     let mut c = Command::new(&argv[0]);
     os::quietly(&mut c).args(&argv[1..]).current_dir(home()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());

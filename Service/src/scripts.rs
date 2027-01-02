@@ -173,8 +173,8 @@ fn starts() {
         a.starts.retain(|s| now.duration_since(*s) < Duration::from_secs(60));
         (a.starts.len() < STARTS).then(|| a.starts.push_back(now)).is_some()
     });
-    let program = std::env::current_exe().unwrap_or_default();
-    let mut c = os::helper(&program.to_string_lossy());
+    let program = PathBuf::from(own::program());
+    let mut c = std::process::Command::new(&program);
     let home = os::own(&crate::tailscale::home());
     let beside = program.parent().map(|d| [d.join("bin"), d.into(), home.join(".local/bin")]).into_iter().flatten().filter(|d| d.join(format!("carterm{}", std::env::consts::EXE_SUFFIX)).exists());
     let path = std::env::join_paths(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).chain(beside)).unwrap_or_default();

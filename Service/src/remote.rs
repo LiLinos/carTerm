@@ -7,6 +7,7 @@ use crate::away::COMMAND;
 use crate::client::Client;
 use crate::files::Disk;
 use crate::git::quoted as portable;
+use crate::own::program;
 use crate::sftp::Sftp;
 use crate::tailscale::home;
 use crate::term::Line;
@@ -32,9 +33,6 @@ pub struct There {
     sftp: Vec<String>,
 }
 
-fn me() -> String {
-    std::env::current_exe().map_or("carterm-service".into(), |p| p.to_string_lossy().into_owned())
-}
 fn words(l: &[&str]) -> Vec<String> {
     l.iter().map(|s| s.to_string()).collect()
 }
@@ -92,8 +90,8 @@ impl There {
     pub fn argv(&self, line: &str) -> Vec<String> {
         let to: Vec<String> = self.reach.iter().map(|w| w.replace(COMMAND, line)).collect();
         match &self.via {
-            Some(id) if to.is_empty() => words(&[&me(), "via", id, "exec", line]),
-            Some(id) => words(&[&me(), "via", id, "exec", &format!("exec {}", to.iter().map(|w| portable(w)).collect::<Vec<_>>().join(" "))]),
+            Some(id) if to.is_empty() => words(&[&program(), "via", id, "exec", line]),
+            Some(id) => words(&[&program(), "via", id, "exec", &format!("exec {}", to.iter().map(|w| portable(w)).collect::<Vec<_>>().join(" "))]),
             None => to,
         }
     }
@@ -113,8 +111,8 @@ impl There {
         }
         let by = |argv: &[String]| Sftp::start(argv).and_then(|mut s| Ok((s.real(".")?, s)));
         let to = match &self.via {
-            Some(id) if self.reach.is_empty() => words(&[&me(), "via", id, "files"]),
-            Some(id) => words(&[&me(), "via", id, "exec", &format!("exec {}", self.sftp.iter().map(|w| portable(w)).collect::<Vec<_>>().join(" "))]),
+            Some(id) if self.reach.is_empty() => words(&[&program(), "via", id, "files"]),
+            Some(id) => words(&[&program(), "via", id, "exec", &format!("exec {}", self.sftp.iter().map(|w| portable(w)).collect::<Vec<_>>().join(" "))]),
             None => self.sftp.clone(),
         };
         // Some logins get no files; over the connection that there is, what gives them is run.

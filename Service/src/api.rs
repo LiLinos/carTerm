@@ -230,7 +230,7 @@ pub fn known(w: &str) -> &'static str {
 
 /// `carterm` of this very service, for what it has done by it.
 pub fn command(words: &[&str]) -> Command {
-    let mut c = Command::new(std::env::current_exe().unwrap_or("carterm-service".into()));
+    let mut c = Command::new(crate::own::program());
     c.arg("cli").args(words).envs(PLACE.get().map(|p| ("CARTERM_AGENT_SOCKET", p)));
     c
 }
