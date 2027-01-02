@@ -500,11 +500,18 @@ pub fn wait_for(c: &mut Client, t: &There, name: &str, command: Option<&str>, cw
 
 // Files.
 
+/// `C:\x` and `C:/x` of a Windows as all of ours has them: `/C:/x`.
+pub fn of_drive(path: &str) -> Option<String> {
+    matches!(path.as_bytes(), [d, b':', b'/' | b'\\', ..] if d.is_ascii_alphabetic()).then(|| format!("/{}", path.replace('\\', "/")))
+}
 /// Absolute and without links; one that is not there yet keeps its name in its folder.
 pub fn whole(d: &Disk, path: &str, home: &str) -> Result<String, No> {
+    let (is_here, is_windows) = (matches!(d, Disk::Here), cfg!(windows));
+    let its = if is_here && !is_windows { None } else { of_drive(path).or((is_here && is_windows).then(|| path.replace('\\', "/"))) };
+    let path = its.as_deref().unwrap_or(path);
     let p = match path.strip_prefix('~') {
         Some(r) if r.is_empty() || r.starts_with('/') => format!("{home}{r}"),
-        _ if path.starts_with('/') || cfg!(windows) && path.get(1..2) == Some(":") => path.to_string(),
+        _ if path.starts_with('/') || is_windows && path.get(1..2) == Some(":") => path.to_string(),
         // Here from where the program is; there from the user's folder.
         _ => match d {
             Disk::Here => os::said(&std::env::current_dir().unwrap_or_default().join(path)),
@@ -666,6 +673,14 @@ mod tests {
         (e, String::from_utf8_lossy(&k.out).into(), String::from_utf8_lossy(&k.err).into())
     }
 
+    #[test]
+    fn paths() {
+        assert_eq!([r"C:\a b\c", "d:/x", "C:", "/C:/x", "c:x", "pc:/x", "~/x"].map(|p| of_drive(p).unwrap_or_default()), ["/C:/a b/c", "/d:/x", "", "", "", "", ""]);
+        let d = std::env::temp_dir().canonicalize().unwrap();
+        let d = os::said(&d);
+        assert_eq!(["~/new", &format!("{d}/new"), "/"].map(|p| whole(&Disk::Here, p, &d).unwrap_or_default()), [format!("{d}/new"), format!("{d}/new"), "/".into()]);
+        assert!(whole(&Disk::Here, "~/no such/new", &d).is_err());
+    }
     #[test]
     fn commands() {
         let (e, o, r) = ran("echo \"it's $((1+1))\"; echo no >&2; pwd; exit 7", Some("/"), 10_000, &Stop::default());

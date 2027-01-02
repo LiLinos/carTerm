@@ -659,7 +659,7 @@ fn open(by: &By, a: &Value, line: &Arc<Line>) -> Said {
         if a["split"].is_string() || a["focus"] == true {
             return Err(no("desk"));
         }
-        let folder = cwd.map(|d| match d.strip_prefix('~') { Some(r) if r.is_empty() || r.starts_with('/') => home() + r, _ => d.to_string() });
+        let folder = cwd.map(|d| match d.strip_prefix('~') { Some(r) if r.is_empty() || r.starts_with('/') => home() + r, _ => crate::remote::of_drive(d).unwrap_or(d.into()) });
         let id = web::web().away.opens(host.as_deref(), run.as_deref(), folder.as_deref(), name.trim()).map_err(|w| No(known(w), host.unwrap_or_default()))?;
         web::web().tabs_changed();
         mesh::changed();

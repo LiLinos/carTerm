@@ -127,6 +127,14 @@ fn tabs() {
     comes("that they are gone", || list().is_empty());
     assert_eq!(carterm(&a, "person", &["read", "nothing"]).0, 4);
     // One that lasts as long as its command.
+    // From where it is run, as any other program has it.
+    let d = a.home.join("a folder");
+    std::fs::create_dir_all(&d).unwrap();
+    for (from, cwd) in [(&a.home, "a folder"), (&d, ".")] {
+        let (s, ..) = done(command(&a, "person", &["open", "--cwd", cwd, "--wait", "--", "sh", "-c", "pwd > its; exit 6"]).current_dir(from).spawn().unwrap());
+        assert_eq!((s, std::fs::read_to_string(d.join("its")).unwrap().trim_end().ends_with("/a folder")), (6, true));
+        std::fs::remove_file(d.join("its")).unwrap();
+    }
     let (s, ..) = carterm(&a, "person", &["open", "--wait", "--", "sh", "-c", "exit 7"]);
     assert_eq!(s, 7);
     assert_eq!(carterm(&a, "person", &["nothing"]).0, 2);

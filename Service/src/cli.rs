@@ -634,7 +634,12 @@ fn open(by: &By, mut a: Args) -> Did {
     if a.has("wait") {
         os::heeds(|| std::process::exit(130));
     }
-    let v = opens(by, a.get("on"), host.as_deref(), json!({ "command": command, "cwd": a.get("cwd"), "name": a.get("name"), "split": a.get("split"), "focus": a.has("focus"), "wait": a.has("wait") }))?;
+    // From where this runs, as for any other program.
+    let cwd = match a.get("cwd") {
+        Some(d) if host.is_none() && a.get("on").is_none() && !d.starts_with(['/', '~']) && remote::of_drive(d).is_none() => Some(remote::whole(&Disk::Here, d, &crate::tailscale::home())?),
+        d => d.map(String::from),
+    };
+    let v = opens(by, a.get("on"), host.as_deref(), json!({ "command": command, "cwd": cwd, "name": a.get("name"), "split": a.get("split"), "focus": a.has("focus"), "wait": a.has("wait") }))?;
     match v["status"].as_i64() {
         Some(s) => Ok(s as i32),
         None => {
@@ -1000,7 +1005,8 @@ fn scripts(by: &By, mut a: Args) -> Did {
         }
         ("run", Some(name), text) => Client::here(by)?.ask("script", json!({ "do": "run", "command": name, "tab": by.tab, "text": text })).map(|_| DONE),
         ("check", Some(file), None) => {
-            let text = std::fs::read_to_string(os::own(&file)).map_err(|e| No("file", format!("{file}（{e}）")))?;
+            let whole = remote::whole(&Disk::Here, &file, &crate::tailscale::home())?;
+            let text = std::fs::read_to_string(os::own(&whole)).map_err(|e| No("file", format!("{file}（{e}）")))?;
             lua::check(file.rsplit(['/', '\\']).next().unwrap_or(""), &text).map(|()| DONE).map_err(|e| No("none", e))
         }
         ("log", None, _) => {
