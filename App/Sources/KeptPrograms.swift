@@ -56,6 +56,8 @@ final class KeptPrograms {
         service = ProgramService(program: Self.serviceProgram, path: Self.servicePath)
         service?.isOn = true
         TerminalEngine.shared.service = service
+        // Lets `carterm-service at <url>` ask this Mac's service for a cached mesh member pass (§25.3).
+        setenv("CARTERM_SERVICE_SOCKET", Self.servicePath, 1)
         watchForTermination()
         // Also when it is switched off by now: what it has comes back.
         let (there, away) = service?.left() ?? ([], AwayChanges())

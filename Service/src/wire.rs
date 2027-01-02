@@ -196,6 +196,12 @@ pub enum Ask {
     },
     /// On a Mac: the tabs that carTerm keeps, for the others of the network.
     Keeps { tabs: serde_json::Value },
+    /// Cached member pass for reaching another member service at `url` via `at <url>` (§25.3).
+    Pass {
+        url: String,
+        #[serde(default)]
+        fresh: bool,
+    },
     /// Another service takes that tab over: what is known of it only here, and a message of
     /// bytes with its picture if `length` is not 0.
     Give { id: String },

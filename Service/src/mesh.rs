@@ -208,6 +208,18 @@ fn let_go() {
     }
 }
 
+/// Returns a cached member pass for the service at `url`, fetching a new one only when missing or `fresh` (§25.3).
+#[cfg(unix)]
+pub fn member_pass(url: &str, fresh: bool) -> io::Result<String> {
+    let target = url.trim_end_matches('/');
+    let m = link()
+        .members()
+        .into_iter()
+        .find(|m| m.service && !m.url.is_empty() && m.url.trim_end_matches('/') == target)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "not a member service"))?;
+    dial::member_pass(&m, fresh)
+}
+
 /// What a service that keeps a tab says of it, to one that takes it over.
 pub struct Given {
     pub times: u64,
@@ -504,6 +516,14 @@ mod dial {
         // Taken away: the records that say so come along.
         link().take(serde_json::from_value(p["records"].clone()).unwrap_or_default());
         p["pass"].as_str().filter(|_| at::is(&h, "200")).map(String::from).ok_or_else(|| refused(&format!("it does not let us in: {}", p["error"].as_str().unwrap_or("?"))))
+    }
+    pub fn member_pass(to: &Member, fresh: bool) -> io::Result<String> {
+        if !fresh && let Some(p) = PASSES.lock().unwrap().get(&to.id).cloned() {
+            return Ok(p);
+        }
+        let new = pass(to)?;
+        PASSES.lock().unwrap().insert(to.id.clone(), new.clone());
+        Ok(new)
     }
     pub fn line(to: &Member) -> io::Result<Arc<Line>> {
         let had = PASSES.lock().unwrap().get(&to.id).cloned();

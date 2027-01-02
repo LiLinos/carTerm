@@ -541,6 +541,11 @@ fn serve(socket: UnixStream, all: &'static Arc<Service>, mut from_id: Option<Str
                 mesh::keeps(tabs);
                 let _ = line.json(&Tell::Done);
             }
+            #[cfg(unix)]
+            (Ask::Pass { url, fresh }, None) if from_id.is_none() => match mesh::member_pass(&url, fresh) {
+                Ok(pass) => _ = line.json(&serde_json::json!({ "t": "pass", "pass": pass })),
+                Err(e) => failed(e.to_string()),
+            },
             (Ask::Adopt { tab, from, its, cols, rows, light, text }, None) => match web::web().away.take_over(Some(tab), &from, its, cols.zip(rows), own::built().look(None, light), &text) {
                 Ok(()) => _ = line.json(&Tell::Done),
                 Err(why) => _ = line.json(&Tell::Failed { why: why.into() }),

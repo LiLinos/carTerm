@@ -60,6 +60,9 @@ pub fn here(words: &[String], line: &Arc<Line>, from: &mut Incoming) -> io::Resu
     if let Some(k) = kit.filter(|_| cfg!(unix) || by_shell) {
         c.env_clear().envs(k.env());
     }
+    if !by_shell && let Some(p) = PLACE.get() {
+        c.env("CARTERM_SERVICE_SOCKET", p);
+    }
     let mut child = pty::alone(|| c.envs(more).spawn())?;
     let (mut input, out, err) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let l = line.clone();

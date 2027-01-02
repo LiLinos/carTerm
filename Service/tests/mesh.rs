@@ -483,3 +483,45 @@ fn pass_of(at: &str, own: &[(&str, &str)], key: &Key, nonce: &str, its_key: &str
     let text = format!("carterm-link pass\n{nonce}\n{its_key}\n{}\n", key.line);
     http(at, "POST", "/api/pass", own, &json!({ "key": key.line, "nonce": nonce, "sig": key.sign(&text) }).to_string()).0
 }
+
+/// A member service's cached pass lets `carterm-service at <url>` talk to another member service
+/// without 6-digit pairing, reuses the cached pass, and never revokes it on `forget` (§25.3).
+#[test]
+fn member_pass_connects_at_without_pairing_and_skips_forget() {
+    let (a, b) = (One::new("mp-a"), One::new("mp-b"));
+    let (ma, mb) = (a.members(), b.members());
+    let idb = mb["id"].as_str().unwrap().to_string();
+    let said = a.ask(json!({ "t": "admit", "key": mb["key"], "service": true, "id": idb, "name": "mp-b" }));
+    assert_eq!(b.ask(json!({ "t": "join", "records": said["records"] }))["standing"], "member");
+    let _ = ma;
+    comes("mesh line established", || a.members()["known"][&idb]["here"] == true);
+    let url = b.url();
+
+    // Cached pass is reused across repeated Ask::Pass calls (never exhausting the 8-pass limit).
+    let p1 = a.ask(json!({ "t": "pass", "url": url, "fresh": false }));
+    let p2 = a.ask(json!({ "t": "pass", "url": url, "fresh": false }));
+    assert!(p1["pass"].as_str().is_some_and(|s| !s.is_empty()), "{p1}");
+    assert_eq!(p1["pass"], p2["pass"]);
+
+    // `carterm-service at <url> list` succeeds without any keychain entry by using `a`'s member pass.
+    let run_at = |args: &[&str]| {
+        Command::new(PROGRAM)
+            .args(["at", &url])
+            .args(args)
+            .env("CARTERM_SERVICE_SOCKET", a.socket())
+            .env("CARTERM_KEYCHAIN", "/nonexistent-keychain-for-test")
+            .env_remove("CARTERM_KEY")
+            .output()
+            .unwrap()
+    };
+    let list = run_at(&["list"]);
+    assert!(list.status.success(), "stdout={} stderr={}", String::from_utf8_lossy(&list.stdout), String::from_utf8_lossy(&list.stderr));
+    assert!(String::from_utf8_lossy(&list.stdout).trim().starts_with('['));
+
+    // `forget` must NOT revoke the mesh member pass or break the mesh line.
+    let forgot = run_at(&["forget"]);
+    assert!(forgot.status.success());
+    let list_after = run_at(&["list"]);
+    assert!(list_after.status.success(), "member pass was wrongly revoked by forget: {}", String::from_utf8_lossy(&list_after.stderr));
+    assert_eq!(a.members()["known"][&idb]["here"], true);
+}

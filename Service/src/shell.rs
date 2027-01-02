@@ -164,6 +164,9 @@ pub fn folder() -> PathBuf {
 /// The service of this user, and how it greets; `starts`: started if there is none.
 pub fn service(starts: bool) -> io::Result<(UnixStream, Incoming, Value)> {
     let here = || {
+        if let Some(sock) = env::var("CARTERM_SERVICE_SOCKET").ok().filter(|s| !s.is_empty()) {
+            return UnixStream::connect(&sock);
+        }
         let dir = folder();
         let socket = dir.join("service");
         match UnixStream::connect(&socket) {

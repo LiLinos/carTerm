@@ -322,7 +322,8 @@ final class AllTabs {
             notifiedBlocked[tab.id] = since
             let place = tab.host.map(Machines.name) ?? tab.serviceName
             let title = tab.title == place ? place : "\(place) · \(tab.title)"
-            let body = [tab.words ?? L("在等你"), tab.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "：")
+            let head = tab.words ?? L("在等你")
+            let body = tab.detail.flatMap { $0.isEmpty ? nil : L("\(head)：\($0)") } ?? head
             NotificationPresenter.shared.post(
                 title: title,
                 body: body,
@@ -422,7 +423,8 @@ final class AllTabs {
         }
     }
 
-    /// Confirms and joins an unjoined mesh service, then opens `tab` (completed in Step 7 with member pass).
+    /// Confirms and joins an unjoined mesh service, then opens `tab` (§25.3).
+    /// Services with a URL reuse this Mac's cached member pass without 6-digit pairing.
     func joinAndOpen(_ tab: AllTabsMerge.Tab, in wc: MainWindowController) {
         guard let win = wc.window else { return }
         if let t = Machines.target(tab.serviceKey), Linked.shared.unused(on: tab.serviceKey) != nil {
@@ -432,8 +434,40 @@ final class AllTabs {
             }
             return
         }
-        if let m = Linked.shared.other(key: tab.serviceKey), let url = m.url, !url.isEmpty {
-            PageJoin.show(in: win, address: url)
+        guard let m = Linked.shared.other(key: tab.serviceKey) else { return }
+        guard let url = m.url, !url.isEmpty, let page = ServicePage(url) else {
+            HubMove.tell(
+                L("无法直接连到 \(m.name)"),
+                L("它没有开启网页访问，这台 Mac 上也没有它的 SSH 配置。请先在“机器”里添加它，或在那边开启网页访问。"),
+                in: win
+            )
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = L("接入 \(m.name) 上的后台并打开“\(tab.title)”？")
+        alert.informativeText = L("它和这台 Mac 已在同一个网络中，无需再次配对。接入后可以直接打开它的标签页，两边的机器列表也会合成一份。")
+        alert.addButton(withTitle: L("接入并打开"))
+        alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: win) { resp in
+            guard resp == .alertFirstButtonReturn else { return }
+            MainActor.assumeIsolated {
+                _ = Task {
+                    let kept = AppContext.shared.keep(page, called: m.name, service: m.id, as: nil)
+                    guard let target = AppContext.shared.target(for: kept.name) else { return }
+                    guard await Hub.reach(target) else {
+                        if kept.isNew { AppContext.shared.remove(kept.name) }
+                        HubMove.tell(L("连不上 \(m.name)"), L("请确认它开着，且两边的 Tailscale 已连接。"), in: win)
+                        return
+                    }
+                    Hub.shared.add(kept.name)
+                    ServerPrograms.shared.connected(target)
+                    var joinedTab = tab
+                    joinedTab.serviceKey = kept.name
+                    joinedTab.isUnjoined = false
+                    if joinedTab.host == nil || joinedTab.host == m.name { joinedTab.host = kept.name }
+                    self.open(joinedTab, in: wc)
+                }
+            }
         }
     }
 }

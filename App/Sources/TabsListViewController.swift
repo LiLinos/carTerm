@@ -510,7 +510,7 @@ private final class TabRowCell: NSTableCellView {
         // Subtitle: waiting/error detail takes priority; else machine · keeper · directory/program.
         if !isOffline, let state = tab.state, state == .blocked || state == .error {
             let head = tab.words ?? (state == .blocked ? L("在等你") : L("出错了"))
-            let text = tab.detail.flatMap { $0.isEmpty ? nil : "\(head)：\(DisplayText.oneLine($0, limit: 60))" } ?? head
+            let text = tab.detail.flatMap { $0.isEmpty ? nil : L("\(head)：\(DisplayText.oneLine($0, limit: 60))") } ?? head
             subtitleField.stringValue = text
             subtitleField.textColor = state == .blocked ? p.warn : p.bad
         } else {

@@ -96,18 +96,72 @@ pub fn asks(a: &str, what: &str, key: Option<&str>, more: Option<Value>, within:
     let _ = s.take(64 << 10).read_to_end(&mut b);
     Ok((h, String::from_utf8_lossy(&b).into_owned()))
 }
-/// The service there, as `UnixStream::connect` gives the one here.
-pub fn connect(a: &str) -> io::Result<UnixStream> {
-    let key = key::find(a).ok_or_else(not_paired)?;
+/// Asks this machine's own carterm-service for a cached member pass for `a` (§25.3).
+fn member_pass(a: &str, fresh: bool) -> Option<String> {
+    use std::path::PathBuf;
+    let mut places: Vec<PathBuf> = ["CARTERM_SERVICE_SOCKET", "CARTERM_AGENT_SOCKET"]
+        .into_iter()
+        .filter_map(|k| env::var(k).ok().filter(|v| !v.is_empty()).map(PathBuf::from))
+        .collect();
+    // Isolated test runs (`CARTERM_KEYCHAIN`) only use an explicit service socket, never the host user's.
+    if env::var_os("CARTERM_KEYCHAIN").is_none() {
+        if cfg!(target_os = "macos") {
+            places.push(os::ours().join("service"));
+            places.push(os::ours().join("service-debug"));
+        } else {
+            places.push(crate::shell::folder().join("service"));
+        }
+    }
+    for path in places {
+        let Ok(s) = UnixStream::connect(&path) else { continue };
+        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+        let Ok(copy) = s.try_clone() else { continue };
+        let mut from = wire::Incoming::new(copy);
+        if next(&mut from).is_none_or(|(v, ..)| v["t"] != "hello") {
+            continue;
+        }
+        let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+        if ask(&s, "pass", json!({ "url": a, "fresh": fresh })).is_err() {
+            continue;
+        }
+        if let Some((v, ..)) = next(&mut from) && let Some(p) = v["pass"].as_str().filter(|p| !p.is_empty()) {
+            return Some(p.into());
+        }
+    }
+    None
+}
+fn open_line(a: &str, key: &str) -> io::Result<Result<UnixStream, String>> {
     let (mut s, host) = port(a, PATIENCE)?;
     s.write_all(format!("GET /line HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\nConnection: Upgrade\r\nUpgrade: carterm\r\n\r\n").as_bytes())?;
     let h = head(&mut s, PATIENCE)?;
     match h.split(' ').nth(1).unwrap_or_default() {
-        "101" => Ok(s),
-        "401" => Err(not_paired()),
+        "101" => Ok(Ok(s)),
+        "401" => Ok(Err("401".into())),
         "404" | "405" => Err(io::Error::other("the carTerm there is too old for that: update it there")),
         // Whoever stands before it says that it is not there.
         _ => Err(io::Error::new(ErrorKind::NotConnected, format!("no service there: {}", h.lines().next().unwrap_or_default()))),
+    }
+}
+/// The service there, as `UnixStream::connect` gives the one here.
+/// Uses the paired keychain key if present; otherwise falls back to this Mac's cached mesh member
+/// pass, refreshing once on 401 (§25.3).
+pub fn connect(a: &str) -> io::Result<UnixStream> {
+    if let Some(key) = key::find(a) {
+        return match open_line(a, &key)? {
+            Ok(s) => Ok(s),
+            Err(_) => Err(not_paired()),
+        };
+    }
+    let Some(pass) = member_pass(a, false) else { return Err(not_paired()) };
+    match open_line(a, &pass)? {
+        Ok(s) => Ok(s),
+        Err(_) => {
+            let Some(fresh) = member_pass(a, true) else { return Err(not_paired()) };
+            match open_line(a, &fresh)? {
+                Ok(s) => Ok(s),
+                Err(_) => Err(not_paired()),
+            }
+        }
     }
 }
 fn not_paired() -> io::Error {
@@ -118,7 +172,8 @@ fn not_paired() -> io::Error {
 
 /// `server`: what it calls itself, `id`: which one it is; without them it is a Mac. `paired`.
 fn who(a: &str) -> io::Result<Value> {
-    let (h, said) = asks(a, "GET /api/session", key::find(a).as_deref(), None, PATIENCE)?;
+    let token = key::find(a).or_else(|| member_pass(a, false));
+    let (h, said) = asks(a, "GET /api/session", token.as_deref(), None, PATIENCE)?;
     let v: Value = serde_json::from_str(&said).unwrap_or_default();
     if is(&h, "200") && v["paired"].is_boolean() { Ok(v) } else { Err(io::Error::other("no carTerm there")) }
 }
@@ -134,7 +189,8 @@ fn pair(a: &str, digits: &str, name: &str, id: Option<&&str>) -> io::Result<i32>
     let key = said["key"].as_str().or(cookie).filter(|_| is(&h, "200")).ok_or_else(|| io::Error::other("no carTerm there"))?;
     key::keep(a, key).inspect_err(|_| _ = asks(a, "DELETE /api/session", Some(key), None, PATIENCE)).map(|()| 0)
 }
-/// There, if it can be reached, and here.
+/// There, if it can be reached, and here. Only revokes paired keychain keys — never revokes a
+/// cached mesh member pass, which would disconnect the mesh line (§25.3).
 fn forget(a: &str) -> io::Result<i32> {
     if let Some(k) = key::find(a) {
         let _ = asks(a, "DELETE /api/session", Some(&k), None, 5);

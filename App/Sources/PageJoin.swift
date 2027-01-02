@@ -253,9 +253,9 @@ final class PageJoin: NSWindowController, NSTextFieldDelegate {
 }
 
 extension AppContext {
-    /// A machine that this Mac has just been paired with, in the list. The same service again,
-    /// perhaps with another address, is the same machine; `name`: one that is there already.
-    fileprivate func keep(_ p: ServicePage, called its: String, service id: String, as name: String?) -> (name: String, isNew: Bool) {
+    /// A machine that this Mac has just been paired with (or joined via mesh member pass), in the list.
+    /// The same service again, perhaps with another address, is the same machine; `name`: one that is there already.
+    func keep(_ p: ServicePage, called its: String, service id: String, as name: String?) -> (name: String, isNew: Bool) {
         let all = settings.savedHosts
         if var h = all.first(where: { $0.name == name }) ?? all.first(where: { $0.service == id }) ?? all.first(where: { $0.page == p }) {
             if let old = h.page, old != p { forget(old) }
