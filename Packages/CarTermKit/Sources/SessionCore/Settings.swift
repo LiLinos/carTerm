@@ -602,8 +602,9 @@ public struct TerminalLaunch: Equatable, Sendable {
         let ssh = by.page != nil ? command ?? "" : SSHCommandLine.terminalCommand(by, controlPath: controlPath, options: options)
         if exitStatusFile != nil || hub != nil {
             // Both in one terminal: a password is asked for here, as ever. Where the target cannot
-            // be reached from this Mac the session comes all the same.
-            let first = hub == nil || loggedIn || !target.isSSH ? "" : SSHCommandLine.login(target, controlPath: controlPath, options: options) + "; "
+            // be reached from this Mac the session comes all the same. When attaching to an
+            // existing remote tab (`again`), attach via the hub immediately without blocking on X (§25.5).
+            let first = hub == nil || loggedIn || again || !target.isSSH ? "" : SSHCommandLine.login(target, controlPath: controlPath, options: options) + "; "
             let script = first + ssh + (exitStatusFile.map { "; echo $? > \(SSHCommandLine.shellQuote($0))" } ?? "")
             self.command = "/bin/sh -c \(SSHCommandLine.shellQuote(script))"
         } else {

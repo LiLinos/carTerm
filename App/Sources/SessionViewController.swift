@@ -451,6 +451,7 @@ final class SessionViewController: NSViewController {
     func rename(_ name: String?) {
         givenName = name.flatMap(SavedTab.cleanedName)
         if let t = tmuxWindow { t.controller.rename(t.window, givenName) }
+        if isOnServer, keptBy != Machines.mac { ServerPrograms.shared.rename(id, to: givenName, on: keptBy) }
         onChange?()
     }
     /// The name it had before, or that its tmux window has.
@@ -1118,8 +1119,12 @@ final class SessionViewController: NSViewController {
     /// Shown/hidden as the selected tab changes; hidden terminals stop rendering.
     /// Shown with its tab (`focus`: this pane gets the keyboard).
     func setActive(_ active: Bool, focus wantsFocus: Bool = true) {
+        let hadNotice = needsAttention || programStatus?.state == .done || programStatus?.state == .error
         if active && needsAttention { needsAttention = false; onChange?() }
-        if active { statusBoard.seen() }
+        if active {
+            statusBoard.seen()
+            if hadNotice, isOnServer, keptBy != Machines.mac { ServerPrograms.shared.seen(id, on: keptBy) }
+        }
         view.isHidden = !active
         if !active { keyboardPending = false }
         surface?.isHidden = !active
@@ -1729,7 +1734,12 @@ final class SessionViewController: NSViewController {
         case .desktopNotification(let title, let body):
             markAttention()
             if isLoose ? view.isHidden : !NSApp.isActive || view.isHidden || !(view.window?.isKeyWindow ?? false) {
-                NotificationPresenter.shared.post(title: title.isEmpty ? displayName : title, body: body, session: id)
+                NotificationPresenter.shared.post(
+                    title: title.isEmpty ? displayName : title,
+                    body: body,
+                    session: id,
+                    dedupKey: NotificationPresenter.dedupKey(id: id.uuidString, since: waiting?.since)
+                )
             }
         case .commandPaletteRequested:
             NSApp.sendAction(#selector(MainWindowController.showCommandPalette(_:)), to: nil, from: self)

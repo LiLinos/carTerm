@@ -1289,14 +1289,22 @@ final class CenterViewController: NSViewController {
         (NSApp.delegate as? AppDelegate)?.waitingChanged()
     }
 
-    /// `s`: the tabs of all windows that wait for the user out of sight, the longest first.
-    func showWaiting(_ s: [SessionViewController]) {
-        status.updateWaiting(s.first.map { ($0.plainTitle, $0.programStatus) }, others: s.count - 1)
+    /// `s`: the tabs across this Mac and all online services that wait for the user out of sight, the longest first.
+    func showWaiting(_ s: [AllTabsMerge.Tab]) {
+        let notice = s.first.map { tab in
+            StatusBarView.WaitingNotice(
+                name: tab.title,
+                words: tab.words ?? L("在等你"),
+                detail: tab.detail,
+                color: tab.state == .error ? Palette.current.bad : Palette.current.warn
+            )
+        }
+        status.updateWaiting(notice, others: max(0, s.count - 1))
         waitingTab = s.first
     }
-    private weak var waitingTab: SessionViewController?
+    private var waitingTab: AllTabsMerge.Tab?
     @objc private func goToWaiting(_ sender: Any?) {
-        if let s = waitingTab { (NSApp.delegate as? AppDelegate)?.show(s) }
+        if let t = waitingTab { AllTabs.shared.open(t, in: view.window?.windowController as? MainWindowController) }
     }
 
     /// A tab's tooltip, under its name: where it is, over which address, whether it is
@@ -1609,22 +1617,28 @@ final class StatusBarView: SolidView {
         onContentChange?()
     }
 
-    private var waits: (who: (name: String, status: ProgramReport?), others: Int)?
-    func updateWaiting(_ who: (name: String, status: ProgramReport?)?, others: Int) {
-        if who?.name == waits?.who.name, who?.status == waits?.who.status, who == nil || others == waits?.others { return }
+    struct WaitingNotice: Equatable {
+        var name: String
+        var words: String
+        var detail: String?
+        var color: NSColor?
+    }
+    private var waits: (who: WaitingNotice, others: Int)?
+    func updateWaiting(_ who: WaitingNotice?, others: Int) {
+        if who == waits?.who, who == nil || others == waits?.others { return }
         waits = who.map { ($0, others) }
         showWaiting()
         onContentChange?()
     }
 
     private func showWaiting() {
-        guard let w = waits, let words = w.who.status?.words else {
+        guard let w = waits else {
             (waitingLong, waitingShort) = (NSAttributedString(), NSAttributedString())
             return
         }
-        let p = Palette.current
+        let p = Palette.current, words = w.who.words
         func text(_ said: String?) -> NSAttributedString {
-            let t = NSMutableAttributedString(string: "●  ", attributes: [.font: NSFont.systemFont(ofSize: 8), .baselineOffset: 1, .foregroundColor: w.who.status?.color ?? p.warn])
+            let t = NSMutableAttributedString(string: "●  ", attributes: [.font: NSFont.systemFont(ofSize: 8), .baselineOffset: 1, .foregroundColor: w.who.color ?? p.warn])
             t.append(NSAttributedString(string: DisplayText.oneLine(w.who.name, limit: 28), attributes: [.font: Fonts.uiSmall, .foregroundColor: p.text]))
             t.append(NSAttributedString(string: " " + (said.map { L("\(words)：\($0)") } ?? words) + (w.others > 0 ? "  +\(w.others)" : ""),
                                         attributes: [.font: Fonts.uiSmall, .foregroundColor: p.secondaryText]))
@@ -1632,8 +1646,10 @@ final class StatusBarView: SolidView {
             return t
         }
         waitingShort = text(nil)
-        waitingLong = (w.who.status?.message ?? w.who.status?.title).map { text(DisplayText.oneLine($0, limit: 48)) } ?? waitingShort
-        waiting.toolTip = L("\(w.who.name)\n\(w.who.status?.line ?? words)\n点一下跳到这个标签页")
+        let detail = w.who.detail.flatMap { $0.isEmpty ? nil : $0 }
+        waitingLong = detail.map { text(DisplayText.oneLine($0, limit: 48)) } ?? waitingShort
+        let line = detail.map { L("\(words)：\($0)") } ?? words
+        waiting.toolTip = L("\(w.who.name)\n\(line)\n点一下跳到这个标签页")
         #if DEBUG
         appLog.info("strip waiting: \(self.waitingLong.string, privacy: .public)")
         #endif

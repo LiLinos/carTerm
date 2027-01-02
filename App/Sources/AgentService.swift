@@ -293,8 +293,9 @@ final class AgentService {
         return AppContext.shared.hostColor(t) == .red
     }
 
-    /// The tab of a host the user tagged red (§14.4), or one with `ssh` to such a host in front.
+    /// The tab of a host the user tagged red (§14.4), a tab whose remote keeper reports red/read-only (§25.5), or one with `ssh` to such a host in front.
     func isReadOnly(_ s: SessionViewController, _ p: SessionViewController.Program?) async -> Bool {
+        if s.isRemoteReadOnly { return true }
         if let t = s.target, isProduction(t) { return true }
         guard p?.name == "ssh" else { return false }
         let ctx = AppContext.shared

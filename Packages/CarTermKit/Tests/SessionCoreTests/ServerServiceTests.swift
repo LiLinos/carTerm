@@ -147,5 +147,8 @@ import TestSupport
         #expect(through.components(separatedBy: "shell m-1 again").count == 3 && through.contains("exec \"${SHELL:-/bin/sh}\" -l"))
         let plain = TerminalLaunch(target: t, controlPath: "/tmp/x", settings: HostSettings(), sessionMarker: "m-1", again: true, by: hub, there: "web", loggedIn: true).command
         #expect(plain.components(separatedBy: "shell m-1 again").count == 2 && !plain.contains(" run "))
+        // Attaching to an existing remote tab skips blocking pre-login to X (§25.5).
+        let fastAttach = TerminalLaunch(target: t, controlPath: "/tmp/x", settings: HostSettings(), exitStatusFile: "/tmp/s", sessionMarker: "m-1", again: true, by: hub, there: "web", loggedIn: false).command.split(separator: ";")
+        #expect(fastAttach[0].contains("-- nas ") && !fastAttach[0].contains("Port=2222 -- web true"))
     }
 }

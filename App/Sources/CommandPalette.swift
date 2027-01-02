@@ -103,6 +103,7 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
     // MARK: Items
 
     private static func collect(for wc: MainWindowController) -> [Item] {
+        AllTabs.shared.refresh()
         var out: [Item] = []
         let ctx = AppContext.shared
         // Open tabs, every window (not the one in front of the user).
@@ -110,6 +111,8 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
         // Those that wait for the user first, then the ones used last (§13 跳到在等你的标签).
         let tabs = windows.enumerated().flatMap { wi, w in w.sessionControllers.filter { !(w === wc && $0 === w.activeSession) }.map { (wi, w, $0) } }
         let app = NSApp.delegate as? AppDelegate
+        var listedIDs = Set(tabs.map { $0.2.id.uuidString.lowercased() })
+        if let frontID = wc.activeSession?.id.uuidString.lowercased() { listedIDs.insert(frontID) }
         func place(_ s: SessionViewController) -> (Int, Date, Int) {
             (s.waiting?.rank ?? .max, s.waiting?.since ?? .distantPast, app?.recency(of: s.id) ?? .max)
         }
@@ -123,11 +126,24 @@ final class CommandPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 w.select(s)
             })
         }
-        // Opened on other devices (§22.5): into this window.
-        for s in DeviceTabs.shared.sessions {
-            out.append(Item(kind: .tab, title: s.tabTitle, label: s.programStatus?.words ?? L("设备上开的"), detail: s.tabTitle == s.displayName ? "" : s.displayName, id: nil,
-                            key: PaletteKey(s.tabTitle + " " + s.displayName), tint: s.waiting == nil ? nil : s.programStatus?.color ?? Palette.current.accent2) { [weak wc, weak s] in
-                if let wc, let s { DeviceTabs.shared.hand(s, to: wc) }
+        // Tabs out of sight: BackgroundWindows, DeviceTabs, and online tabs on other services (§25.4).
+        for tab in AllTabs.shared.outOfSight where !listedIDs.contains(tab.id) {
+            let hostName = tab.host.map(Machines.name)
+            let keeperPart = (tab.serviceKey != (tab.host ?? Machines.mac) && tab.origin != .deviceTab) ? tab.serviceName : nil
+            let label = tab.words ?? (tab.origin == .deviceTab ? L("设备上开的") : tab.isInBackgroundWindow ? L("后台窗口") : tab.serviceName)
+            let detail = [hostName == tab.title ? nil : hostName, keeperPart, tab.shownElsewhere ? L("正在别处显示") : nil].compactMap { $0 }.joined(separator: " · ")
+            let tint: NSColor? = {
+                switch tab.state {
+                case .blocked?: return Palette.current.warn
+                case .error?: return Palette.current.bad
+                case .done?, .attention?: return Palette.current.accent2
+                default: return nil
+                }
+            }()
+            let searchText = [tab.title, hostName ?? "", tab.serviceName, tab.directory].joined(separator: " ")
+            out.append(Item(kind: .tab, title: tab.title, label: label, detail: detail, id: nil,
+                            key: PaletteKey(searchText), tint: tint) { [weak wc] in
+                AllTabs.shared.open(tab, in: wc)
             })
         }
         // Menu commands that can run now in this window; the app menu (About, Hide, Quit) last.

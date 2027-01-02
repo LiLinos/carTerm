@@ -868,7 +868,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Between tabs of all windows (§13 跳到在等你的标签)
 
-    private var waitingRound = WaitingRound<UUID>()
+    private var waitingRound = WaitingRound<String>()
     /// The tabs as they were in front, the latest first.
     private var recentTabs: [UUID] = []
 
@@ -880,7 +880,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if recentTabs.count > 50 { recentTabs.removeLast() }
     }
 
-    /// What the ends of the tab strips say of tabs that wait for the user out of sight (§14.8):
+    /// What the ends of the tab strips say of tabs that wait for the user out of sight (§14.8, §25.4):
     /// after the views have settled, once for many changes.
     func waitingChanged() {
         guard !waitingPending else { return }
@@ -888,8 +888,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [self] in
             MainActor.assumeIsolated {
                 waitingPending = false
-                let s = everySession.filter { $0.programStatus?.state == .blocked && !$0.isOnScreen }.sorted { $0.waiting!.since < $1.waiting!.since }
-                for w in windows { w.showWaiting(s); w.countSessions() }
+                AllTabs.shared.refresh()
+                let waiting = AllTabs.shared.waitingOffScreen
+                for w in windows { w.showWaiting(waiting); w.countSessions() }
             }
         }
     }
@@ -907,15 +908,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let p = s.tmuxPanes.values.filter({ $0.waiting != nil }).min(by: { $0.waiting! < $1.waiting! }) { s.tmuxFocusPane(withID: p.id) }
     }
 
-    /// ⌘U: the tab that most needs the user; again, the next.
+    /// ⌘U: the tab that most needs the user across this Mac and all online services; again, the next (§25.4).
     @objc func showWaitingTab(_ sender: Any?) {
+        AllTabs.shared.refresh()
         let front = tabInFront
-        let waiting = everySession.filter { $0 !== front }.compactMap { s in s.waiting.map { WaitingRound.Tab(id: s.id, rank: $0.rank, since: $0.since) } }
-        guard let id = waitingRound.next(waiting), let s = everySession.first(where: { $0.id == id }) else {
+        let frontID = front?.id.uuidString.lowercased()
+        let candidates = AllTabs.shared.waitingForJump.filter { $0.id != frontID }
+        let items = candidates.map { t in
+            WaitingRound.Tab(id: t.id, rank: t.state?.urgency ?? 3, since: t.waitingSince ?? t.started ?? .distantPast)
+        }
+        guard let id = waitingRound.next(items), let tab = candidates.first(where: { $0.id == id }) else {
             frontWindowController?.say(front?.waiting == nil ? L("没有标签页在等你") : L("没有别的标签页在等你"), for: 2)
             return
         }
-        show(s)
+        AllTabs.shared.open(tab, in: frontWindowController)
     }
 
     /// ⇧⌘U: the tab that was in front before this one; again, back here.

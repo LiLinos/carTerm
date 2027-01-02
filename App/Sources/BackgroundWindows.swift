@@ -48,7 +48,12 @@ final class BackgroundWindows: NSObject, NSMenuDelegate {
     }
 
     private var items: [NSMenuItem] {
-        Machines.keys.flatMap { k in Machines.outOfSight(on: k).map { Machines.item($0, in: nil, on: k) } }
+        AllTabs.shared.refresh()
+        return AllTabs.shared.outOfSight.map { tab in
+            let r = Machines.Running(title: tab.title, since: tab.started) { w in AllTabs.shared.open(tab, in: w) }
+            let sub = tab.host.map(Machines.name) ?? tab.serviceName
+            return Machines.item(r, in: nil, subtitle: sub)
+        }
     }
 }
 

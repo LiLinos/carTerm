@@ -725,7 +725,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     var sessionControllers: [SessionViewController] { center.sessions }
     var activeSession: SessionViewController? { center.active }
-    func showWaiting(_ s: [SessionViewController]) { center.showWaiting(s) }
+    func showWaiting(_ s: [AllTabsMerge.Tab]) { center.showWaiting(s) }
     func countSessions() { sessions.countSoon() }
     /// Those of the workspace in front.
     var sessionsInFront: [SessionViewController] { center.workspace?.sessions ?? [] }

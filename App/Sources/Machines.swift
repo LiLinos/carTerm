@@ -57,20 +57,11 @@ enum Machines {
         var since: Date?
         var show: @MainActor (MainWindowController) -> Void
     }
-    /// Closed with their window, opened on another device, or still there when this Mac was gone.
+    /// Closed with their window, opened on another device, or running on another service (§25.2, §25.4).
     static func outOfSight(on key: String) -> [Running] {
-        let closed = BackgroundWindows.shared.all.flatMap { w in
-            w.sessionControllers.filter { Machines.key($0.target) == key && $0.isRunning }.map { s in
-                Running(title: s.plainTitle, since: s.runningSince) { _ in w.select(s); BackgroundWindows.shared.bringBack(w) }
-            }
-        }
-        let devices = DeviceTabs.shared.sessions.filter { Machines.key($0.target) == key }.map { s in
-            Running(title: s.plainTitle, since: s.runningSince) { DeviceTabs.shared.hand(s, to: $0) }
-        }
-        return closed + devices + left(on: key).map { keeper, x in
-            Running(title: x.title.isEmpty ? x.program : x.title, since: Date(timeIntervalSince1970: x.started)) { w in
-                if let t = target(key), let id = UUID(uuidString: x.id) { w.open(t, onServer: id, keeper: keeper) }
-            }
+        AllTabs.shared.refresh()
+        return AllTabs.shared.outOfSight(on: key).map { tab in
+            Running(title: tab.title, since: tab.started) { w in AllTabs.shared.open(tab, in: w) }
         }
     }
 
@@ -246,12 +237,12 @@ enum Machines {
         reached(t, in: w) { ServerIntegrationWindow.present(for: t, in: w, done: done) }
     }
 
-    static func item(_ r: Running, in w: MainWindowController?, on key: String? = nil) -> NSMenuItem {
+    static func item(_ r: Running, in w: MainWindowController?, on key: String? = nil, subtitle: String? = nil) -> NSMenuItem {
         let i = BlockMenuItem(title: r.title) { [weak w] in
             if let w { r.show(w) } else { (NSApp.delegate as? AppDelegate)?.windowInFront(r.show) }
         }
         if let s = r.since { i.badge = NSMenuItemBadge(string: age(s)) }
-        i.subtitle = key.map(name)
+        i.subtitle = subtitle ?? key.map(name)
         return i
     }
 }

@@ -358,6 +358,7 @@ final class AllTabs {
         let targetWindow = wc ?? (NSApp.delegate as? AppDelegate)?.windowToOpenIn()
         if let (w, s, isBg) = findWindowSession(tab.id) {
             w.select(s)
+            if let p = s.tmuxPanes.values.filter({ $0.waiting != nil }).min(by: { $0.waiting! < $1.waiting! }) { s.tmuxFocusPane(withID: p.id) }
             if isBg { BackgroundWindows.shared.bringBack(w) }
             else { w.window?.makeKeyAndOrderFront(nil); NSApp.activate() }
             return
