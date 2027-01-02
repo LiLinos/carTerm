@@ -64,7 +64,7 @@ impl One {
         let listener = UnixListener::bind(self.socket()).unwrap();
         let fd = listener.as_raw_fd();
         // As an installation has it: from a folder that is gone once it runs (`ask`), with the
-        // program that stays in its place.
+        // program that stays in its place, and no PATH (`own_env`).
         let (bin, from) = (self.home.join(".carterm/bin"), self.home.join("unpacked"));
         for d in [&bin, &from] {
             fs::create_dir_all(d).unwrap();
@@ -73,7 +73,7 @@ impl One {
             fs::hard_link(PROGRAM, &to).or_else(|_| fs::copy(PROGRAM, &to).map(|_| ())).unwrap();
         }
         let mut c = Command::new(from.join("carterm-service"));
-        c.env_clear().env("HOME", &self.home).env("USER", "me").env("PATH", "/usr/bin:/bin").env("CARTERM_NEAR", "1").stdin(Stdio::null()).stderr(Stdio::null());
+        c.env_clear().env("HOME", &self.home).env("USER", "me").env("CARTERM_NEAR", "1").stdin(Stdio::null()).stderr(Stdio::null());
         // As its descriptor 3, which it may have here too.
         unsafe { c.pre_exec(move || { if fd == 3 { libc::fcntl(3, libc::F_SETFD, 0) } else { libc::dup2(fd, 3) }; Ok(()) }) };
         self.service = Some(c.spawn().unwrap());

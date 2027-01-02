@@ -177,7 +177,10 @@ fn starts() {
     let mut c = std::process::Command::new(&program);
     let home = os::own(&crate::tailscale::home());
     let beside = program.parent().map(|d| [d.join("bin"), d.into(), home.join(".local/bin")]).into_iter().flatten().filter(|d| d.join(format!("carterm{}", std::env::consts::EXE_SUFFIX)).exists());
-    let path = std::env::join_paths(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).chain(beside)).unwrap_or_default();
+    let path = std::env::var_os("PATH").filter(|p| !p.is_empty());
+    #[cfg(unix)]
+    let path = path.or(Some(own::PATH.into()));
+    let path = std::env::join_paths(std::env::split_paths(&path.unwrap_or_default()).chain(beside)).unwrap_or_default();
     c.arg("scripts").env("PATH", path).envs(PLACE.get().map(|p| ("CARTERM_AGENT_SOCKET", p))).current_dir(home);
     os::quietly(&mut c).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let child = may.then(|| c.spawn());
