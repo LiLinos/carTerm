@@ -219,9 +219,14 @@ final class BottomDockViewController: NSViewController {
 final class FlatTabButton: NSView {
     var title: String { didSet { label.stringValue = title } }
     var isSelected = false { didSet { refresh() } }
+    /// Optional status dot beside the title (e.g. orange dot on "标签页" when an off-screen tab waits, §25.4).
+    var badgeColor: NSColor? = nil { didSet { if badgeColor != oldValue { refresh() } } }
     private let label = NSTextField(labelWithString: "")
+    private let dot = NSView()
     private let underline = NSView()
     private let action: () -> Void
+    private var dotWidth: NSLayoutConstraint!
+    private var dotSpacing: NSLayoutConstraint!
 
     init(title: String, action: @escaping () -> Void) {
         self.title = title
@@ -229,14 +234,23 @@ final class FlatTabButton: NSView {
         super.init(frame: .zero)
         label.stringValue = title
         label.font = Fonts.uiSmall
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 3
+        dot.isHidden = true
         underline.wantsLayer = true
-        for v in [label, underline] as [NSView] {
+        for v in [label, dot, underline] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
+        dotWidth = dot.widthAnchor.constraint(equalToConstant: 0)
+        dotSpacing = dot.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 0)
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            dotSpacing,
+            dotWidth,
+            dot.heightAnchor.constraint(equalToConstant: 6),
+            dot.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+            dot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             underline.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             underline.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
@@ -251,6 +265,10 @@ final class FlatTabButton: NSView {
     func refresh() {
         let p = Palette.current
         label.textColor = isSelected ? p.text : p.secondaryText
+        dot.isHidden = badgeColor == nil
+        dotWidth.constant = badgeColor == nil ? 0 : 6
+        dotSpacing.constant = badgeColor == nil ? 0 : 5
+        dot.layer?.backgroundColor = (badgeColor ?? .clear).cgColor
         // Yellow: the current one, here as in the tabs above. Magenta: something wants attention.
         underline.layer?.backgroundColor = (isSelected ? p.accent(in: window) : .clear).cgColor
     }

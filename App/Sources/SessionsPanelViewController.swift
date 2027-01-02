@@ -9,8 +9,22 @@ import SSHControl
 /// tabs come first, under "后台", and each of the others says who keeps its tabs.
 @MainActor
 final class SessionsPanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
+    enum Mode: Int {
+        case machines = 0
+        case tabs = 1
+    }
+
     var onConnect: ((SSHTarget) -> Void)?
     var onOpenLocal: (() -> Void)?
+
+    private static let modeKey = "rightPanelMode"
+    private(set) var mode: Mode = Mode(rawValue: UserDefaults.standard.integer(forKey: modeKey)) ?? .machines
+    private let machinesBody = NSView()
+    private let tabsController = TabsListViewController()
+    private var tabsTabButton: FlatTabButton!
+    private var machinesTabButton: FlatTabButton!
+    private var switcher: NSStackView!
+    private var transientHeaderTitle = false
 
     private let filter = FlatSearchField()
     private let table = KeyTableView()
@@ -45,6 +59,11 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             PanelHeader.iconButton("plus", L("添加机器或后台…"), target: self, action: #selector(addTapped(_:))),
             PanelHeader.iconButton("gearshape", L("设置…"), target: nil, action: #selector(AppDelegate.showPreferences(_:))),
         ])
+        tabsTabButton = FlatTabButton(title: L("标签页")) { [weak self] in self?.setMode(.tabs) }
+        machinesTabButton = FlatTabButton(title: L("机器")) { [weak self] in self?.setMode(.machines) }
+        switcher = NSStackView(views: [tabsTabButton, machinesTabButton])
+        switcher.spacing = 0
+        header.leadingView = switcher
 
         filter.placeholderString = L("过滤，或输入 user@host 回车连接")
         filter.controlSize = .small
@@ -74,7 +93,22 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
 
-        for sub in [header, filter, scroll] as [NSView] {
+        for sub in [filter, scroll] as [NSView] {
+            sub.translatesAutoresizingMaskIntoConstraints = false
+            machinesBody.addSubview(sub)
+        }
+        NSLayoutConstraint.activate([
+            filter.topAnchor.constraint(equalTo: machinesBody.topAnchor, constant: 6),
+            filter.leadingAnchor.constraint(equalTo: machinesBody.leadingAnchor, constant: 6),
+            filter.trailingAnchor.constraint(equalTo: machinesBody.trailingAnchor, constant: -6).yielding(),
+            scroll.topAnchor.constraint(equalTo: filter.bottomAnchor, constant: 6),
+            scroll.leadingAnchor.constraint(equalTo: machinesBody.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: machinesBody.trailingAnchor).yielding(),
+            scroll.bottomAnchor.constraint(equalTo: machinesBody.bottomAnchor).yielding(),
+        ])
+
+        addChild(tabsController)
+        for sub in [header, machinesBody, tabsController.view] as [NSView] {
             sub.translatesAutoresizingMaskIntoConstraints = false
             v.addSubview(sub)
         }
@@ -82,15 +116,17 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
             header.topAnchor.constraint(equalTo: v.topAnchor),
             header.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
-            filter.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
-            filter.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 6),
-            filter.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6).yielding(),
-            scroll.topAnchor.constraint(equalTo: filter.bottomAnchor, constant: 6),
-            scroll.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
-            scroll.bottomAnchor.constraint(equalTo: v.bottomAnchor).yielding(),
+            machinesBody.topAnchor.constraint(equalTo: header.bottomAnchor),
+            machinesBody.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            machinesBody.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
+            machinesBody.bottomAnchor.constraint(equalTo: v.bottomAnchor).yielding(),
+            tabsController.view.topAnchor.constraint(equalTo: header.bottomAnchor),
+            tabsController.view.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            tabsController.view.trailingAnchor.constraint(equalTo: v.trailingAnchor).yielding(),
+            tabsController.view.bottomAnchor.constraint(equalTo: v.bottomAnchor).yielding(),
         ])
         view = v
+        syncMode()
         reload()
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
@@ -120,7 +156,10 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         delays?.tolerance = 5
         observers.append(NotificationCenter.default.addObserver(
             forName: Palette.didChange, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData(); self?.syncMode() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: AllTabs.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.syncMode() } })
         observers.append(NotificationCenter.default.addObserver(
             forName: SettingsStore.hostSettingsDidChange, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.table.reloadData() } })
@@ -180,13 +219,36 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         }
     }
 
+    func setMode(_ newMode: Mode) {
+        mode = newMode
+        UserDefaults.standard.set(newMode.rawValue, forKey: Self.modeKey)
+        syncMode()
+    }
+
+    private func syncMode() {
+        let multi = AllTabs.shared.hasExternalTabs
+        if !multi && mode == .tabs { mode = .machines }
+        header.showsLeadingView = multi && !transientHeaderTitle
+        machinesBody.isHidden = mode == .tabs
+        tabsController.view.isHidden = mode != .tabs
+        tabsTabButton.isSelected = mode == .tabs
+        machinesTabButton.isSelected = mode == .machines
+        tabsTabButton.badgeColor = (mode == .machines && !AllTabs.shared.waitingOffScreen.isEmpty) ? Palette.current.warn : nil
+        tabsTabButton.refresh()
+        machinesTabButton.refresh()
+    }
+
     func focus() {
+        if mode == .tabs { tabsController.focus(); return }
         view.window?.makeFirstResponder(table)
         if table.selectedRow < 0 && !shown.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
     }
 
     /// Over a maximised terminal: a few letters and Return connect.
-    func focusFilter() { view.window?.makeFirstResponder(filter) }
+    func focusFilter() {
+        if mode == .tabs { tabsController.focusFilter(); return }
+        view.window?.makeFirstResponder(filter)
+    }
 
     private func applyFilter() {
         let q = filter.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
@@ -433,6 +495,7 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
 
     /// ⌘F with the sessions panel focused.
     @objc func terminalFind(_ sender: Any?) {
+        if mode == .tabs { tabsController.focusFilter(); return }
         view.window?.makeFirstResponder(filter)
         filter.currentEditor()?.selectAll(nil)
     }
@@ -464,7 +527,12 @@ final class SessionsPanelViewController: NSViewController, NSTableViewDataSource
         m.addItem(BlockMenuItem(title: L("添加机器…")) { [weak self] in self?.newConnection() })
         guard let w = view.window else { return m }
         let service = NSMenuItem(title: L("添加后台"), action: nil, keyEquivalent: "")
-        service.submenu = HubMove.menu(in: w) { [weak self] in self?.header.title = $0.isEmpty ? L("机器") : $0 }
+        service.submenu = HubMove.menu(in: w) { [weak self] text in
+            guard let self else { return }
+            self.transientHeaderTitle = !text.isEmpty
+            self.header.title = text.isEmpty ? L("机器") : text
+            self.syncMode()
+        }
         m.addItem(service)
         return m
     }

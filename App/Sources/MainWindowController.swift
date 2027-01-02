@@ -509,6 +509,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// As ⌘W on it: undone for a while with ⇧⌘T.
     func close(_ s: SessionViewController) { center.requestCloseTab(s.id) }
+    func detach(_ s: SessionViewController) { center.detachTab(s.id) }
 
     // MARK: Command palette (§13 命令面板)
 

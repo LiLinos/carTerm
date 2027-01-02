@@ -444,9 +444,37 @@ final class PanelHeader: SolidView {
 
     /// Room for the traffic lights when this header is leftmost in the title row.
     var leadingInset: CGFloat = 0 {
-        didSet { labelLeading?.constant = 10 + leadingInset; needsLayout = true }
+        didSet {
+            labelLeading?.constant = 10 + leadingInset
+            leadingViewLeading?.constant = 4 + leadingInset
+            needsLayout = true
+        }
     }
     private var labelLeading: NSLayoutConstraint?
+    private var leadingViewLeading: NSLayoutConstraint?
+    /// Optional replacement for the title label (e.g. right-panel "标签页 | 机器" switcher, §25.4).
+    var leadingView: NSView? {
+        didSet {
+            if let oldValue, oldValue.superview === self { oldValue.removeFromSuperview() }
+            leadingViewLeading = nil
+            if let v = leadingView {
+                v.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(v)
+                let lead = v.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4 + leadingInset)
+                leadingViewLeading = lead
+                NSLayoutConstraint.activate([lead, v.topAnchor.constraint(equalTo: topAnchor), v.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1)])
+            }
+            syncLeadingVisibility()
+        }
+    }
+    /// Shows `leadingView` instead of `title` when `showsLeadingView` is true.
+    var showsLeadingView = false { didSet { syncLeadingVisibility() } }
+    private func syncLeadingVisibility() {
+        let show = showsLeadingView && leadingView != nil
+        leadingView?.isHidden = !show
+        label.isHidden = show
+        needsLayout = true
+    }
     /// Room for the panels' buttons when this header is in the window's upper right corner.
     var trailingInset: CGFloat = 0 { didSet { if trailingInset != oldValue { needsLayout = true } } }
     private var buttonsTrailing: NSLayoutConstraint?
@@ -492,7 +520,10 @@ final class PanelHeader: SolidView {
         let away = folded.contains { !unwanted.contains(ObjectIdentifier($0)) }
         let wanted = all.filter { !unwanted.contains(ObjectIdentifier($0)) && !folded.contains($0) }
             .sorted { (priority[ObjectIdentifier($0)] ?? 0) > (priority[ObjectIdentifier($1)] ?? 0) }
-        let avail = bounds.width - leadingInset - end - (title.isEmpty ? 0 : 10 + label.intrinsicContentSize.width + 8)
+        let leadingWidth: CGFloat = (showsLeadingView && leadingView != nil)
+            ? (4 + (leadingView?.fittingSize.width ?? 0) + 8)
+            : (title.isEmpty ? 0 : 10 + label.intrinsicContentSize.width + 8)
+        let avail = bounds.width - leadingInset - end - leadingWidth
         let step: CGFloat = 22 + buttons.spacing
         func fitting(_ room: CGFloat) -> Int { max(0, min(wanted.count, Int((room + buttons.spacing) / step))) }
         var n = fitting(avail)
